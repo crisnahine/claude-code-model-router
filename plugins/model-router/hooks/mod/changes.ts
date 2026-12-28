@@ -290,9 +290,9 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   if (did.length) loop.hasChanged = true
   const code = did.filter(({ path }) => isCode(path))
   if (!code.length) return
-  // The check began once they were written. It can go on for long before this, and covers nothing that others change by then. On Linux the time
-  // of a file can lie before that of the command that wrote it.
-  const at = anyway ? Math.max(startedAt + 1, ...code.map(({ mtime }) => mtime)) : Date.now()
+  // A check covers what was written before it began, also one that began while this command went on. On Linux the time of a file can lie before that
+  // of the command that wrote it.
+  const at = Math.max(startedAt + 1, ...code.map(({ mtime }) => mtime))
   if (anyway?.away) loop.checks.set(anyway.away, { check: anyway.check, startedAt: at, copy })
   changedCode(loop, at, copy)
   for (const path of found) remember(live.byShells, path, at)

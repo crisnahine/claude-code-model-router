@@ -13,6 +13,7 @@
 - Where something failed just as the plugin turned a project's advisor off under `max_tier`, the advisor could stay off after you turned the plugin off, until you closed Claude Code. It comes back now.
 - In a terminal, an effort that you set on the slider of `/effort` was forgotten where an option of the plugin changed before your next prompt was done. The pane then showed the effort from before, and `auto` went by that one.
 - The mod now asks for a check where an agent's shell command wrote a document and the agent's own check then failed. That failed check used to count for the code that other agents had changed. Where mods are blocked, and where the agent wrote the document with a file tool, the ask came already.
+- With the mod, a check of another agent's that began after a long command had written code now covers that code. It used to count only where the command had ended by then, so Claude was asked for a check once more.
 
 ### For contributors
 

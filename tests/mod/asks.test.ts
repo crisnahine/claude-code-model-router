@@ -12,8 +12,9 @@ import { play } from './play.ts'
 const { answer } = await import('../../plugins/model-router/classic/events.ts')
 const { Store } = await import('../../plugins/model-router/classic/store.ts')
 
-/** One tool call. `writes` and `removes` are files that it changes. `beside` is what another agent does from its start to its end while the call goes on, once it has written. */
-type Step = { tool: string; path?: string; command?: string; output?: string; writes?: string; removes?: string; beside?: Step[] }
+/** One tool call. `writes` and `removes` are files that it changes. `beside` is what another agent does from its start to its end while the call goes on, once it has written, and
+ *  `ahead` the same before it writes. */
+type Step = { tool: string; path?: string; command?: string; output?: string; writes?: string; removes?: string; beside?: Step[]; ahead?: Step[] }
 type Who = 'Claude' | 'agent' | 'reviewer'
 /** What came of a row: whether Claude is asked for a check as its turn ends, and the last command, or the review, that settled the work before it. */
 type Seen = { asks: boolean; settledBy?: string | undefined }
@@ -92,6 +93,9 @@ const ROWS: Row[] = [
     but: { hooks: { asks: true }, why: "the settings hooks look for what was changed in the agent's own transcript and on record, and Claude's own edits stand in neither. That costs one ask" } },
 
   // Side by side.
+  { when: 'another agent checks once a long command has written code', life: [['agent', runs('./gen.sh', 'ok', { writes: 'b.ts', beside: [passes] })]], asks: false, settledBy: 'npm test' },
+  { when: 'another agent checks before a long command writes code', life: [['agent', runs('./gen.sh', 'ok', { writes: 'b.ts', ahead: [passes] })]], asks: true, settledBy: 'npm test' },
+  { when: "another agent's command writes code while a check runs", life: [['agent', runs('npm test', 'ok', { beside: [runs('./gen.sh', 'ok', { writes: 'b.ts' })] })]], asks: true, settledBy: 'npm test' },
   { when: 'another agent changes code while a check runs', life: [['agent', runs('npm test', 'ok', { beside: [saves('a.ts')] })]], asks: true, settledBy: 'npm test' },
 ]
 
@@ -110,10 +114,12 @@ async function throughMod(life: Row['life']): Promise<Seen> {
   const [spans, changes]: [Span[], Map<string, string>] = [[], new Map()]
   const act = async (steps: Step[], agentId?: string): Promise<void> => {
     for (const step of steps) {
-      const { tool: name, path = '', command, output, writes, removes, beside } = step
+      const { tool: name, path = '', command, output, writes, removes, beside, ahead } = step
       await pause()
       const from = Date.now()
       await tool(name, command === undefined ? { file_path: path.startsWith('/') ? path : `${top}/repo/${path}` } : { command }, { agentId, text: output, isError: isError(step), run: async () => {
+        if (ahead) await lives('agent', ahead)
+        await pause()
         if (writes) write(`repo/${writes}`, String(changes.size))
         if (removes) rmSync(join(top, 'repo', removes))
         if (writes || removes) changes.set(writes ?? removes!, removes ? 'deleted' : FILES.includes(writes!) ? 'modified' : 'untracked')
@@ -157,9 +163,10 @@ async function throughHooks(life: Row['life']): Promise<Seen> {
   const row = (type: string, at: number, message: object): string => JSON.stringify({ type, timestamp: new Date(at).toISOString(), cwd: repo, message })
   const act = async (steps: Step[], rows: string[]): Promise<void> => {
     for (const step of steps) {
-      const { tool, path = '', command, output = 'ok', writes, removes, beside } = step
+      const { tool, path = '', command, output = 'ok', writes, removes, beside, ahead } = step
       const [id, from] = [`u${++ids}`, later()]
       rows.push(row('assistant', from, { id: `m${id}`, model: 'claude-opus-5-6', content: [{ type: 'tool_use', id, name: tool, input: command === undefined ? { file_path: path.startsWith('/') ? path : join(repo, path) } : { command } }] }))
+      if (ahead) await lives('agent', ahead)
       if (writes) {
         writeFileSync(join(repo, writes), id)
         utimesSync(join(repo, writes), later() / 1000, clock / 1000)
