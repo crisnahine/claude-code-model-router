@@ -152,9 +152,9 @@ function strongest(setup: Setup): string | null {
   return (own.length ? own : usable).reduce<string | null>((best, name) => (best && reg.stronger(runsHere(setup, best), runsHere(setup, name)) ? best : name), null)
 }
 
-/** The limits in the words /config has for them. */
-const limitsText = ({ cap, floor, floorIgnored }: Options): string => `Strongest model allowed: **${cap ?? 'any'}**.`
-  + (floorIgnored ? ` The weakest one allowed, **${floorIgnored}**, is ignored, because it is stronger than that.` : floor ? ` Weakest model allowed: **${floor}**.` : '')
+/** The limits, each with the key of its option. */
+const limitsText = ({ cap, floor, floorIgnored }: Options): string => `Strongest model allowed (\`max_tier\`): **${cap ?? 'any'}**.`
+  + (floorIgnored ? ` The weakest one allowed (\`min_tier\`), **${floorIgnored}**, is ignored, because it is stronger than that.` : floor ? ` Weakest model allowed (\`min_tier\`): **${floor}**.` : '')
 
 type Held = { effort: string | null; held: string }
 /** An effort as it runs on `model`, and what held it. */

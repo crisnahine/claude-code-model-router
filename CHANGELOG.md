@@ -38,6 +38,8 @@
 - `/model-router usage` starts with the cost in all and the models that ran most. The agents follow, the dearest first, and of more than 12 the others are added up in one row. In a terminal the models of an agent share a row where they fit. The total used to stand under every agent's row, in a terminal often far below its edge. `--json` still has them all, as before.
 - The pane builds each of its rows once for a picture, where it built them anew for each layout that it tried. With 31 agents a picture took a fourth of the time or less, measured by hand in Claude Code 2.1.358.
 - In an app with few rows, such as VS Code's side bar, the pane shows the agents before the models. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
+- In an app with few rows, such as VS Code's side bar, the pane shows the agents before the ladder. Each has one line under its name, with its model, minutes and cost, so more of them are in sight.
+- The answers of `/model-router` call the pane "the pane", as the guide does, and no longer "the view". The command stays `/model-router view`. `models` and `policy` name each limit with the key of its option, `max_tier` or `min_tier`.
 
 ### Fixed
 

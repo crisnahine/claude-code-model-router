@@ -43,7 +43,7 @@ function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
   $.clock.after(0, () => { task().catch((error: unknown) => noteFailure($, { kind: 'throw', message: String(error) })) })
 }
 
-/** What a person at the prompt gets as the session opens: the status line and the view. */
+/** What a person at the prompt gets as the session opens: the status line and the pane. */
 async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   refresh($, live, desk)
   await openAtStart($, desk).then(() => offer($, live))

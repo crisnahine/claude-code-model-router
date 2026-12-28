@@ -257,15 +257,16 @@ test('a switch that could not be saved is not said to hold', async () => {
   assert.match(await run('on'), /^Routing is still off, /)
 })
 
-test('view opens the view, in any case of its letters', async () => {
+test('view opens the pane, in any case of its letters', async () => {
   const { run } = session()
-  assert.match(await run('View'), /^The view is open\. `\/model-router view` closes it\.$/)
+  assert.match(await run('View'), /^The pane is open\. `\/model-router view` closes it\.$/)
 })
 
 test('words it does not take get the list of those it does', async () => {
   const { run } = session()
   const help = await run('help')
   assert.match(help, /^`\/model-router` alone says how the routing stands\./)
+  assert.match(help, /\| `view` \| opens or closes the pane \|\n\| `look \[name\]` \| the next look of the pane,/)
   for (const words of ['chekc', 'check on', 'on now', 'policy --json', 'why did it use haiku?', 'on now, please', 'co\u00fbt *total* | a/b?']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
   assert.equal(await run('what `is\u001b[2J` this'), `There is no \`/model-router what 'is [2J' this\`.\n\n${help}`, 'with no mark or control letter that would draw it otherwise')
   assert.match(await run(`tell me ${'more '.repeat(60)}`), /^There is no `\/model-router tell me (?:more )+[mor]*\u2026`\.\n/)
@@ -335,12 +336,12 @@ test('models says that the record of earlier runs can\'t be read, and a reset no
   Object.assign($.store, Object.fromEntries(['keys', 'get', 'set'].map(name => [name, async () => { throw new Error('store.json is malformed') }])))
   const why = "The record of earlier runs can't be read, so neither a resting model nor what projects asked for in vain shows here: store.json is malformed"
   const text = await run('models')
-  assert.match(text, /^Strongest model allowed: \*\*opus\*\*\.[^]*\| haiku \| - \| open \|\n[^]*\| fable \| - \| above your limit \|/)
+  assert.match(text, /^Strongest model allowed \(`max_tier`\): \*\*opus\*\*\.[^]*\| haiku \| - \| open \|\n[^]*\| fable \| - \| above your limit \|/)
   assert.ok(text.endsWith(`\n\n${why}`), text)
   const data = JSON.parse(await run('models --json x'))
   assert.deepEqual([data.schema, data.error, data.ignored, data.models.length], ['model-router.models/4', 'store.json is malformed', ['x'], 4])
   const cleared = "Nothing is cleared, since the record of earlier runs can't be read."
-  assert.ok((await run('models reset')).startsWith(`${cleared}\n\nStrongest model allowed: `))
+  assert.ok((await run('models reset')).startsWith(`${cleared}\n\nStrongest model allowed (\`max_tier\`): `))
   assert.equal(JSON.parse(await run('models reset --json')).cleared, cleared)
   assert.equal(JSON.parse(await run('models RESET --JSON')).cleared, cleared, 'in any case, as the words before it')
 })
@@ -373,7 +374,7 @@ test("a day of the usage is the person's own, from midnight to midnight, also wh
 
 test('models shows what each last ran as, and reset clears it and names what is used again', async () => {
   const { run, store } = session()
-  assert.match(await run('models reset'), /^Nothing to clear: no earlier run has shown anything about a model\.\n\nStrongest model allowed: /)
+  assert.match(await run('models reset'), /^Nothing to clear: no earlier run has shown anything about a model\.\n\nStrongest model allowed \(`max_tier`\): /)
   await store.set('health', { [USUAL]: { haiku: { ranAs: 'claude-haiku-5-5' } } })
   assert.match(await run('models'), /\| haiku \| claude-haiku-5-5 \| open, and has run \|/)
   assert.match(await run('models reset'), /^Cleared what earlier runs showed about each model\. No model was resting\.\n[^]*\| haiku \| - \| open, no finished run on record \|/)

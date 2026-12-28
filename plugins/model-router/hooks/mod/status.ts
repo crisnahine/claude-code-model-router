@@ -1,4 +1,4 @@
-// What the session shows of its routing: the status line and what the view draws from, and the policy the route skill reads.
+// What the session shows of its routing: the status line and what the pane draws from, and the policy the route skill reads.
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
 import { ROLE_AGENTS, type Around } from '../core/notes'

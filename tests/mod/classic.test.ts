@@ -3057,7 +3057,7 @@ test('a skill that starts an agent runs only inside the limits, called or typed,
   await m.send('skill', { tool_name: 'Skill', tool_input: { skill: 'calm' }, agent_id: 'a1', prompt_id: 'p2' })
   assert.deepEqual(m.session().turn, { prompt: 'p1', effort: 'low' }, 'one that an agent calls sets nothing')
   const policy = await m.said('command', { command_name: 'model-router:route' })
-  assert.match(policy, /^Model Router's policy here:\n\n[^]*Strongest model allowed: \*\*sonnet\*\*/)
+  assert.match(policy, /^Model Router's policy here:\n\n[^]*Strongest model allowed \(`max_tier`\): \*\*sonnet\*\*/)
   assert.deepEqual(['general-purpose', 'Explore', 'scout', 'implementer', 'verifier', 'architect', 'reviewer', 'my-agent'].filter(name => !policy.includes(name)), [])
 })
 

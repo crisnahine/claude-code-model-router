@@ -6648,7 +6648,7 @@ function byVariable(setup, about) {
   return { runs: isNamed4 ? set : ends2, ends: ends2, isNamed: isNamed4, refusal: refusalOf(decision) };
 }
 var runsHere = (setup, name) => setup.named().runs.get(name) ?? name;
-var limitsText = ({ cap, floor, floorIgnored }) => `Strongest model allowed: **${cap ?? "any"}**.` + (floorIgnored ? ` The weakest one allowed, **${floorIgnored}**, is ignored, because it is stronger than that.` : floor ? ` Weakest model allowed: **${floor}**.` : "");
+var limitsText = ({ cap, floor, floorIgnored }) => `Strongest model allowed (\`max_tier\`): **${cap ?? "any"}**.` + (floorIgnored ? ` The weakest one allowed (\`min_tier\`), **${floorIgnored}**, is ignored, because it is stronger than that.` : floor ? ` Weakest model allowed (\`min_tier\`): **${floor}**.` : "");
 function heldFor(setup, model, named3) {
   const [effort, held2] = capped(named3, setup.lists.effortCap(model, setup.runsAs(model)), setup.lists.lockedEffort);
   return { effort, held: held2.replace("; ", "") };

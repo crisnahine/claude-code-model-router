@@ -109,13 +109,13 @@ test('a switch says whether it lasts', () => {
 
 test('the policy says what a call to an agent runs on, what each level lifts one to, what Claude reads and what is not in use', () => {
   const text = policyText(setup({ max_tier: 'opus' }), [call('general-purpose'), call('Explore'), call('odd | name')])
-  assert.match(text, /^Routing: \*\*auto\*\*\. Strongest model allowed: \*\*opus\*\*\. Models in use: haiku, sonnet and opus \(not in use: fable\)\./)
+  assert.match(text, /^Routing: \*\*auto\*\*\. Strongest model allowed \(`max_tier`\): \*\*opus\*\*\. Models in use: haiku, sonnet and opus \(not in use: fable\)\./)
   assert.match(text, /\| lookup \| haiku \| medium \|\n\| standard \| sonnet \| medium \|\n\| complex \| opus \| high \|/)
   assert.match(text, /\| general-purpose \| opus \| as Claude Code sets it \|\n\| Explore \| haiku \| as Claude Code sets it \|\n\| not a plain name \|/)
   assert.match(text, /\nWhat Claude reads as it chooses a model:\n\nIf the user, CLAUDE\.md, a skill or the agent's file names a model, use it\./)
-  assert.match(policyText(setup(), []), /Strongest model allowed: \*\*any\*\*\. Models in use: haiku, sonnet, opus and fable\./)
-  assert.match(policyText(setup({ max_tier: 'sonnet', min_tier: 'opus' }), []), /Strongest model allowed: \*\*sonnet\*\*\. The weakest one allowed, \*\*opus\*\*, is ignored, because it is stronger than that\./)
-  assert.match(policyText(setup({ min_tier: 'opus' }), []), /Strongest model allowed: \*\*any\*\*\. Weakest model allowed: \*\*opus\*\*\. Models in use: opus and fable \(not in use: haiku and sonnet\)\./)
+  assert.match(policyText(setup(), []), /Strongest model allowed \(`max_tier`\): \*\*any\*\*\. Models in use: haiku, sonnet, opus and fable\./)
+  assert.match(policyText(setup({ max_tier: 'sonnet', min_tier: 'opus' }), []), /Strongest model allowed \(`max_tier`\): \*\*sonnet\*\*\. The weakest one allowed \(`min_tier`\), \*\*opus\*\*, is ignored, because it is stronger than that\./)
+  assert.match(policyText(setup({ min_tier: 'opus' }), []), /Strongest model allowed \(`max_tier`\): \*\*any\*\*\. Weakest model allowed \(`min_tier`\): \*\*opus\*\*\. Models in use: opus and fable \(not in use: haiku and sonnet\)\./)
 })
 
 test('with routing off no answer states a limit, a rule or an order as one that holds', () => {
@@ -133,7 +133,7 @@ test('with routing off no answer states a limit, a rule or an order as one that 
   assert.equal(explainText(off, call('general-purpose', { model: 'fable' })),
     "`general-purpose` runs on **fable**, at the effort Claude Code sets. The router leaves the call as it is.\nWhy: routing is off.\nYour limits don't hold until it is on again.")
   assert.match(explainText(setup({ routing_mode: 'off' }), call('general-purpose')), /\nWhy: routing is off\.$/)
-  assert.match(modelsText(off.input.options, models(off)), /^Routing is off, so every call is left as it is\. This is what holds once it is on again:\n\nStrongest model allowed: \*\*opus\*\*\./)
+  assert.match(modelsText(off.input.options, models(off)), /^Routing is off, so every call is left as it is\. This is what holds once it is on again:\n\nStrongest model allowed \(`max_tier`\): \*\*opus\*\*\./)
 })
 
 test('the policy names the conversation\'s model only for an agent that runs on it', () => {
@@ -373,7 +373,7 @@ test('the models table says which model is routed around, and what a project ask
     { zed: 'z', 'code-writer': 'level lookup is below standard', b: 'c' }, ['~/.claude/model-router.json'])
   assert.deepEqual(data.models.map(m => [m.status, m.last_ran_as]), [['routed_around', 'claude-haiku-5-5'], ['working', 'claude-sonnet-5-6'], ['not_used', null], ['above_cap', null]])
   const text = modelsText(made.input.options, data)
-  assert.match(text, /^Strongest model allowed: \*\*opus\*\*\. Strongest one in use: \*\*opus\*\*\.\n/)
+  assert.match(text, /^Strongest model allowed \(`max_tier`\): \*\*opus\*\*\. Strongest one in use: \*\*opus\*\*\.\n/)
   assert.match(text, /\| haiku \| claude-haiku-5-5 \| resting until it is tried again: calls failed \|/)
   assert.match(text, /To try it now, press the button "retry Haiku" in the pane, or type `\/model-router models reset`\./)
   assert.match(text, /\| opus \| - \| open, no finished run on record \|/)
@@ -415,8 +415,8 @@ test('the strongest model in use is one the user vouches for, a project\'s own o
   assert.equal(models(setup({}, undefined, { project })).strongest_in_use, 'fable')
   assert.equal(models(setup({}, undefined, { project, settings: { user: { availableModels: ['titan'] } } })).strongest_in_use, 'titan')
   const none = setup({ max_tier: 'haiku' }, undefined, { settings: { policy: { availableModels: ['opus'] } } })
-  assert.match(modelsText(none.input.options, models(none)), /^Strongest model allowed: \*\*haiku\*\*\. Strongest one in use: \*\*none\*\*\./)
-  assert.match(modelsText(setup().input.options, models(setup())), /^Strongest model allowed: \*\*any\*\*\./)
+  assert.match(modelsText(none.input.options, models(none)), /^Strongest model allowed \(`max_tier`\): \*\*haiku\*\*\. Strongest one in use: \*\*none\*\*\./)
+  assert.match(modelsText(setup().input.options, models(setup())), /^Strongest model allowed \(`max_tier`\): \*\*any\*\*\./)
 })
 
 test('the model a variable pins workflow agents to is named only where its name is plain', () => {

@@ -51,7 +51,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `call.ts` | One Agent call: its facts, the decision, what is sent for it, what the call ends on and whether the router changed it. Both paths enter here, through `routeCall` |
 | `route.ts`, `pick.ts`, `limits.ts` | The decision: the order of its steps (`decide`), the model and effort with the bound on a project's files (`pickFor`), and the refusals |
 | `steps.ts` | One request of a running agent, held to the limits |
-| `spared.ts` | What the limits make of an agent that a rule's `route: false` leaves alone, for `explain`, the policy and the view |
+| `spared.ts` | What the limits make of an agent that a rule's `route: false` leaves alone, for `explain`, the policy and the pane |
 | `book.ts`, `records.ts`, `work.ts`, `usage.ts` | What is kept: the conversation's record, model health and the runs a redo climbs from, unchecked work, and usage by day. `book.ts` also reads from the command line how Claude Code was started |
 | `guide.ts` | The [guide](GLOSSARY.md#the-plugin), by which Claude chooses an agent's model |
 | `conversation.ts` | The main conversation's own model: the text a prompt is sorted by, what its answer leads to, and the record of where the conversation is |

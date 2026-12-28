@@ -3480,7 +3480,7 @@ test('no line stands in claude -p, and a failure leaves the band as it was', asy
   const line = await band(stuck)
   assert.ok(line !== 'nothing')
   await line.open()
-  assert.deepEqual(stuck.seen.toasts, ["The view can't open here."])
+  assert.deepEqual(stuck.seen.toasts, ["The pane can't open here."])
 })
 
 test('a screen reader reads one sentence in place of the line, once in a session, and none where the command said it', async () => {

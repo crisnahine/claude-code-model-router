@@ -50,7 +50,7 @@ What the project's own words mean, as these pages use them.
 
 **Override file**: `model-router.json`, in your `~/.claude` folder or in a project's `.claude` folder. It changes models, levels and rules. A project's `model-router.json` can only raise a call.
 
-**Pane**: the view that `/model-router view` opens, with the models and the agents that ran on each.
+**Pane**: what `/model-router view` opens beside the chat, with the models and the agents that ran on each.
 
 **Pick**: the model a call runs on once your rules and limits are applied, and the effort where the router sets one.
 

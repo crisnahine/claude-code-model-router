@@ -26,8 +26,8 @@ const HELP = `\`/model-router\` alone says how the routing stands. With one of t
 | | |
 | :- | :- |
 | \`on\`, \`off\` | routing for this session. With \`session_routing\` at \`auto\` or \`always\`, \`on\` also lets your prompts choose its model again after you picked one |
-| \`view\` | opens or closes the view |
-| \`look [name]\` | the next look of the view, or the one you name |
+| \`view\` | opens or closes the pane |
+| \`look [name]\` | the next look of the pane, or the one you name |
 | \`usage [days]\` | what the agents did and cost, over 7 days or the number given |
 | \`models [reset]\` | the models in use; reset clears what earlier runs showed of them |
 | \`explain\` | what one agent call would run on, and why: \`--agent NAME\`, \`--model MODEL\` and \`--effort EFFORT\` say which call |

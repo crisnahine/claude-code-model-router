@@ -192,7 +192,7 @@ export async function reports($: EngineInterface, live: Live, { agentId, status,
   void settle($, live, agentId, { setup, run, agent: loop.row, text: status === 'completed' ? text : null })
 }
 
-/** One run ended: what it used, how the view shows it, and what no report left on the record. A workflow's agent and a teammate have none. */
+/** One run ended: what it used, how the pane shows it, and what no report left on the record. A workflow's agent and a teammate have none. */
 export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: End): Promise<void> {
   const loop = loopOf(live, e.agentId)
   const { spent: was } = loop
@@ -217,7 +217,7 @@ export async function runEnded($: EngineInterface, live: Live, desk: Desk, e: En
     record($, live, e.agentId, name, now, model, effort, turn)
   }
   const saved = settle($, live, e.agentId, { setup, run, agent, used: e.usage?.model, text: e.reason === 'answer' ? e.answer : null })
-  // The view comes last, so where it fails nothing of the routing's own is lost.
+  // The pane comes last, so where it fails nothing of the routing's own is lost.
   // One with no call, such as a fork the person started, is known only by Claude Code's own row, which goes soon after this.
   if (isLast && agent && !desk.old?.has(e.agentId)) began(desk, e.agentId, undefined, { name: agent.description, type: agent.type, now: agent.startTime })
   if (isLast) noted(desk, e.agentId, { status, now, cost: agent?.cost, model, effort })

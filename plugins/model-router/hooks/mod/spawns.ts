@@ -65,7 +65,7 @@ async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promi
   return { found, from, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, e.parentAgentId), last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
 }
 
-/** Puts the agent that started in the view. The agents of a workflow share its call, so each stands for its own. One that runs in the cloud
+/** Puts the agent that started in the pane. The agents of a workflow share its call, so each stands for its own. One that runs in the cloud
  *  has no turn here, so nothing would tell of its end. */
 function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void {
   if (done.deny !== undefined || !done.agentId || (e.workflow && e.background)) return
@@ -192,7 +192,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
         // A stage is never redone, and a fan-out of them would push out the runs that can be.
         runs: e.workflow ? book.runs : started(book.runs, agentId, { ...run, task: taskOf(call.agent, call.toolInput) }) }))
     }
-    // The view comes last, so where it fails nothing of the routing's own is lost.
+    // The pane comes last, so where it fails nothing of the routing's own is lost.
     const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
     // What an alias runs on by a setting is told where the agent did start on that. An override of one version may leave the alias where it was.
     const lands = setup.reg.family(startedOn)

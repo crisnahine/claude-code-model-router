@@ -904,6 +904,6 @@ Not held:
 - It never changes which agent runs and never approves a tool call. If another plugin's hook rewrites the same Agent call, Claude Code doesn't say which one wins.
 - It doesn't run under `claude --bare`, which starts no plugin hooks or mods.
 - It doesn't watch usage credits. On a plan where Fable bills to them, an agent on Fable can stop at Claude Code's consent prompt, and `claude -p` bills without asking. `max_tier` at `opus` keeps agents off Fable.
-- It hasn't run on a real account of Amazon Bedrock, Google Cloud or Microsoft Foundry yet. The [tests](TESTING.md) cover them with stand-ins. Its view was tried on macOS in the real desktop app and VS Code extension, with a local program in place of the model, and in neither on Windows or Linux.
+- It hasn't run on a real account of Amazon Bedrock, Google Cloud or Microsoft Foundry yet. The [tests](TESTING.md) cover them with stand-ins. Its pane was tried on macOS in the real desktop app and VS Code extension, with a local program in place of the model, and in neither on Windows or Linux.
 
 What it stores, and where, is in [SECURITY.md](SECURITY.md#what-it-stores).

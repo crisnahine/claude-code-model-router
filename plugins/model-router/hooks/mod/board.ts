@@ -420,7 +420,7 @@ async function show($: EngineInterface, desk: Desk): Promise<UiOpenResult> {
   return opened
 }
 
-const NO_PANE = "The view can't open here."
+const NO_PANE = "The pane can't open here."
 /** Opens the pane for the button above the prompt. */
 export async function bringBack($: EngineInterface, desk: Desk): Promise<void> {
   await show($, desk).catch(() => { $.ui.toast(NO_PANE) })
@@ -433,12 +433,12 @@ export async function toggle($: EngineInterface, desk: Desk): Promise<string> {
       await $.ui.close({ id: PANE })
       await keepClosed($, desk, true)
       $.ui.invalidate('ui.render')
-      return 'The view is closed. `/model-router view` opens it again.'
+      return 'The pane is closed. `/model-router view` opens it again.'
     }
     const opened = await show($, desk)
-    return opened.isPlaced ? 'The view is open. `/model-router view` closes it.'
-      : opened.reason.startsWith('no-surface') ? 'There is nothing here to draw the view in, as in a `claude -p` run. It shows in a terminal or an app.'
-        : `The view is open and waits for room to draw: ${opened.reason}`
+    return opened.isPlaced ? 'The pane is open. `/model-router view` closes it.'
+      : opened.reason.startsWith('no-surface') ? 'There is nothing here to draw the pane in, as in a `claude -p` run. It shows in a terminal or an app.'
+        : `The pane is open and waits for room to draw: ${opened.reason}`
   } catch {
     return NO_PANE
   }

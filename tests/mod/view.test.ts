@@ -2108,15 +2108,15 @@ test('each beat draws the line under an app\'s prompt again where it says someth
 
 test('the view command opens the pane or closes it, and says what it did or what is in the way', async () => {
   const { $ } = engine()
-  assert.equal(await toggle($, desk()), 'The view is open. `/model-router view` closes it.')
-  assert.equal(await toggle($, desk()), 'The view is closed. `/model-router view` opens it again.')
+  assert.equal(await toggle($, desk()), 'The pane is open. `/model-router view` closes it.')
+  assert.equal(await toggle($, desk()), 'The pane is closed. `/model-router view` opens it again.')
   const waits = engine({}, { panes: [{ id: PANE, isPlaced: false }] })
   waits.$.ui.open = async () => ({ isPlaced: false, reason: 'the terminal is under 144 columns' })
-  assert.equal(await toggle(waits.$, desk()), 'The view is open and waits for room to draw: the terminal is under 144 columns')
+  assert.equal(await toggle(waits.$, desk()), 'The pane is open and waits for room to draw: the terminal is under 144 columns')
   waits.$.ui.open = async () => ({ isPlaced: false, reason: 'no-surface: no surface is attached ($.session.surfaces() is empty)' })
-  assert.equal(await toggle(waits.$, desk()), 'There is nothing here to draw the view in, as in a `claude -p` run. It shows in a terminal or an app.')
+  assert.equal(await toggle(waits.$, desk()), 'There is nothing here to draw the pane in, as in a `claude -p` run. It shows in a terminal or an app.')
   $.ui.open = async () => { throw new Error('no panes here') }
-  assert.equal(await toggle($, desk()), "The view can't open here.")
+  assert.equal(await toggle($, desk()), "The pane can't open here.")
 })
 
 test('a store or a state that fails keeps no pane from opening or closing', async () => {
@@ -2127,7 +2127,7 @@ test('a store or a state that fails keeps no pane from opening or closing', asyn
   const mine = desk()
   await openAtStart($, mine)
   assert.equal(did.opened, 1)
-  assert.equal(await toggle($, mine), 'The view is closed. `/model-router view` opens it again.')
+  assert.equal(await toggle($, mine), 'The pane is closed. `/model-router view` opens it again.')
   assert.equal(did.closed, 1)
   $.agent.list = broken
   assert.equal(await snapshot($, desk()), undefined)
