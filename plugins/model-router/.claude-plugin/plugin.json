@@ -2,7 +2,7 @@
   "name": "model-router",
   "displayName": "Model Router",
   "version": "0.3.3",
-  "description": "On Claude Code's default settings runs ordinary requests on Sonnet and keeps Opus for hard work. Also helps Claude choose a model for each agent it starts, inside the limits you set, and shows what ran, why and at what cost.",
+  "description": "On the default settings of most accounts runs ordinary requests on Sonnet and keeps Opus for hard work. Also helps Claude choose a model for each agent it starts, inside the limits you set, and shows what ran, why and at what cost.",
   "author": {
     "name": "Cris Nahine",
     "url": "https://github.com/crisnahine"

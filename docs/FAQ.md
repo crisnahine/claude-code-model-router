@@ -14,6 +14,8 @@ A free, open-source plugin for Claude Code that helps choose a Claude model for 
 
 By mode, but not by how hard a request is: its [docs on models](https://code.claude.com/docs/en/model-config) name no such choice. `/model opusplan` runs Opus in plan mode and Sonnet outside it. Claude Code can also go to another model when yours isn't available. Model Router adds the choice by request. With [`session_routing`](GUIDE.md#session-routing) on, a short request to Sonnet sorts your prompts by the work they ask for. Ordinary work then runs on Sonnet, and hard work stays on Opus. From there a conversation only moves up to a stronger model, until `/clear` or a compaction.
 
+Anthropic has [a model router of its own](https://support.claude.com/en/articles/18415222), in beta for the Claude app on Enterprise plans, with a choice called "auto". It doesn't run in Claude Code, and this plugin has nothing to do with it.
+
 ## Does it pick the model, or does Claude?
 
 For an agent Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief (the task as Claude words it for the agent). The rest gets no model, so it runs on your session's own. In a Fable session Claude names Opus for it. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model ([who decides](GUIDE.md#who-decides-the-model)).
