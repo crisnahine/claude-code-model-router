@@ -1254,6 +1254,26 @@ def woken_agent(h):
 
 
 @case
+def message_wakes(h):
+    """A message wakes an ended agent on the model that Claude Code keeps of its call, whatever a fallback did since, and a name reaches the newest agent that has it. Under a limit set since then, the settings hooks refuse one that would wake its agent outside."""
+    says = ["--allowedTools", "SendMessage"]
+    named = lambda mark, model, name: agent(mark, model, name=name)  # noqa: E731
+    message = lambda to: [tool("SendMessage", to=to, message="Go on.", summary="go on"), shell("sleep 2")]  # noqa: E731
+    chain = {"fallbackModel": ["claude-sonnet-5-6"]}
+    first = [named("A", "opus", "moved"), named("B", "opus", "my-worker"), named("C", "sonnet", "my-worker")]
+    ran = h.session(*first, settings=chain, fails=("opus",), args=says)
+    kept = [json.loads(path.read_text(encoding="utf-8")).get("model") for path in Path(h.config, "projects").rglob("agent-*.meta.json")]
+    yield "Claude Code keeps the model of each call, not the one a fallback took it to", ran.models("A")[-1:] == ["claude-sonnet-5-6"] and sorted(map(str, kept)) == ["opus", "opus", "sonnet"]
+    calls = [*message("moved"), *message("My Worker")]
+    again = lambda past, **more: h.session(*[shell("true")] * past, *calls, settings=chain, args=[*says, "--continue"], **more)  # noqa: E731
+    ran = again(len(first))
+    yield "a message wakes it on that one", bool(ran.models("A")) and ran.on("A", "opus")
+    yield "and by a name it is the newer of two that wakes", bool(ran.models("C")) and ran.on("C", "sonnet") and not ran.models("B")
+    ran = again(len(first) + len(calls), router="hooks", options=CAP)
+    yield "under a limit set since, the settings hooks refuse the first message and let the second go", not ran.models("A") and bool(ran.models("C")) and ran.told("a message would wake agent")
+
+
+@case
 def built_in_guard(h):
     """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model. Nor does it hear of a skill's loading or of the rows that note `ultrathink` and what a hook put beside a prompt."""
     call, calls = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}
@@ -2039,10 +2059,10 @@ def named_otherwise(h):
     for router, model in (("hooks", "fable"), ("mod", "sonnet")):
         ran = h.session(*calls, router=router, **how)
         yield f"opus that --settings maps to Fable runs on {model} with the {router}", ran.on("A", model)
-        yield f"and a message {'is refused, since it would wake it there' if model == 'fable' else 'wakes it there'}", ran.told("A message would wake it there") is (len(ran.models("A")) == 1) is (model == "fable")
+        yield f"and a message {'is refused, since it would wake it there' if model == 'fable' else 'wakes it there'}", ran.told("a message would wake agent") is (len(ran.models("A")) == 1) is (model == "fable")
     ran = h.session(*calls, router="hooks", agents={"A": [TRY] * 5}, **how)
     yield "and with the hooks it stops there after one request if it uses a tool", ran.stopped("A", "fable") and ran.told(STOPPED)
-    yield "and then a message is refused as well", ran.told("A message would wake it there")
+    yield "and then a message is refused as well", ran.told("a message would wake agent")
     ran = h.session(tool("Workflow", script=stage("x", ", { model: 'inherit' }")), model="opus", env={VARIABLE: "haiku"})
     yield "a stage with model inherit runs on the session's model, whatever the variable for subagents says", ran.on("STAGE", "opus")
     old = "claude-opus-5-5"

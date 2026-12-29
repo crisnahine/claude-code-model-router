@@ -2136,7 +2136,7 @@ test('a max_tier that was set or lowered while an agent runs stops it, also wher
     assert.equal(isStopped(await steps(m, 'a1', opus, {}, { call: 't1' }, NOW + 1800)), true, `${JSON.stringify(before)} ${asks}`)
     // It may have worked under the limit of its start.
     const message = await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }, NOW + 2000)
-    assert.match(message!.hookSpecificOutput.permissionDecisionReason, /was stopped, since it ran on opus, above the max_tier the user set \(sonnet\)\. A message would wake it there, so this one isn't sent\. Start a new agent/)
+    assert.match(message!.hookSpecificOutput.permissionDecisionReason, /^Model Router: a message would wake agent `general-purpose` on opus, above the max_tier the user set \(sonnet\), so this one isn't sent\. Start a new agent/)
   }
   const m = machine({ options: { max_tier: 'sonnet' } })
   await m.agent({ subagent_type: 'fork', model: 'opus' }, { model: sonnet })
@@ -2543,7 +2543,7 @@ test('an agent on a name nobody can rank stops where a project\'s settings gave 
     assert.equal(isStopped(out), true, `${setting} ${told}`)
     assert.match(out!.stopReason, new RegExp(`ran on team-x, a name the router can't rank that ${setting} in this folder's settings may give, which counts as above the max_tier the user set \\(opus\\), so it was stopped`, 'i'))
     const message = { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }
-    assert.match((await m.send('message', message, NOW + 9000))!.hookSpecificOutput.permissionDecisionReason, /ran on team-x, a name .*A message would wake it there/i)
+    assert.match((await m.send('message', message, NOW + 9000))!.hookSpecificOutput.permissionDecisionReason, /a message would wake agent `general-purpose` on team-x, a name /i)
     // It counts as outside min_tier too, also for an Agent call's own agent, and under a max_tier of the strongest nothing is.
     assert.match((await steps(at({ min_tier: 'opus' }, { [theirs]: given }, env), 'a1', 'team-x', {}, { call: 't1' }))!.stopReason, /which counts as below the min_tier the user set \(opus\)/)
     assert.equal(await steps(at({ max_tier: 'fable' }, { [theirs]: given }, env), 'a1', told), null)
@@ -2605,7 +2605,7 @@ test('an agent on a Claude model of a family that nothing here knows stops under
   const m = at()
   assert.match((await steps(m, 'a1', titan))!.stopReason, /^Model Router: agent `general-purpose` ran on claude-titan-1-0, of a family that nothing here knows, which counts as above the max_tier the user set \(opus\), so it was stopped before its next tool call/)
   const message = { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' } }
-  assert.match((await m.send('message', message, NOW + 9000))!.hookSpecificOutput.permissionDecisionReason, /was stopped, since it ran on claude-titan-1-0, of a family .*A message would wake it there/)
+  assert.match((await m.send('message', message, NOW + 9000))!.hookSpecificOutput.permissionDecisionReason, /a message would wake agent `general-purpose` on claude-titan-1-0, of a family /)
   for (const options of [{ max_tier: 'fable' }, { min_tier: 'opus' }, {}, { max_tier: 'opus', routing_mode: 'off' }]) assert.equal(await steps(at(options), 'a1', titan), null, JSON.stringify(options))
   // One that used no tool.
   const done = at()
@@ -2707,14 +2707,11 @@ test('a message to a stopped agent that never ran inside the limits is refused, 
       const out = await send(m, to, more)
       assert.equal(out?.hookSpecificOutput.permissionDecision, 'deny')
       assert.equal(out!.continue, undefined, 'whoever sends it goes on')
-      assert.match(out!.hookSpecificOutput.permissionDecisionReason, /^Model Router: agent `general-purpose` was stopped, since it ran on opus, above the max_tier the user set \(sonnet\)\. A message would wake it there, .* Start a new agent on a model inside the limits/)
+      assert.match(out!.hookSpecificOutput.permissionDecisionReason, /^Model Router: a message would wake agent `general-purpose` on opus, above the max_tier the user set \(sonnet\), so this one isn't sent\. Start a new agent on a model inside the limits/)
     }
     for (const to of ['main', '*', 'a2', 'constructor', 7, undefined]) assert.equal(await send(m, to), null, String(to))
     await again()
     assert.ok(await send(m, 'a1', {}, NOW + 5000), 'woken by a message that nothing refused, it stopped there again')
-    // Two of one name.
-    m.write('main/subagents/agent-a2.meta.json', { agentType: 'Plan', name: 'worker' })
-    assert.equal(await send(m, 'worker'), null)
     // The person raised the limit since.
     ;(m.host.env as Dict).CLAUDE_PLUGIN_OPTION_MAX_TIER = 'opus'
     assert.equal(await send(m, 'a1', {}, NOW + 6000), null)
@@ -2781,7 +2778,7 @@ test('a message to an agent that ran to its end outside the limits with no tool 
   const m = machine({ options: { max_tier: 'sonnet' } })
   await ran(m, [opus], NOW + 900)
   const why = await send(m, NOW + 1000)
-  assert.match(why, /^Model Router: agent `general-purpose` ran on opus, above the max_tier the user set \(sonnet\)\. A message would wake it there, so this one isn't sent\. Start a new agent/)
+  assert.match(why, /^Model Router: a message would wake agent `general-purpose` on opus, above the max_tier the user set \(sonnet\), so this one isn't sent\. Start a new agent/)
   // One that the person's `!` command or another hook woke all the same ends there again.
   await ran(m, [opus], NOW + 5000)
   assert.equal(await send(m, NOW + 6000), why)
@@ -2811,10 +2808,93 @@ test('a message to an agent that ended before the limit that it is outside of wa
     await ran(NOW + 900)
     assert.equal(await send(NOW + 1000), null, about)
     for (const [key, value] of Object.entries(set)) (m.host.env as Dict)[`CLAUDE_PLUGIN_OPTION_${key}`] = value
-    assert.equal(/^Model Router: agent `general-purpose` ran on \w+, (above|below) the (max|min)_tier the user set/.test(await send(NOW + 2000) ?? ''), isHeld, about)
+    assert.equal(/^Model Router: a message would wake agent `general-purpose` on \w+, (above|below) the (max|min)_tier the user set/.test(await send(NOW + 2000) ?? ''), isHeld, about)
     await ran(NOW + 5000)
     assert.equal(!!await send(NOW + 6000), isHeld, `${about}, woken by something else`)
   }
+})
+
+/** What Claude Code keeps of an agent beside its transcript, whose first row stands at `from`. */
+const keeps = (m: Machine, id: string, about: Dict, from = NOW) => {
+  m.write(`main/subagents/agent-${id}.meta.json`, { agentType: 'general-purpose', ...about })
+  m.write(`main/subagents/agent-${id}.jsonl`, transcript([], { from }))
+}
+const sends = async (m: Machine, to: string, now = NOW + 9000): Promise<string | null> =>
+  (await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to, message: 'Go on.' } }, now))?.hookSpecificOutput.permissionDecisionReason ?? null
+
+test('a message is judged by the model that Claude Code keeps of an agent, on which it wakes, also where no hook ever heard of it', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  const [cap, floor, top] = [{ max_tier: 'sonnet' }, { min_tier: 'sonnet' }, { max_tier: 'opus' }]
+  const own = (settings: Dict) => ({ files: { 'home/.claude/settings.json': settings } })
+  const theirs = (settings: Dict) => ({ files: { 'repo/.claude/settings.json': settings } })
+  const forced = (model: string) => ({ env: { CLAUDE_CODE_SUBAGENT_MODEL: model, CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } })
+  for (const [options, model, isHeld, more] of [
+    [cap, 'opus', true], [cap, opus, true], [cap, `${opus}[1m]`, true], [cap, 'fable', true], [cap, 'sonnet', false], [cap, sonnet, false], [cap, 'haiku', false], [floor, 'haiku', true], [floor, 'opus', false],
+    [top, 'claude-titan-1-0', true], [top, 'corp-llm', false], [cap, undefined, false], [cap, 7, false], [{}, 'opus', false], [{ ...cap, routing_mode: 'off' }, 'opus', false],
+    // By the settings as they are now, as a new call would go (measured on 2.1.355 and 2.1.358).
+    [cap, opus, false, own({ modelOverrides: { [opus]: sonnet } })], [cap, sonnet, true, own({ modelOverrides: { [sonnet]: opus } })], [cap, 'opus', false, own({ availableModels: ['sonnet'] })],
+    [cap, 'sonnet', true, { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: opus }, session: 'claude-haiku-5-5' }], [cap, 'opus', false, forced('haiku')], [cap, opus, false, forced('haiku')], [cap, 'haiku', true, forced('opus')],
+    // A project's settings loosen no limit, and may move a model outside one.
+    [cap, opus, true, theirs({ modelOverrides: { [opus]: sonnet } })], [cap, sonnet, true, theirs({ modelOverrides: { [sonnet]: opus } })], [cap, sonnet, false, theirs({ modelOverrides: { [opus]: 'claude-fable-5-2' } })],
+  ] as [Dict, unknown, boolean, Dict?][]) {
+    const m = machine({ options, ...more })
+    await m.send('stop', { model: more?.session ?? sonnet })
+    keeps(m, 'a1', { model })
+    assert.equal(await sends(m, 'a1') !== null, isHeld, JSON.stringify([options, model, more]))
+  }
+  const m = machine({ options: cap })
+  keeps(m, 'a1', { model: 'opus' })
+  assert.match((await sends(m, 'a1'))!, /^Model Router: a message would wake agent `general-purpose` on opus, above the max_tier the user set \(sonnet\), so this one isn't sent\. Start a new agent on a model inside the limits/)
+})
+
+test('a message goes by the model an agent was started on, wherever a fallback had moved it', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  for (const [own, ran, isHeld] of [['opus', [opus, sonnet], true], ['opus', [sonnet], true], ['sonnet', [sonnet, opus], false]] as const) {
+    const m = machine()
+    keeps(m, 'a1', { model: own })
+    await stops(m, 'a1', [], { model: ran.at(-1), agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', ran.map((model, n) => transcript([['Read', {}, 1, 2]], { model, from: NOW + n * 10 })).join('\n')) })
+    Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'sonnet' })
+    assert.equal(await sends(m, 'a1') !== null, isHeld, `${own}, which ran on ${ran.join(' and ')}`)
+  }
+})
+
+test('a message goes to an agent that ran outside on its own model and that the settings now wake inside, and not where something unseen had moved it', async () => {
+  for (const [own, ran, isHeld] of [['opus', 'claude-opus-5-6', false], ['sonnet', 'claude-opus-5-6', true], [undefined, 'claude-opus-5-6', true]] as const) {
+    const m = machine()
+    keeps(m, 'a1', { model: own })
+    await stops(m, 'a1', [], { model: ran, agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', transcript([['Read', {}, 1, 2]], { model: ran })) })
+    Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+    assert.equal(await sends(m, 'a1') !== null, isHeld, own)
+  }
+})
+
+test('a message to an agent that the router let start inside its limits is refused once another limit leaves it outside', async () => {
+  const m = machine()
+  await m.agent({ model: 'haiku' })
+  keeps(m, 'a1', { model: 'haiku', toolUseId: 't1' })
+  await stops(m, 'a1', [], { model: 'claude-haiku-5-5', agent_transcript_path: join(m.root, 'main/subagents/agent-a1.jsonl') })
+  await m.send('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-haiku-5-5' } }), NOW + 1000)
+  assert.equal(await sends(m, 'a1'), null)
+  Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MIN_TIER: 'sonnet' })
+  assert.match((await sends(m, 'a1'))!, /on haiku, below the min_tier the user set \(sonnet\)/)
+})
+
+test('of two agents with one name a message goes by the newer, which Claude Code wakes', async () => {
+  for (const [older, newer, isHeld] of [['opus', 'opus', true], ['sonnet', 'opus', true], ['opus', 'sonnet', false]] as const) for (const ids of [['a1', 'a2'], ['a2', 'a1']] as const) {
+    const m = machine({ options: { max_tier: 'sonnet' } })
+    keeps(m, ids[0], { name: 'worker', model: older })
+    keeps(m, ids[1], { name: 'worker', model: newer }, NOW + 500)
+    assert.equal(await sends(m, 'worker') !== null, isHeld, `${older}, then ${newer}`)
+    assert.equal(await sends(m, ids[0]) !== null, older === 'opus', 'by its ID the older one')
+  }
+})
+
+test('a message finds its agent by a name or an ID as Claude Code reads them', async () => {
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  keeps(m, 'a39c0ec40de9bd590', { name: 'my-worker', model: 'opus' })
+  // Each measured on 2.1.355 and 2.1.358.
+  for (const to of ['my-worker', 'My-Worker', ' my-worker ', 'my worker', 'MY WORKER', '\uff4d\uff59-worker', 'a39c0ec40de9bd590', 'A39C0EC40DE9BD590', ' a39c0ec40de9bd590 ']) assert.ok(await sends(m, to), to)
+  for (const to of ['my_worker', 'myworker', '@my-worker', 'a39c0ec4', 'agent-a39c0ec40de9bd590', '../subagents/agent-a39c0ec40de9bd590', '']) assert.equal(await sends(m, to), null, to)
 })
 
 test('a teammate whose type the person left out of the routing goes on, under whatever name', async () => {
@@ -2836,7 +2916,7 @@ test('a teammate that may read no message can still be asked to end', async () =
   assert.equal(isStopped(await steps(m, 'amate-1', 'claude-opus-5-6', { agent_type: 'mate' })), true)
   m.write('main/subagents/agent-amate-1.meta.json', { agentType: 'mate', name: 'mate' })
   const send = (message: unknown) => m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'mate', message } }, NOW + 2000)
-  assert.match((await send('Go on.'))!.hookSpecificOutput.permissionDecisionReason, /^Model Router: agent `general-purpose` was stopped/, 'by the type it was started as')
+  assert.match((await send('Go on.'))!.hookSpecificOutput.permissionDecisionReason, /^Model Router: a message would wake agent `general-purpose` on opus/, 'by the type it was started as')
   assert.equal(await send({ type: 'shutdown_request', reason: 'done' }), null)
 })
 
@@ -4083,6 +4163,9 @@ test('a skill that was let through and never started its agent leaves the next t
   await m.send('skill', { tool_input: { skill: 'own' } })
   await m.send('stop', {})
   assert.equal(await starts('a2'), true, 'the person said no to the second one')
+  await m.send('skill', { tool_input: { skill: 'own' } })
+  await m.send('stop', { background_tasks: [{ id: 'b1', type: 'subagent' }] })
+  assert.equal(await starts('a3'), false, 'an agent at work called it, whose skill can start after the turn')
 })
 
 test('an agent starts with its note, and an event no one knows is an error', async () => {

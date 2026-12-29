@@ -2803,6 +2803,7 @@ function strayedTo(setup, { around: around2 }, model) {
   if (!where || isManaged(setup, around2, family)) return null;
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`;
 }
+var standsOf = (setup, world, model) => [true, false].flatMap((isNamed4) => [...setup.mayRun(model, isNamed4).keys()]).map((family) => strayedTo(setup, world, family));
 function unrankedAs({ reg, input: { options } }, isTheirs) {
   const all = reg.byStrength().filter((name) => reg.trusted(name)).reverse();
   const where = all.map((name) => bounds(reg, isTheirs ? options : { ...options, floor: null }, name)).find(Boolean);
@@ -2837,7 +2838,7 @@ function toldOutside(setup, world, model, turns = null) {
 }
 var named = (agent) => agent && TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
 var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing showed that as it started. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
-var wakesText = (agent, where, isStopped) => `Model Router: ${named(agent)} ${isStopped ? "was stopped, since it ran" : "ran"} on ${where}. A message would wake it there, so this one isn't sent. Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
+var wakesText = (agent, where) => `Model Router: a message would wake ${named(agent)} on ${where}, so this one isn't sent. Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
 var ranText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}. Nothing showed that as it started. Say so when you report its result.`;
 function movedOutside(setup, agent, models) {
   const { reg, input: { options: { cap, floor } } } = setup;
@@ -3858,9 +3859,9 @@ function serverOf({ env, settings }) {
   const clouds = cloudsIn(env);
   const gateway = ["policy", "user"].map((source) => settings[source]).map((read3) => isDict(read3) ? read3.forceLoginGatewayUrl : null).find((url) => typeof url === "string" && url);
   const chosen2 = clouds.length ? clouds.map((name) => SERVER[name].map((one) => env.get(one)).find(Boolean)) : [gateway ?? env.get(URL_)];
-  const address = chosen2.map((one) => String(one ?? "").trim().toLowerCase().replace(/[?#][^]*/, "").replace(/\/\/[^/]*@/, "//").replace(/(?<!\/)\/+$/, "")).join(" ");
+  const address2 = chosen2.map((one) => String(one ?? "").trim().toLowerCase().replace(/[?#][^]*/, "").replace(/\/\/[^/]*@/, "//").replace(/(?<!\/)\/+$/, "")).join(" ");
   const provider = clouds.map((name) => name.slice("CLAUDE_CODE_USE_".length).toLowerCase()).join("+");
-  return `${provider || "anthropic"}:${hashOf(address === "https://api.anthropic.com" ? "" : address)}`;
+  return `${provider || "anthropic"}:${hashOf(address2 === "https://api.anthropic.com" ? "" : address2)}`;
 }
 var MINE = ["user", "flag", "policy"];
 var NAMING = ["model", "fallbackModel", "advisorModel", "modelOverrides", "modelSettings"];
@@ -5571,7 +5572,6 @@ var MOST2 = 200;
 var LOOKED = 2e4;
 var SIBLINGS = 20;
 var FOLDERS = 1e3;
-var NAMES = 8;
 var LINE3 = 4e3;
 var SLACK = 20;
 var LONGEST = 12e4;
@@ -5712,12 +5712,12 @@ var ownFiles = (folder, agentId) => late(async () => {
   const [one] = await filesIn3(folder, (name) => name === `agent-${agentId}.meta.json` || name === `agent-${agentId}.jsonl`);
   return one ? { path: join6(dirname4(one), `agent-${agentId}.jsonl`), about: await aboutAgent(dirname4(one), agentId) } : { about: null };
 }, ({ about }) => !!about);
-async function agentsWith(folder, key, value) {
+async function keptIn(folder) {
   const ids = (await readdir5(folder).catch(() => [])).flatMap((name) => /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1] ?? []);
-  const values = await Promise.all(ids.map(async (id) => (await aboutAgent(folder, id))?.[key]));
-  return ids.filter((_, at) => values[at] === value);
+  const all = await Promise.all(ids.map(async (id) => ({ id, about: await aboutAgent(folder, id) })));
+  return all.filter((one) => !!one.about);
 }
-var startedBy = async (folder, call) => (await agentsWith(folder, "toolUseId", call))[0] ?? null;
+var startedBy = async (folder, call) => (await keptIn(folder)).find(({ about }) => about.toolUseId === call)?.id ?? null;
 async function wholeLog(path, since, calls = Infinity) {
   return late(() => logOf(path, since), (log) => {
     const isTold = !!since && !log.startedAt;
@@ -5726,10 +5726,10 @@ async function wholeLog(path, since, calls = Infinity) {
 }
 var sentBy = ({ sent, ends: ends2 }, agentId, call) => (typeof call === "string" ? sent[call] : void 0) ?? Object.values(sent).find((one) => one.agentId === agentId) ?? ends2[agentId]?.sent;
 var outsideOf = ({ setup, world, session }, model) => toldOutside(under2(setup, setup.input.sessionModel), world, model, session.other);
-async function strayOf({ agentId }, found, name, model, about) {
+async function strayOf({ agentId }, found, name, model, about, stands = outsideOf(found, model)) {
   const { setup, world, session, nameOf: nameOf3, define } = found;
   const { reg, input: { options: { cap } } } = setup;
-  const where = world.options.mode === "auto" ? outsideOf(found, model) : null;
+  const where = world.options.mode === "auto" ? stands : null;
   if (!where) return null;
   const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isLowered = !sent?.cap || reg.stronger(sent.cap, cap);
@@ -5765,25 +5765,46 @@ async function onStep(hook) {
   await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: (await files()).path, last_assistant_message: void 0 } }, false, { ...await log(), underWay: [] }, line, found);
   return { deny: line };
 }
+var address = (name) => name.normalize("NFKC").trim().toLowerCase().replace(/ +/g, "-");
+async function reachedBy(folder, to, ends2) {
+  const all = await keptIn(folder);
+  const byId = all.find(({ id }) => address(id) === address(to));
+  if (byId || Object.hasOwn(ends2, to)) return byId ?? { id: to, about: {} };
+  const named3 = all.filter(({ about: { name } }) => typeof name === "string" && address(name) === address(to));
+  const starts2 = named3.length > 1 ? await Promise.all(named3.map(async ({ id }) => (await logOf(join6(folder, `agent-${id}.jsonl`))).startedAt)) : [];
+  return named3[Math.max(0, starts2.indexOf(Math.max(...starts2)))] ?? null;
+}
+function wakesAt(found, own2) {
+  const { setup, world } = found;
+  const { force, subagentModel } = setup.input.options;
+  const model = force ? subagentModel : own2;
+  if (typeof model !== "string" || model.toLowerCase() === "inherit") return null;
+  if (!setup.known(model)) return outsideOf(found, model);
+  return standsOf(under2(setup, setup.input.sessionModel), world, model).find(Boolean) ?? null;
+}
 async function beforeMessage(hook) {
   const given2 = hook.input.tool_input;
   if (!isDict(given2) || typeof given2.to !== "string" || isDict(given2.message)) return null;
   const found = await look(hook);
-  const { session, session: { ends: ends2 } } = found;
-  if (!Object.values(ends2).some(({ names: names2 }) => names2?.length)) return null;
-  const folder = agentsIn2(hook);
-  const ids = Object.hasOwn(ends2, given2.to) ? [given2.to] : await agentsWith(folder, "name", given2.to);
-  const [agentId] = ids;
-  const names = ids.length === 1 ? ends2[agentId]?.names : null;
-  const last = names?.at(-1);
-  if (!names || !last) return null;
-  const called = String((await aboutAgent(folder, agentId))?.agentType ?? "");
-  const name = mateType(session, agentId, called) ?? called;
-  const whereOf = (model) => strayOf({ ...hook, agentId }, found, name, model, async () => null);
-  const where = await whereOf(last);
-  if (!where) return null;
-  const isOutside = await Promise.all(names.map(async (one) => isOne(found.setup, one, ranOn2(found.setup, last)) || !!await whereOf(one)));
-  return isOutside.every(Boolean) ? { deny: wakesText(name, where, !!ends2[agentId].stopped) } : null;
+  const { setup, session, world: { options } } = found;
+  if (options.mode !== "auto" || !(options.cap || options.floor)) return null;
+  const one = await reachedBy(agentsIn2(hook), given2.to, session.ends);
+  if (!one) return null;
+  const { id, about } = one;
+  const called = String(about.agentType ?? "");
+  const name = mateType(session, id, called) ?? called;
+  const whereOf = (model, stands) => strayOf({ ...hook, agentId: id }, found, name, model, async () => about, stands);
+  const names = session.ends[id]?.names ?? [];
+  const last = names.at(-1);
+  const neverInside = async () => {
+    const isOwn2 = !!last && typeof about.model === "string" && isOfOne(setup, about.model, last);
+    const where2 = last && !isOwn2 ? await whereOf(last) : null;
+    if (!where2) return null;
+    const isOutside = await Promise.all(names.map(async (name2) => isOne(setup, name2, ranOn2(setup, last)) || !!await whereOf(name2)));
+    return isOutside.every(Boolean) ? where2 : null;
+  };
+  const where = await whereOf(String(about.model), wakesAt(found, about.model)) ?? await neverInside();
+  return where ? { deny: wakesText(name, where) } : null;
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {
   const folder = agentsIn2(hook);
@@ -5851,7 +5872,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const outside3 = stopped ?? moved;
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name;
   const earlier = [...last?.names ?? [], ...startedAs2 ? [startedAs2] : [], ...log.models.map(({ name: name2 }) => name2)].filter((one) => one !== on);
-  const names = [.../* @__PURE__ */ new Set([...earlier, ...on ? [on] : []])].slice(-NAMES);
+  const names = [.../* @__PURE__ */ new Set([...earlier, ...on ? [on] : []])];
   const isSentOutside = !!sent?.asked && !!outsideOf(seen2, sent.asked);
   const at = log.effort ?? effort;
   const isOneModel = new Set(models).size <= 1;
@@ -6521,7 +6542,7 @@ async function beforeWorkflow(hook) {
   if (hook.agentId || !isDict(given2) || given2.resumeFromRunId) return null;
   const { setup, world, world: { options }, nameOf: nameOf3, define } = await look(hook, true);
   if (options.mode !== "auto" || !(options.cap || options.floor) || options.workflowModel || options.force) return null;
-  const ends2 = (model) => [true, false].flatMap((isNamed4) => [...setup.mayRun(model, isNamed4).keys()]).map((family) => strayedTo(setup, world, family));
+  const ends2 = (model) => standsOf(setup, world, model);
   const found = await scriptOf(hook, given2);
   const variable2 = options.subagentModel?.toLowerCase() === "inherit" ? null : options.subagentModel;
   const outside3 = /* @__PURE__ */ new Map();

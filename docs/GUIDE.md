@@ -879,7 +879,7 @@ At a session's first prompt, at most once a week, you see "Model Router runs fro
 - A skill of an MCP server with the name of an installed plugin. Give that server another name.
 - An Agent call or a skill that only your project's `availableModels` or `modelOverrides` keep inside. Claude Code may not have loaded them, and nothing here tells: it drops a settings file for one wrong value, and `--setting-sources user` leaves a project's out. Put both keys in your own `~/.claude/settings.json` too.
 - A workflow with a stage that plainly runs outside your limits. Its `agent()` names such a model, or under `max_tier` one that Model Router can't place, or names none where `CLAUDE_CODE_SUBAGENT_MODEL`, or else your session's own model, is outside. What counts is the model Claude Code would run for that name. Claude is told the lines and what they name, and leaves a saved workflow's file as it is. A run that is taken up again goes on.
-- A message to an agent that never ran on a model inside your limits, whether it was stopped or had ended, since it would wake outside them. That holds for limits you set after its end too. Claude is told to start a new one. It can still ask a teammate to shut down.
+- A message to an agent that would wake outside your limits, whether it was stopped or had ended. That holds for limits you set after its end too. Claude is told to start a new one. It can still ask a teammate to shut down.
 - One of Claude Code's own skills, such as `simplify`, when Claude calls it and a skill of that name here would start an agent outside your limits, though it doesn't replace Claude Code's own. Such is one below the start folder, or in a folder of another name. Type `/simplify` yourself and it runs.
 
 **What the hooks can't see or hold:**

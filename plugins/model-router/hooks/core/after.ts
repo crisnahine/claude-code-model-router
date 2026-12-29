@@ -71,6 +71,10 @@ export function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model
   return reg.stronger(options.floor, family) && setup.isShort() ? null : `${family}, ${where}`
 }
 
+/** Where each family that a call for `model` may run on stands outside the limits, null for one inside. `model` is null for one that names none. */
+export const standsOf = (setup: Setup, world: Pick<World, 'around'>, model: string | null): (string | null)[] =>
+  [true, false].flatMap(isNamed => [...setup.mayRun(model, isNamed).keys()]).map(family => strayedTo(setup, world, family))
+
 /** What a name nobody can rank counts as, as a clause: outside max_tier, and one that a project's settings give (`isTheirs`) outside min_tier too. Null where no
  *  model is outside. */
 export function unrankedAs({ reg, input: { options } }: Setup, isTheirs: boolean): string | null {
@@ -119,9 +123,9 @@ const named = (agent: string | null): string => (agent && TYPE.test(agent) ? `ag
 export const stoppedText = (agent: string, where: string): string =>
   `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing showed that as it started. `
   + `Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`
-/** What Claude reads in place of sending a message to such an agent, or to one that was done before a tool call could stop it. */
-export const wakesText = (agent: string, where: string, isStopped: boolean): string =>
-  `Model Router: ${named(agent)} ${isStopped ? 'was stopped, since it ran' : 'ran'} on ${where}. A message would wake it there, so this one isn't sent. `
+/** What Claude reads in place of sending a message to an agent that would run there. */
+export const wakesText = (agent: string, where: string): string =>
+  `Model Router: a message would wake ${named(agent)} on ${where}, so this one isn't sent. `
   + `Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`
 /** What Claude reads of one that was done before a tool call could stop it. */
 export const ranText = (agent: string, where: string): string =>

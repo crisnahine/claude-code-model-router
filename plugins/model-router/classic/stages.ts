@@ -2,7 +2,7 @@
 // script would land in the file that Claude Code keeps of it and shows for an edit (measured on 2.1.358). So such a call is refused, with what to write.
 import { readdir } from 'node:fs/promises'
 import native, { join } from 'node:path'
-import { strayedTo, unrankedAs } from '../hooks/core/after'
+import { standsOf, unrankedAs } from '../hooks/core/after'
 import { bare } from '../hooks/core/ids'
 import { leftAlone } from '../hooks/core/pick'
 import { isDict, listed, OPTIONS, plain } from '../hooks/core/text'
@@ -166,8 +166,7 @@ export async function beforeWorkflow(hook: Hook): Promise<Answer> {
   if (hook.agentId || !isDict(given) || given.resumeFromRunId) return null
   const { setup, world, world: { options }, nameOf, define } = await look(hook, true)
   if (options.mode !== 'auto' || !(options.cap || options.floor) || options.workflowModel || options.force) return null
-  /** Where each family that `model` may run on stands outside the limits, null for one inside. */
-  const ends = (model: string | null): (string | null)[] => [true, false].flatMap(isNamed => [...setup.mayRun(model, isNamed).keys()]).map(family => strayedTo(setup, world, family))
+  const ends = (model: string | null): (string | null)[] => standsOf(setup, world, model)
   const found = await scriptOf(hook, given)
   const variable = options.subagentModel?.toLowerCase() === 'inherit' ? null : options.subagentModel
   const outside = new Map<string, Set<string>>()

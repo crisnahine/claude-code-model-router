@@ -2,7 +2,7 @@
 import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
-import { movedOutside, ranOn, ranText, stoppedText, toldOutside, wakesText } from '../hooks/core/after'
+import { isOfOne, movedOutside, ranOn, ranText, standsOf, stoppedText, toldOutside, wakesText } from '../hooks/core/after'
 import { loose } from '../hooks/core/agents'
 import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
@@ -35,7 +35,6 @@ const MOST = 200 // changed files of one run that are kept
 const LOOKED = 20_000 // files whose time is read for that, which takes a tenth of a second
 const SIBLINGS = 20 // other agents' transcripts looked at
 const FOLDERS = 1_000 // folders of transcripts looked through, of which each workflow has one
-const NAMES = 8 // models of an agent's runs that are kept
 const LINE = 4_000 // characters of a check in the background that is kept for the agent's next run
 const SLACK = 20 // ms a file's time and a transcript's may lie apart
 const LONGEST = 120_000 // ms that Claude Code lets a command run which names no time of its own
@@ -228,14 +227,15 @@ const ownFiles = (folder: string, agentId: string): Promise<{ path?: string; abo
   return one ? { path: join(dirname(one), `agent-${agentId}.jsonl`), about: await aboutAgent(dirname(one), agentId) } : { about: null }
 }, ({ about }) => !!about)
 
-/** The agents of which Claude Code keeps `value` under `key`. */
-async function agentsWith(folder: string, key: 'toolUseId' | 'name', value: string): Promise<string[]> {
+/** The agents of a session, each with what Claude Code keeps of it. */
+type Kept = { id: string; about: Dict }
+async function keptIn(folder: string): Promise<Kept[]> {
   const ids = (await readdir(folder).catch(() => [])).flatMap(name => /^agent-([\w-]+)\.meta\.json$/.exec(name)?.[1] ?? [])
-  const values = await Promise.all(ids.map(async id => (await aboutAgent(folder, id))?.[key]))
-  return ids.filter((_, at) => values[at] === value)
+  const all = await Promise.all(ids.map(async id => ({ id, about: await aboutAgent(folder, id) })))
+  return all.filter((one): one is Kept => !!one.about)
 }
 /** The agent that an Agent call started, null where none did. A call that failed doesn't say. */
-const startedBy = async (folder: string, call: string): Promise<string | null> => (await agentsWith(folder, 'toolUseId', call))[0] ?? null
+const startedBy = async (folder: string, call: string): Promise<string | null> => (await keptIn(folder)).find(({ about }) => about.toolUseId === call)?.id ?? null
 
 /** The log of a run that is over, once its last rows are there: those of the `calls` that Claude Code counted, or the one that closes it. */
 async function wholeLog(path: string, since: number, calls = Infinity): Promise<Log> {
@@ -254,10 +254,10 @@ const outsideOf = ({ setup, world, session }: Look, model: string): ReturnType<t
 
 /** The same for the one an agent runs on, null also where the person's own rule leaves it alone or the router itself let its call go out on it. `about` reads
  *  what Claude Code keeps of it. The agents' files are searched last, and only where such a rule may be for this one, since a repository can make that long. */
-async function strayOf({ agentId }: Hook, found: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
+async function strayOf({ agentId }: Hook, found: Look, name: string, model: string, about: () => Promise<Dict | null>, stands = outsideOf(found, model)): Promise<string | null> {
   const { setup, world, session, nameOf, define } = found
   const { reg, input: { options: { cap } } } = setup
-  const where = world.options.mode === 'auto' ? outsideOf(found, model) : null
+  const where = world.options.mode === 'auto' ? stands : null
   if (!where) return null
   const sent = sentBy(session, agentId!, (await about())?.toolUseId)
   // Above a cap a call goes out only where a model that is forced is kept. Any other went out before the cap was set or lowered, or was a fork's, which takes no model.
@@ -309,28 +309,56 @@ export async function onStep(hook: Hook): Promise<Answer> {
   return { deny: line }
 }
 
-/** A message is about to go to an agent. One that was on no model inside the limits as they are now would wake outside them, so it is refused. One that a
- *  fallback had moved wakes on its own model, also where that was its first request (measured on 2.1.358). A request, such as to end, is no text and goes. */
+/** An agent's name or ID as Claude Code compares it: case and width don't count, and a blank is a dash (measured on 2.1.355 and 2.1.358). */
+const address = (name: string): string => name.normalize('NFKC').trim().toLowerCase().replace(/ +/g, '-')
+
+/** The agent that a message to `to` reaches, null where none is known: the one with that ID, or the newest with that name, also after a message to an older
+ *  one (measured on 2.1.355 and 2.1.358). */
+async function reachedBy(folder: string, to: string, ends: Session['ends']): Promise<Kept | null> {
+  const all = await keptIn(folder)
+  const byId = all.find(({ id }) => address(id) === address(to))
+  if (byId || Object.hasOwn(ends, to)) return byId ?? { id: to, about: {} }
+  const named = all.filter(({ about: { name } }) => typeof name === 'string' && address(name) === address(to))
+  const starts = named.length > 1 ? await Promise.all(named.map(async ({ id }) => (await logOf(join(folder, `agent-${id}.jsonl`))).startedAt)) : []
+  return named[Math.max(0, starts.indexOf(Math.max(...starts)))] ?? null
+}
+
+/** Where a message wakes an agent outside the limits, or may by a project's settings: on the model that its call asked for, as today's settings take a new
+ *  call for it, whatever a fallback did since (measured on 2.1.355 and 2.1.358). */
+function wakesAt(found: Look, own: unknown): ReturnType<typeof outsideOf> {
+  const { setup, world } = found
+  const { force, subagentModel } = setup.input.options
+  const model = force ? subagentModel : own
+  if (typeof model !== 'string' || model.toLowerCase() === 'inherit') return null
+  if (!setup.known(model)) return outsideOf(found, model)
+  return standsOf(asOn(setup, setup.input.sessionModel), world, model).find(Boolean) ?? null
+}
+
+/** A message is about to go to an agent. One that would wake it outside the limits as they are now is refused. So is one to an agent that ran on another
+ *  model than its own and never inside them: a setting that no file here holds may do that again. A request, such as to end, is no text and goes. */
 export async function beforeMessage(hook: Hook): Promise<Answer> {
   const given = hook.input.tool_input
   if (!isDict(given) || typeof given.to !== 'string' || isDict(given.message)) return null
   const found = await look(hook)
-  const { session, session: { ends } } = found
-  if (!Object.values(ends).some(({ names }) => names?.length)) return null
-  const folder = agentsIn(hook)
-  // Of two agents with one name nothing here tells which gets it.
-  const ids = Object.hasOwn(ends, given.to) ? [given.to] : await agentsWith(folder, 'name', given.to)
-  const [agentId] = ids
-  const names = ids.length === 1 ? ends[agentId!]?.names : null
-  const last = names?.at(-1)
-  if (!names || !last) return null
-  const called = String((await aboutAgent(folder, agentId!))?.agentType ?? '')
-  const name = mateType(session, agentId!, called) ?? called
-  const whereOf = (model: string): Promise<string | null> => strayOf({ ...hook, agentId: agentId! }, found, name, model, async () => null)
-  const where = await whereOf(last)
-  if (!where) return null
-  const isOutside = await Promise.all(names.map(async one => isOne(found.setup, one, ranOn(found.setup, last)) || !!await whereOf(one)))
-  return isOutside.every(Boolean) ? { deny: wakesText(name, where, !!ends[agentId!]!.stopped) } : null
+  const { setup, session, world: { options } } = found
+  if (options.mode !== 'auto' || !(options.cap || options.floor)) return null
+  const one = await reachedBy(agentsIn(hook), given.to, session.ends)
+  if (!one) return null
+  const { id, about } = one
+  const called = String(about.agentType ?? '')
+  const name = mateType(session, id, called) ?? called
+  const whereOf = (model: string, stands?: string | null): Promise<string | null> => strayOf({ ...hook, agentId: id }, found, name, model, async () => about, stands)
+  const names = session.ends[id]?.names ?? []
+  const last = names.at(-1)
+  const neverInside = async (): Promise<string | null> => {
+    const isOwn = !!last && typeof about.model === 'string' && isOfOne(setup, about.model, last)
+    const where = last && !isOwn ? await whereOf(last) : null
+    if (!where) return null
+    const isOutside = await Promise.all(names.map(async name => isOne(setup, name, ranOn(setup, last!)) || !!await whereOf(name)))
+    return isOutside.every(Boolean) ? where : null
+  }
+  const where = await whereOf(String(about.model), wakesAt(found, about.model)) ?? await neverInside()
+  return where ? { deny: wakesText(name, where) } : null
 }
 
 /** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It
@@ -422,7 +450,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   // For a call that Claude waited for, only its answer tells of a first request that failed.
   const on = model ?? log.models.filter(one => one.isAsked).at(-1)?.name
   const earlier = [...(last?.names ?? []), ...(startedAs ? [startedAs] : []), ...log.models.map(({ name }) => name)].filter(one => one !== on)
-  const names = [...new Set([...earlier, ...(on ? [on] : [])])].slice(-NAMES)
+  const names = [...new Set([...earlier, ...(on ? [on] : [])])]
   const isSentOutside = !!sent?.asked && !!outsideOf(seen, sent.asked)
 
   const at = log.effort ?? effort

@@ -43,7 +43,7 @@ export type End = {
   hasChanged?: true // that run or one before it changed the project's files
   isToldMoved?: true // Claude is told that it moved outside the limits
   stopped?: string // what Claude reads where the router stopped it for that
-  names?: readonly string[] // the models its runs were on, that of the last one behind the others: a message wakes it on one of them
+  names?: readonly string[] // the models its runs were on, that of the last one behind the others
   strayed?: string // what Claude reads where it ran outside them to its end
   by?: string // the one model, by its version, that every answer of that run came from
   sent?: Pick<Sent, 'asked' | 'cap'> // what its call went out with, where that was outside them
