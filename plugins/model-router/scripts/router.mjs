@@ -5602,7 +5602,7 @@ async function isCalled({ input, agentId }, session, name) {
   return calls.some((id) => !failed2.includes(id));
 }
 async function isTold({ store, input, agentId }, session, name) {
-  const waits = (was) => callsOf(was, agentId, name).filter(([, one]) => !one.takenBy || one.takenBy === agentId);
+  const waits = (was) => callsOf(was, agentId, name).filter(([, one]) => one.agentId || !one.takenBy || one.takenBy === agentId);
   if (!waits(session).some(([, one]) => one.isTold)) return false;
   const failed2 = failedIn(await logOf(input.transcript_path, 0, TAIL));
   let all = false;

@@ -63,7 +63,7 @@ async function isCalled({ input, agentId }: Hook, session: Session, name: string
 /** Whether the brief of the agent that starts has the principle. Where several calls wait nothing tells which is its own, so each has to have it.
  *  One such call is then taken, or the next agent of the type, which can be a skill's or a workflow's, would pass for it. */
 async function isTold({ store, input, agentId }: Hook, session: Session, name: string): Promise<boolean> {
-  const waits = (was: Session): [string, Sent][] => callsOf(was, agentId, name).filter(([, one]) => !one.takenBy || one.takenBy === agentId)
+  const waits = (was: Session): [string, Sent][] => callsOf(was, agentId, name).filter(([, one]) => one.agentId || !one.takenBy || one.takenBy === agentId)
   if (!waits(session).some(([, one]) => one.isTold)) return false
   const failed = failedIn(await logOf(input.transcript_path, 0, TAIL))
   let all = false

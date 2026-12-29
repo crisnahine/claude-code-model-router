@@ -3074,6 +3074,12 @@ test('an agent whose brief has the principle already reads it once, unless one o
   await calls('t3', brief, 'Explore')
   await calls('t4', brief, 'Explore')
   assert.deepEqual([await starts('a5', 'Explore'), await starts('a6', 'Explore'), await starts('a7', 'Explore')], ['', '', PRINCIPLE])
+  // Two in the background that answer as they start, the second one first.
+  await calls('s1', brief, 'Explore')
+  await calls('s2', brief, 'Explore')
+  assert.equal(await starts('c2', 'Explore'), '')
+  for (const [id, call] of [['c1', 's1'], ['c2', 's2']] as const) await m.send('answered', report(id, { tool_use_id: call, tool_response: { status: 'async_launched', agentId: id } }))
+  assert.equal(await starts('c1', 'Explore'), '')
   await calls('t5', brief, 'Explore')
   await calls('t6', 'Look.', 'Explore')
   assert.deepEqual([await starts('b1', 'Explore'), await starts('b2', 'Explore')], [PRINCIPLE, PRINCIPLE], 'nothing tells which of the two calls each is of')
