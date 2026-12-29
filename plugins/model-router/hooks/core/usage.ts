@@ -77,7 +77,7 @@ export function spent(day: Day, agent: string, now: Spent, before: Spent | null)
   if (now.usd === null) return { ...day, tokens, noEstimate: withName(day.noEstimate, name) }
   const [usd, isFirst] = [Math.max(0, now.usd - (before?.usd ?? 0)), (before?.usd ?? null) === null]
   const guess = (one: Spent | null): number => (one?.noPrice ? one.usd ?? 0 : 0) // of an agent with one such model Claude Code gives a single sum
-  const guessed = Math.max(0, guess(now) - guess(before))
+  const guessed = Math.min(usd, Math.max(0, guess(now) - guess(before)))
   const next = forAgent(day, agent, was => ({ usd: was.usd + usd, guessed: was.guessed + guessed, priced: was.priced + Number(isFirst) }))
   return { ...next, tokens, noPrice: now.noPrice ? withName(day.noPrice, name) : day.noPrice, plan: day.plan || now.plan }
 }
@@ -130,7 +130,7 @@ export const USAGE_SCHEMA = 'model-router.usage/2'
 export function usageData(days: number, since: string | null, day: Days) {
   const agents = Object.entries(day.agents).sort(([, a], [, b]) => b.calls - a.calls)
   const rows = agents.filter(([agent]) => isPriced(day, agent)).sort(([, a], [, b]) => b.usd - a.usd)
-    .map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd, ...(a.guessed ? { other_rates_usd: a.guessed } : {}) }))
+    .map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd, ...(a.guessed ? { other_rates_usd: Math.min(a.guessed, a.usd) } : {}) }))
   const guessed = rows.reduce((sum, { other_rates_usd: usd = 0 }) => sum + usd, 0)
   const redos = ordered(day.redos, LEVELS)
   const { noPrice = 0, noEstimate = 0 } = day.more ?? {}

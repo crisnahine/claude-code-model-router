@@ -130,6 +130,20 @@ test('what Claude Code worked out at another model\'s rates is in no sum a perso
   assert.match(usageText(7, null, some), /\*\*At least \$2\.00 in all\*\*[^]*\| a .* \| \$2\.00 \|\n\| flow .* \| - \|\n/)
 })
 
+test('what an agent spent at known prices stays so when it goes on with a model that has none', () => {
+  const first = figures(2)
+  const day = calls('a')
+  const more = (was: Day): Day => spent(was, 'a', figures(2.1, {}, { noPrice: true }), first)
+  const [same, later] = [more(spent(day, 'a', first, null)), more(day)] // on one day, and on the next one
+  for (const [one, usd] of [[same, 2.1], [later, 0.1], [together([spent(day, 'a', first, null), later]), 2.1]] as const) {
+    const { total_usd, other_rates_usd } = usageData(7, null, one).spend
+    assert.deepEqual([total_usd.toFixed(2), other_rates_usd!.toFixed(2)], [usd.toFixed(2), '0.10'])
+  }
+  // A day that was saved with more than it cost.
+  const saved = { ...later, agents: { a: { ...later.agents.a!, guessed: 2.1 } } }
+  assert.doesNotMatch(usageText(7, null, saved), /\$-/)
+})
+
 test('a name no table should hold is hidden wherever it is kept, and one a language keeps for itself is a name like any other', () => {
   const odd = 'x | y'
   let day = called(NO_DAY, { agent: odd, level: null, changed: false, held: 'why' })
