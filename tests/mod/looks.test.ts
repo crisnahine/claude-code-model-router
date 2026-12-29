@@ -107,6 +107,23 @@ test('of the pictures of a look the pane takes the tallest that leaves its agent
   assert.deepEqual([10, 24, 30].map(at), [0, 1, 6], 'where the list scrolls, those at work and the failed stay in sight')
 })
 
+test('the figures go before agents at work go out of sight, where the pane has the rows for all of them', () => {
+  const listIn = (node: any): any => below(node).reduce((found: any, one: any) => found ?? (one.props?.key === 'agents' ? one : listIn(one)), undefined)
+  const inSight = (look: Look, count: number, rows: number): number => {
+    const { board } = session(count + 1, count)
+    const pane: any = terminalPane(kit(), shown(look, { board }), 97, rows)
+    const high = sizeOf(pane, 97).rows
+    if (high <= rows) return count
+    const list = listIn(pane)
+    const room = rows - (high - sizeOf(list, 97).rows) - 1 // the last row counts what is below
+    return below(list).slice(0, room).filter(one => all({ type: 'Box', props: { children: one } } as any, 'Button').some(({ props }) => String(props.key).startsWith('agent-'))).length
+  }
+  for (const look of [...Object.values(LOOKS), steps]) for (const count of [8, 10, 13, 14, 20]) for (let rows = count + 2; rows <= 40; rows++) {
+    const [is, was] = [inSight(look, count, rows), inSight(look, count, rows - 1)]
+    assert.ok(is >= was, `${look.name}, ${count} at work: ${is} in ${rows} rows, and ${was} in one less`)
+  }
+})
+
 test('however low the pane is, an agent at work is in sight where one works, whatever the look', () => {
   const off = { routing: false }, blocked = { blocked: 'CLAUDE_CODE_SUBAGENT_MODEL is empty. Take it out' }
   for (const look of Object.values(LOOKS)) for (const manner of ['bars', 'plain'] as const) for (const [count, working] of [[1, 1], [5, 2], [45, 4], [500, 120]] as const) for (const more of [{}, off, blocked]) {
