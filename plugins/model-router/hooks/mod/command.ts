@@ -11,6 +11,7 @@ import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
 import { noteWords, routingOf } from './conversation'
+import { easeOf } from './ease'
 import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
 import { setLook } from './looks'
@@ -124,7 +125,8 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
     await look($, live).catch(() => {}) // the settings as they stand now say what `session_routing` counts as
     const rows = switches(live).sessionRouting === 'off' ? [] : await noteWords($, live, desk).catch(() => [])
     const { setup, about, running, isSeen } = await standingOf($, live)
-    return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), await routingOf($, live, setup, rows))))
+    const lines = [await routingOf($, live, setup, rows), await easeOf($, live, setup).catch(() => null)].filter(line => line !== null)
+    return says(saidOf(live, setup, statusText(setup, about, live.book.tally, running, isSeen, await optionsAt($), lines.join('\n'))))
   }
   if (word === 'models') return says(await models($, live, rest, isJson), rest.some(isReset))
   if (word === 'usage') return says(await usage($, rest, isJson))

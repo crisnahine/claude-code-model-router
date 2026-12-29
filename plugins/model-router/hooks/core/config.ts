@@ -21,6 +21,7 @@ export const CHOICES = {
   routing_mode: { takes: ['auto', 'off'] },
   max_tier: {}, min_tier: {}, verify_gate: {},
   session_routing: { takes: ['auto', 'always', 'off'], wrong: 'off', modOnly: true },
+  prompt_effort: { takes: ['off', 'on'], modOnly: true },
   look: { takes: ['cast', 'night', 'board', 'tide', 'ladder'], modOnly: true },
 } as const
 /** The looks of the pane, in the order that its button goes through. `hooks/view/looks` draws them. */

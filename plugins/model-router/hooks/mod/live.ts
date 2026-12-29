@@ -139,6 +139,12 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   undo?: (() => void) | undefined // takes back what its prompt chose, there until an answer came
   isLost?: boolean // its last request brought no answer, or one that a safety classifier stopped
   isPlanned?: boolean // plan mode began in it, and its requests were moved for that
+  sorted?: string | null // what its prompt was sorted as, null where that failed, not there before somebody asked
+  // These four are for the option prompt_effort.
+  began?: unknown // the effort that Claude Code gave its first request
+  isPicked?: boolean // the person chose that one
+  isOrdinary?: boolean // its prompt asks for ordinary work
+  isStopped?: boolean // a safety classifier stopped an answer in it
   tells?: boolean // the person reads in it what `auto` does
   way?: Way | undefined
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
@@ -215,6 +221,9 @@ export type Live = {
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
+  pick?: { key?: string | undefined; model?: string; effort?: unknown; isTheirs: boolean } | undefined // the session's effort as its last prompt had it, whether the person chose it, and the row that told of that
+  logoOf?: string // the model that Claude Code's logo names
+  sortedTo?: string | undefined // the model that the last prompt was sorted to, for the option prompt_effort
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   fell?: string | undefined // the model Claude Code last put the session on by itself
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
@@ -228,12 +237,12 @@ const facts = <K extends Exclude<keyof Live, Kept>>(those: Pick<Facts, K>): Pick
 
 /** Those of one conversation: a /clear or a resume starts them over. */
 const ofConversation = () => facts({
-  book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(), fell: undefined,
+  book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(), fell: undefined, sortedTo: undefined,
   isCompacted: false, heardStop: false, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false,
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined,
+  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, pick: undefined, logoOf: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
 const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })

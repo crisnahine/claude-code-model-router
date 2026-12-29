@@ -1575,6 +1575,7 @@ var CHOICES = {
   min_tier: {},
   verify_gate: {},
   session_routing: { takes: ["auto", "always", "off"], wrong: "off", modOnly: true },
+  prompt_effort: { takes: ["off", "on"], modOnly: true },
   look: { takes: ["cast", "night", "board", "tide", "ladder"], modOnly: true }
 };
 var OWN_KEYS = { agent_effort: { takes: ["high", "medium", "session"] }, session_family: {} };
@@ -1779,6 +1780,7 @@ function switchesOf(options, switched2 = null) {
     mode: CHOICES.routing_mode.takes.find((value) => value === switched2) ?? savedMode,
     savedMode,
     sessionRouting: valueOf("session_routing"),
+    promptEffort: valueOf("prompt_effort"),
     verifyGate: !["false", "0", "no", "off"].includes(chosen(options, "verify_gate") ?? "")
   };
 }

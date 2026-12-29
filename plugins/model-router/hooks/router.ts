@@ -9,6 +9,7 @@ import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
+import { eased } from './mod/ease'
 import { noteChange, noteFlag, noteLogo } from './mod/effort'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
@@ -217,7 +218,7 @@ export const register: Register = (on, options) => {
     await checkAdvisor($, live)
     if (agentId === undefined) {
       mainStep(live, e)
-      return yield* live.mate ? mateStep($, live, live.mate, e, next) : mainRequest($, live, desk, e, next)
+      return yield* live.mate ? mateStep($, live, live.mate, e, next) : mainRequest($, live, desk, e, eased($, live, e, next))
     }
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {

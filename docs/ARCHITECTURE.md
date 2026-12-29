@@ -54,6 +54,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `spared.ts` | What the limits make of an agent that a rule's `route: false` leaves alone, for `explain`, the policy and the pane |
 | `book.ts`, `records.ts`, `work.ts`, `usage.ts` | What is kept: the conversation's record, model health and the runs a redo climbs from, unchecked work, and usage by day. `book.ts` also reads from the command line how Claude Code was started |
 | `guide.ts` | The [guide](GLOSSARY.md#the-plugin), by which Claude chooses an agent's model |
+| `ease.ts` | Whose the main conversation's effort is, by its rows |
 | `conversation.ts` | The main conversation's own model: the text a prompt is sorted by, what its answer leads to, and the record of where the conversation is |
 | `notes.ts`, `after.ts`, `request.ts`, `session.ts`, `report.ts` | The other texts: the notes, the offer after a failed model, the models a prompt asks for, what the main conversation runs on, and the command's answers |
 | `lean.ts` | Which skills an agent's list leaves out, which tool it isn't shown, and for which agents |
@@ -79,6 +80,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `guide.ts` | The guide, added under the list of agents, or under the built-in guard to the descriptions of the `Agent` and `Workflow` tools |
 | `lean.ts` | The list of skills an agent starts with, shortened as Claude Code adds it, and the tool that is kept from it |
 | `conversation.ts` | The main conversation's own model with `session_routing` on: the request that sorts a prompt, what the person picked, and where each request goes |
+| `ease.ts` | The effort of an ordinary prompt with `prompt_effort` on |
 | `names.ts` | What Claude is told of the model it runs on there: the line that signs a commit, a sentence beside it, and one in the prompt of a fork |
 | `turns.ts`, `tools.ts`, `results.ts` | The main conversation's prompts and turns, and each agent's requests with their effort (`agentStep`). The tool calls, and what comes back from an Agent or Workflow call |
 | `searches.ts`, `progress.ts`, `settings.ts` | What no `turn.step` hears, held to `max_tier`: an agent's web searches, the summaries of what it is at, and the hooks and the advisor that Claude Code's settings name a model for |
@@ -131,6 +133,8 @@ Only the mod does this. The steps are in `conversation.ts` of `hooks/mod`, the r
 3. **Sonnet sorts the prompt** (`sort`), with the end of Claude's last answer beside it, and answers with the name of a model. In plan mode it isn't asked, and the prompt counts as hard work. Nor is it asked once the conversation is on the session's own model.
 4. **The answer leads to a model** (`goesTo`), or a stronger one that the prompt names does. The first prompt chooses freely. A later one never goes to a weaker model than the conversation is on, but after a compaction, or once the user gives a picked model back (`handBack`). Where the sorting fails, the prompt goes to the session's own model.
 5. **The turn's requests go out on that model**, at no more than the session's effort where nobody chose one for the turn. The book keeps where the conversation is (`stay`). Where the model gives no answer, the session's own gets the request and keeps the conversation (`routed`). Where a safety classifier stops the answer, the mod gives that back at once and sends nothing itself. Claude Code asks once more, and that request goes to the session's own model (`leaveStopped`).
+
+**With `prompt_effort` on**, `eased` in `ease.ts` goes around each request that this sends out. It reads the same answer to the same question, and asks it itself where session routing doesn't (`isOrdinary`). It sets `medium` only on a request that still has the effort its turn began at, and never raises one. Nothing tells a mod who chose the session's effort, so `pickOf` goes by the rows of `/effort` and by changes while the session is open. In doubt the request goes out as it came.
 
 ## One Agent call without the mod
 

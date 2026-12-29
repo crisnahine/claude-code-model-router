@@ -90,6 +90,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | Use a certain model for one piece of work | Say so in your prompt: "Use opus for the review." ([More](#asking-for-a-model)) |
 | Leave the built-in Explore on the model Claude Code gives it: your session's own, or from Fable mostly Opus | `{"agents": {"Explore": {"route": false}}}` in your [override file](#override-files) |
 | Have ordinary requests of your own run on Sonnet | Nothing to set if you never changed Claude Code's default and it is Opus 5.6 at `medium` effort ([not on every account](#session-routing)): `session_routing` is at `auto`. If you saved a model or an effort above `medium`, or your default is another one, set it to `always` ([more](#session-routing)) |
+| Spend less in a session at `high`, `xhigh` or `max` effort | Set `prompt_effort` to `on`: ordinary prompts then run at `medium` ([more](#medium-effort-for-ordinary-prompts)) |
 | Set limits in a session whose model has a gateway's or a cloud provider's own name | `{"session_family": "opus"}` in your override file, with the family that the model is of ([more](#third-party-providers)) |
 | Skip the check at the end of a turn | Set `verify_gate` to `false` |
 | Fix one agent's model | In your override file: `{"agents": {"my-agent": {"model": "opus"}}}` |
@@ -111,6 +112,7 @@ Find your task here. Options are set in `/config`: type the option's name, such 
 | `verify_gate` | `true`, `false` | [The check before a turn ends](#the-check-before-a-turn-ends), and the notes about unchecked work |
 | `routing_mode` | `auto`, `off` | `off` leaves every call as it is. Your limits, the guide, the notes, the checks and [session routing](#session-routing) stop too |
 | `look` | `cast`, `night`, `board`, `tide`, `ladder` | [What the pane draws](#the-looks) over its list of agents |
+| `prompt_effort` | `off`, `on` | With `on`, [an ordinary prompt runs at `medium`](#medium-effort-for-ordinary-prompts) in a session above that effort, and a hard one at your session's own |
 
 To set options in a file, put them in `~/.claude/settings.json` under the plugin's name:
 
@@ -449,7 +451,7 @@ Where the agents need the rows, the line on your session and your limits is left
 
 | Command | What it does |
 | :- | :- |
-| `/model-router` | Routing on or off, your limits, the session's model and effort, how `session_routing` stands for this conversation where it is on, and this session's calls |
+| `/model-router` | Routing on or off, your limits, the session's model and effort, how `session_routing` and `prompt_effort` stand for this conversation where they are on, and this session's calls |
 | `/model-router on`, `off` | [Switches routing](#switch-routing-for-one-conversation) for this conversation |
 | `/model-router view` | Opens or closes [the pane](#the-routing-pane) |
 | `/model-router look [name]` | Goes to the next [look](#the-looks) of the pane, or to the one you name, and saves it |
@@ -543,6 +545,22 @@ A line tells you when the conversation runs on another model than your session's
 - `/model-router off` takes a conversation on a weaker model back to your session's with your next prompt, which pays for the whole text again. Under `auto`, so does an `/effort` above `medium`. It then stays there until `/clear` or a compaction, also once routing is on again or the effort is lower.
 - It needs the mod, so it does nothing [where mods are blocked](#where-mods-are-blocked). The same holds in a session that runs as an agent, as with `claude --agent`.
 - Where your organization [manages Claude Code](SECURITY.md#which-part-runs), sessions more than an hour apart save less, since the guide [stands in another place there](PERFORMANCE.md#in-context). There a compaction doesn't let the next prompt choose freely, but `/clear` does. A skill or command that you type there moves the conversation to your session's model.
+
+### Medium effort for ordinary prompts
+
+**This is off by default.** It is for you if you keep your session at `high`, `xhigh` or `max`. Set `prompt_effort` to `on` in [`/config`](#configuration). An ordinary prompt then runs at `medium`, and a hard one at your session's own effort. The option changes no model, and your prompt cache stays.
+
+In December 2026 Opus 5.6 did 17 ordinary tasks in a trial of ours, twice at each effort and each time in a fresh session. A task cost 27% less at `medium` than at `xhigh` (95% range 22% to 33%), and each effort solved 34 of 34. The trial ran without the plugin, so what the sorting costs isn't in these figures. It isn't published.
+
+- **What is ordinary:** all that [session routing](#session-routing) would send to a weaker model than your session's. In a Sonnet session that is only one look or one command. Where session routing sorts the prompt, its answer counts for both. Elsewhere Sonnet sorts each prompt you type for this option alone, at the same cost and wait.
+- **What stays at your session's effort:** a prompt in plan mode, one that asks for your session's model by name, and one that nobody typed, such as an agent's report. So does each prompt where the sorting fails, takes over 4 seconds or gives no clear answer.
+- **A level that you choose stands.** That is one you set while the conversation runs, with `/effort`, in the menu of `/model` or in an app. It stands through `/clear` and a resume, until you type `/effort auto` or start a new session. A level from your settings, from `--effort` or from a variable is the one that ordinary prompts leave. So is one that you set in an app before your first prompt, and a default that your organization has on its account: Model Router can't tell these from a saved one.
+- **So do `ultrathink`, ultracode, a skill's own effort and a level that your organization set.**
+- **It needs a newer model:** from Fable 5.1, Opus 5.5, Sonnet 5.5 or Haiku 5.5 on. An older one would lose its prompt cache with each new effort, so there nothing changes. Nor does anything with `CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS` set, where no weaker model than your session's is open, or where your organization blocks Sonnet.
+- **Leave it off if your organization has a HIPAA configuration.** There [each new effort loses the prompt cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level), and Model Router can't see that you have one.
+- **Your agents keep the effort they would have without it.**
+
+`/model-router` says how the option stands in your conversation, and why where it does nothing.
 
 ### When a safety classifier stops an answer
 
@@ -861,7 +879,7 @@ Model Router runs as a mod, which is plugin code inside Claude Code. An organiza
 | Workflow stages | yes | your limits only: a stage outside them stops, and some scripts are refused | `max_tier` only, by stopping |
 | [Shorter lists of skills](#the-skills-an-agent-hears-of) for agents | yes, but not where your organization manages Claude Code | no | no |
 | [What `max_tier` holds beside agents](#what-max_tier-holds-beside-agents) | yes | no, only notices | no |
-| `/model-router`, status line, pane, [`session_routing`](#session-routing) | yes | no | no |
+| `/model-router`, status line, pane, [`session_routing`](#session-routing), [`prompt_effort`](#medium-effort-for-ordinary-prompts) | yes | no | no |
 
 ### With Node.js
 

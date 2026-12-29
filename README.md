@@ -141,7 +141,7 @@ Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per tas
 - **It can sort wrongly**, and it doesn't check the answers.
 - **A repository's settings can turn it off.** The plugin can't see that, so it can't warn you. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
-Where `session_routing` acts, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
+Where `session_routing` or `prompt_effort` acts, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
 
 ## It routes agents too
 
@@ -160,6 +160,7 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | :- | :- |
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
+| Run ordinary prompts at `medium` in a session at a higher effort | Set `prompt_effort` to `on` ([more](docs/GUIDE.md#medium-effort-for-ordinary-prompts)) |
 | See what your agents cost and, with `session_routing` on, which models answered you | `/model-router usage` |
 | Turn all of it off until the next `/clear` or session | `/model-router off` |
 | Leave your own conversations alone | Set `session_routing` to `off` |

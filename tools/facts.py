@@ -216,11 +216,11 @@ class Home:
             raise Broken(f"session {len(self.ran)} ran none of the settings hooks")
         return ran
 
-    def terminal(self, *steps: str | dict, options: dict | None = None, sorts: dict, calls: tuple = (), agents: dict | None = None, stops: tuple = ()) -> list:
-        """One session at a terminal with the mod, on Claude Code's own model at medium effort. Each step is a prompt, a command, or the plugin's options from then on. The models that each prompt
+    def terminal(self, *steps: str | dict, options: dict | None = None, sorts: dict, calls: tuple = (), agents: dict | None = None, stops: tuple = (), settings: dict | None = None) -> list:
+        """One session at a terminal with the mod, on Claude Code's own model at medium effort where `settings` say nothing else. Each step is a prompt, a command, or the plugin's options from then on. The models that each prompt
         led to, as (who, model)."""
         script.update(calls={"main": list(calls), **(agents or {})}, fails=(), fills={}, gone=(), sorts=sorts, stops=stops)
-        sets = lambda given: self.put("config/settings.json", {**AT_WORK, **router_options(given)})
+        sets = lambda given: self.put("config/settings.json", {**AT_WORK, **(settings or {}), **router_options(given)})
         sets(options)
         self.put("config/.claude.json", {"hasCompletedOnboarding": True, "theme": "dark", "customApiKeyResponses": {"approved": [self.given["ANTHROPIC_API_KEY"][-20:]], "rejected": []},
                                          "projects": {self.work: {"hasTrustDialogAccepted": True, "hasCompletedProjectOnboarding": True}}})
@@ -232,8 +232,8 @@ class Home:
         return [[(row["who"], row["model"]) for row in turn.rows if row["who"] in ("main", "sorter")] for turn in ran.turns]
 
     def chat(self, *prompts: str, sorts: dict, calls: tuple = (), agents: dict | None = None, fails: tuple = (), gone: tuple = (), stops: tuple = (), half: dict | None = None,
-             sends: dict | None = None, managed: dict | None = None) -> list:
-        """One session with the mod and session_routing on that gets each prompt once the one before it was answered, and what each led to: its requests
+             sends: dict | None = None, managed: dict | None = None, options: dict | None = None, args: list = ()) -> list:
+        """One session with the mod, and session_routing on where `options` say nothing else, that gets each prompt once the one before it was answered, and what each led to: its requests
         and the result Claude Code gives. `sorts` has the small model's answer to a prompt by a word in it. An answer that is stopped has `half` in it. `sends` is
         what an app asks of the session while the first request has no answer yet."""
         sent = threading.Event()
@@ -246,7 +246,7 @@ class Home:
                 live.waits(lambda: b'"control_response"' in live.said)
                 sent.set()
         argv = [self.claude, "-p", "--permission-mode", "dontAsk", "--allowedTools", "Agent", "Bash", "--plugin-dir", PLUGIN,
-                "--settings", json.dumps({"model": "opus", **router_options({"session_routing": "always"})}), *(["--managed-settings", json.dumps(managed)] if managed else [])]
+                "--settings", json.dumps({"model": "opus", **router_options(options or {"session_routing": "always"})}), *(["--managed-settings", json.dumps(managed)] if managed else []), *args]
         return self.shown(several_prompts(argv, SESSION_TIMEOUT, prompts, meanwhile, cwd=self.work, env=session_env(self.folder, self.config, self.given))).turns
 
     def debug(self) -> str:
@@ -957,7 +957,7 @@ def dropped_settings(h):
         yield f"where their own file {'is dropped' if sets else 'stands'} beside a project's list, an agent named sonnet runs on {model} (hooks)", h.session(agent("A", "sonnet"), router="hooks", options=CAP).on("A", model)
     yield "where it stops after one request if it uses a tool", h.session(agent("A", "sonnet"), router="hooks", options=CAP, agents={"A": [TRY]}).stopped("A", "opus")
     h.put("work/.claude/settings.json", {})
-    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "session_routing": 5, "look": 5}
+    values = {"routing_mode": 5, "max_tier": 5, "min_tier": 0, "session_routing": 5, "look": 5, "prompt_effort": 5}
     for name, value, loads in (*((name, value, True) for name, value in values.items()), ("verify_gate", False, True), ("verify_gate", "false", False), ("verify_gate", 0, False)):
         h.put("config/settings.json", option(name, value))
         try:
@@ -1144,6 +1144,35 @@ def session_routing_as_installed(h):
     typed, mended = h.terminal(f"{GO} list", "/clear", {}, f"{GO} list", options={"session_routing": "Off"}, sorts=sorts)
     yield "a misspelled `Off` turns it off", typed == own
     yield "and once that is taken out it sorts again", mended == moved
+
+
+@case
+def prompt_effort(h):
+    """With the option `prompt_effort` on, in a session above medium effort, a prompt that Sonnet sorts as ordinary goes out at medium in each request of its turn, and a hard one at the session's own effort. The text before it goes out as it did, so the prompt cache holds. A level that somebody types with /effort stands in that conversation, also once that is resumed."""
+    sorts, on, xhigh = {"list": "sonnet", "design": "opus"}, {"session_routing": "off", "prompt_effort": "on"}, ["--effort", "xhigh"]
+    sorter = ("sorter", "claude-sonnet-5-6", "low")
+    main = lambda level, many=1, model="opus": [("main", f"claude-{model}-5-6", level)] * many  # noqa: E731
+    went = lambda turn: [(row["who"], row["model"], row["effort"]) for row in turn.rows if row["who"] in ("main", "sorter")]  # noqa: E731
+    asks = lambda *words, options=on, args=xhigh, **how: h.chat(*(word if word.startswith("/") else f"{GO} {word}" for word in words), sorts=sorts, options=options, args=args, **how)  # noqa: E731
+    first, hard, more = asks("list", "design", "list more", calls=(TRY,))
+    yield "an ordinary prompt goes out at medium in each request", went(first) == [sorter, *main("medium", 2)]
+    yield "a hard one goes out at the session's own effort", went(hard) == [sorter, *main("xhigh")]
+    yield "and the next ordinary one at medium again", went(more) == [sorter, *main("medium")]
+    yield "with all the text before it as it was", extends(more.of("main")[0], hard.of("main")[-1]) and extends(hard.of("main")[0], first.of("main")[-1])
+    yield "with the option off each has the session's own, and nothing is sorted", [went(turn) for turn in asks("list", "design", options={**on, "prompt_effort": "off"})] == [main("xhigh")] * 2
+    yield "a session at medium sorts nothing", [went(turn) for turn in asks("list", args=["--effort", "medium"])] == [main("medium")]
+    first, hard, more = asks("list", "design", "list more", options={"session_routing": "always", "prompt_effort": "on"})
+    yield "beside session_routing one question sorts the prompt for both", [went(first), went(hard)] == [[sorter, *main("medium", model="sonnet")], [sorter, *main("xhigh")]]
+    yield "and once that keeps the conversation on Opus, an ordinary prompt goes out there at medium", went(more) == [sorter, *main("medium")]
+    first, _, chosen = asks("list", "/effort xhigh", "list more")
+    yield "a level typed with /effort stands from then on", [went(first), went(chosen)] == [[sorter, *main("medium")], main("xhigh")]
+    yield "also once the conversation is resumed", [went(turn) for turn in asks("list", args=["--continue", *xhigh])] == [main("xhigh")]
+    if os.name == "nt":
+        return
+    h.terminal(f"{GO} list", f"{GO} design", "/effort xhigh", f"{GO} list more", options=on, sorts=sorts, settings={"modelSettings": {"opus": {"effortLevel": "xhigh"}}})
+    turns = [went(turn) for turn in h.ran[-1].turns]
+    yield "at a terminal a saved level gives way to an ordinary prompt", turns[:2] == [[sorter, *main("medium")], [sorter, *main("xhigh")]]
+    yield "and a typed one doesn't", turns[-1] == main("xhigh")
 
 
 @case

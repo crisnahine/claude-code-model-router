@@ -94,7 +94,7 @@ async function notePick($: EngineInterface, live: Live, desk: Desk, said: string
   refresh($, live, desk)
 }
 
-const ROWS = 4_096 // the most rows Claude Code gives with their IDs, which it leaves out where nobody says how many (measured on 2.1.355 and 2.1.358)
+export const ROWS = 4_096 // the most rows Claude Code gives with their IDs, which it leaves out where nobody says how many (measured on 2.1.355 and 2.1.358)
 /** Looks up what the person said of the model since the last look: with --model as this process started, and with /model, which an event tells of too, but not in some
  *  setups. That command line can name an effort too. Gives the conversation's rows. */
 export async function noteWords($: EngineInterface, live: Live, desk: Desk): Promise<SessionMessage[]> {
@@ -248,8 +248,9 @@ export function countAsked($: EngineInterface, live: Live): void {
 
 type Asked = { asks: string; words: string; last: string; own: string; from: string | null; least: string | null }
 /** Has a prompt sorted. It names none where that fails, takes too long or brings no clear answer. `why` is for a conversation that this leaves on the session's own model. */
-async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Asked, signal: AbortSignal): Promise<{ name: string | null; why: Why }> {
-  if (switches(live).sessionRouting === 'auto' && !setup.isClosed(SORTER)) await tellFirst($, live, own) // blocked, it sorts nothing
+export async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Asked, signal: AbortSignal): Promise<{ name: string | null; why: Why }> {
+  const { turn } = live
+  if (switches(live).sessionRouting === 'auto' && isRouted(live, setup) && !setup.isClosed(SORTER)) await tellFirst($, live, own) // blocked, it sorts nothing
   const [choices, began] = [choicesOf(setup, least), Date.now()]
   const reply = await $.model.complete({ model: SORTER, system: sortingText(setup, choices, own, from), prompt: toSort(asks, last), maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
   if (reply?.isAnswered) {
@@ -258,11 +259,12 @@ async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, 
   }
   const name = reply?.isAnswered ? namedIn(setup, reply.text, own) : null
   const why = !reply ? 'refused' : reply.isAnswered ? 'no clear answer' : reply.reason
+  turn.sorted = name
   $.ui.log(`Model Router: the prompt was sorted as ${name ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })
   return { name, why: name ? 'hard' : unsorted(why) }
 }
 
-function isPlanning($: EngineInterface): Promise<boolean> {
+export function isPlanning($: EngineInterface): Promise<boolean> {
   return $.state.get({ plugin: 'engine', key: 'mode' }).then(({ value }) => value === 'plan', () => false)
 }
 
@@ -291,7 +293,7 @@ async function tellFirst($: EngineInterface, live: Live, own: string): Promise<v
   $.ui.log(unmarked(autoText(own, await optionsAt($))))
 }
 
-const answersIn = (rows: readonly SessionMessage[]): SessionMessage[] => rows.filter(({ role }) => role === 'assistant')
+export const answersIn = (rows: readonly SessionMessage[]): SessionMessage[] => rows.filter(({ role }) => role === 'assistant')
 /** Whether the conversation with these rows had an answer. Where a first request failed they hold a line of Claude Code's own as one, which Claude isn't given (measured
  *  on 2.1.358). */
 async function hasAnswer($: EngineInterface, { book: { stay, isCompacted } }: Live, rows: readonly SessionMessage[]): Promise<boolean> {
@@ -300,7 +302,7 @@ async function hasAnswer($: EngineInterface, { book: { stay, isCompacted } }: Li
 }
 /** The text of Claude's last answer among these rows, '' for none. A line that tells of a failure stands there as one too, whatever it says, and also after a resume. Claude
  *  isn't given it, and each other text as the row has it (measured on 2.1.358). */
-async function lastAnswer($: EngineInterface, rows: readonly SessionMessage[]): Promise<string> {
+export async function lastAnswer($: EngineInterface, rows: readonly SessionMessage[]): Promise<string> {
   const last = answersIn(rows).filter(({ text }) => text.trim()).at(-1)?.text ?? ''
   const given = last ? await $.session.messages({ as: 'api' }).catch(() => []) : []
   const texts = given.flatMap(({ role, content }) => (role === 'assistant' ? content.flatMap(({ type, text }) => (type === 'text' && typeof text === 'string' && text.trim() ? [text] : [])) : []))

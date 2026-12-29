@@ -10,6 +10,9 @@ export function noteLogo($: EngineInterface, live: Live, { model, agent, isLive 
   if (!isLive || agent !== null || !model) return false
   const [was, named] = [live.logo, / with (\w+) effort$/.exec(model)?.[1]]
   live.logo = isEffort(named) ? named : null
+  const name = model.replace(/ with \w+ effort$/, '')
+  if (live.logoOf === name && live.logo !== was) live.pick = { ...live.pick, isTheirs: true } // a key changed it, which no row tells of
+  live.logoOf = name
   if (live.logo === was) return false
   live.own = undefined
   if (live.logo !== live.effort) live.isShown = false
@@ -28,6 +31,7 @@ export function noteChange($: EngineInterface, live: Live, typed = ''): void {
   const effort = typed.trim().toLowerCase()
   Object.assign(live, { isShown: false, own: undefined })
   forgetPicks(live)
+  if (isEffort(effort)) live.turn.isPicked = true
   if (isEffort(effort) || effort === 'auto') live.typed = isEffort(effort) ? effort : null
   keepSession($, live)
 }
