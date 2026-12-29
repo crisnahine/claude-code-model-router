@@ -325,6 +325,17 @@ test('a level that they chose stands through a /clear, a rewind, a resume and a 
   await menu.fire('session.append', { door: 'command', uuid: 'u', message: { type: 'user', role: 'user', content: [{ type: 'text', text }] } })
   await menu.reload(on); await menu.rest()
   assert.equal(await menu.says(list), 'xhigh')
+  // By /resume the rows of another conversation come back: they count, but not once `auto` was typed.
+  for (const isGiven of [false, true]) {
+    const s = await talk()
+    s.row(typedRow('xhigh'))
+    const { id } = s.engine
+    await cleared(s)
+    if (isGiven) await s.types('auto', null)
+    assert.equal(await s.says(list), 'medium')
+    await s.resume(id); await s.rest()
+    assert.equal(await s.says(list), isGiven ? 'medium' : 'xhigh')
+  }
   // An app's control, set with the option still off, and right after a /clear.
   const control = await talk({ options: { ...on, prompt_effort: 'off' } })
   await control.flags('xhigh')

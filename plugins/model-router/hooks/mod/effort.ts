@@ -43,5 +43,6 @@ export function noteFlag($: EngineInterface, live: Live, effort: unknown): boole
   if (effort === live.flagged) return false
   live.flagged = effort
   noteChange($, live, isEffort(effort) ? effort : 'auto', live.effort !== null || !!live.pick)
+  if (!isEffort(effort)) live.pick = { isTheirs: false, isGiven: true } // no row tells of that
   return true
 }

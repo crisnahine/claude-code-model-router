@@ -129,6 +129,7 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     if (done.skip === undefined) {
       live.sortedTo = undefined // it can be from after the point that a rewind goes back to
+      if (live.typed === null) live.pick = { isTheirs: false, ...live.pick, isGiven: !e.messages || e.messages.length > 0 }
       afterwards($, () => {
         // Of the agents that go on in another conversation.
         keepCounted($, live)

@@ -62,8 +62,8 @@ declare module 'claude-code' {
       // What Claude Code tells of the session only once, such as the model a resume put it on beside the person's own. `isMate`: a teammate in a pane.
       // `advisor`: the project's that a terminal started with, null for none. `isFreed`: the person gave the choice of the model back.
       // `ids`: the version that each model's name ran on here, as the answers told. `pick`: the effort of the last prompt that no skill set one for, and whether
-      // the person chose it.
-      session: { resumed?: { on: string; own?: string }; own?: string | null; pick?: { model?: string; effort?: string | null; isTheirs: boolean }; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null; ids?: Record<string, string> }
+      // the person chose it. `isGiven`: they gave it back, and the rows can hold an older level.
+      session: { resumed?: { on: string; own?: string }; own?: string | null; pick?: { model?: string; effort?: string | null; isTheirs: boolean; isGiven?: boolean }; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null; ids?: Record<string, string> }
       // The notices that the person has read in this session, which a reload of the mod would show again.
       noticed: { lines: string[] }
       // What CLAUDE_CODE_WEB_SEARCH_MODEL said before an agent's search was held, null where it was unset, and what the mod set it to until the search is over.

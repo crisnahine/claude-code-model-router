@@ -15,9 +15,9 @@ import type { Live, Turn } from './live'
 
 const isOn = (live: Live): boolean => { const { mode, promptEffort } = switches(live); return mode !== 'off' && promptEffort === 'on' }
 
-/** Whether the person chose the session's effort: by what the mod heard of, or by a row, which can be of an earlier process. Once they gave it back here, no row counts
- *  until /effort opened its picker, since Claude Code's guard can keep what they chose there from the mod. */
-const isTheirs = ({ pick, typed, isPicking }: Live, rows: readonly SessionMessage[]): boolean => !!pick?.isTheirs || ((typed !== null || !!isPicking) && !!pickIn(rows))
+/** Whether the person chose the session's effort: by what the mod heard of, or by a row, which can be of an earlier process. Once they gave it back, no row
+ *  counts that a rewind or a resume brought again. */
+const isTheirs = ({ pick }: Live, rows: readonly SessionMessage[]): boolean => !!pick?.isTheirs || (!pick?.isGiven && !!pickIn(rows))
 
 /** Whether an organization's settings give `model` the `effort` it has. */
 function isManaged(live: Live, { reg, lists }: Setup, id: string | null, model: string, effort: unknown): boolean {
