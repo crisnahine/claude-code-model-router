@@ -368,3 +368,11 @@ test('a redo on its conversation\'s own model gets a step up, also where the var
   const last = { model: 'sonnet', effort: 'medium', level: 'standard' }
   for (const isAliasOnly of [false, true]) assert.equal(answered({ ...machine, isAliasOnly }, { toolInput: { prompt: 'x', description: 'Redo: Fix the bug', model: 'sonnet' }, last }).answer?.effort, 'high', String(isAliasOnly))
 })
+
+test('the settings hooks write a rule\'s model for `Plan` and `Explore`, which the variable for agents never reaches', () => {
+  const machine = { env: [['CLAUDE_CODE_SUBAGENT_MODEL', 'claude-opus-5-6']] as [string, string][], parent: 'claude-sonnet-5-6', isAliasOnly: true }
+  for (const [agent, writes] of [['Plan', 'opus'], ['Explore', 'opus'], ['general-purpose', undefined]] as const) { // the last one runs by the variable already
+    const call = { agent, definition: { source: 'builtin', name: agent, model: null }, toolInput: { prompt: 'x', description: 'Fix the bug' } }
+    assert.equal(answered({ ...machine, user: { agents: { [agent]: { model: 'claude-opus-5-6' } } } }, call).written?.model, writes, agent)
+  }
+})

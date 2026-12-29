@@ -2590,13 +2590,14 @@ function mayEnd(setup, facts, goes) {
   const isNamed4 = !force && [goes, facts.definition?.model].includes(name) && setup.reg.has(name?.trim().toLowerCase() ?? "");
   return name === void 0 ? null : setup.mayRun(name === SESSION ? null : name, isNamed4);
 }
-function runsUnwritten(setup, { toolInput, definition, projectPins }, decision) {
+function runsUnwritten(setup, facts, decision) {
+  const { toolInput, definition, projectPins } = facts;
   const { cap, floor, subagentModel } = setup.input.options;
   const sent = exactId(setup, decision);
   if (!sent || !decision.model || blind(definition)) return false;
   if (toolInput.model) return toolInput.model === sent;
   const own2 = definition?.model === sent && definition.source !== "project";
-  const theirs = sent === subagentModel && !!definition && !definition.model && !definition.inherits && !projectPins.has(VARIABLE);
+  const theirs = sent === subagentModel && !!definition && takesVariable(setup.reg, facts) && !projectPins.has(VARIABLE);
   return !cap && !floor && (own2 || theirs);
 }
 function isOnOwn(setup, facts, decision) {

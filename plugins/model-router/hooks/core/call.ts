@@ -277,13 +277,14 @@ function mayEnd(setup: Setup, facts: Facts, goes: unknown): ReturnType<Setup['ma
 
 /** Whether the exact model the router keeps runs with nothing written, on the settings hooks' path, which can write only an alias: the call names it,
  *  or with no limits set the agent's own file or the person's variable does. */
-export function runsUnwritten(setup: Setup, { toolInput, definition, projectPins }: Facts, decision: Decision): boolean {
+export function runsUnwritten(setup: Setup, facts: Facts, decision: Decision): boolean {
+  const { toolInput, definition, projectPins } = facts
   const { cap, floor, subagentModel } = setup.input.options
   const sent = exactId(setup, decision)
   if (!sent || !decision.model || blind(definition)) return false
   if (toolInput.model) return toolInput.model === sent
   const own = definition?.model === sent && definition.source !== 'project'
-  const theirs = sent === subagentModel && !!definition && !definition.model && !definition.inherits && !projectPins.has(VARIABLE)
+  const theirs = sent === subagentModel && !!definition && takesVariable(setup.reg, facts) && !projectPins.has(VARIABLE)
   return !cap && !floor && (own || theirs)
 }
 
