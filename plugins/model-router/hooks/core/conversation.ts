@@ -14,7 +14,7 @@ const WHY = {
   hard: 'Sonnet found a prompt too hard for a weaker model', named: 'A prompt named a stronger model', plan: 'A prompt came in plan mode',
   refused: 'Sonnet was refused as it sorted a prompt', aborted: 'Sonnet took too long as it sorted a prompt', 'api-error': 'Sonnet gave an error as it sorted a prompt',
   unclear: 'Sonnet gave no clear answer as it sorted a prompt', failed: 'An answer on a weaker model failed or was stopped',
-  went: "A request went to the session's own model without session routing",
+  went: 'A request went out without session routing',
 } as const
 /** The same, and `late` where it had an answer before any prompt was sorted. */
 export type Why = keyof typeof WHY | 'late'
@@ -41,11 +41,15 @@ export const choiceIn = (raw: unknown): { choice?: Choice } => (isDict(raw)
   ? { choice: { ...(raw.by === 'person' || raw.by === 'router' ? { by: raw.by } : {}), ...(isPlain(raw.row) ? { row: raw.row } : {}), ...(isPlain(raw.pid) ? { pid: raw.pid } : {}) } } : {})
 
 /** Where a conversation counts as being once a request of it went out on `model` without this feature: on the stronger of the two, up to the session's own. */
-export function wentOn(reg: Registry, { on, own, isFree, why }: Stay, model: string, isFreed = false): Stay {
+export function wentOn(reg: Registry, stay: Stay, model: string, isFreed = false): Stay {
+  const { on, own, isFree } = stay
   const [most, went] = [reg.family(own), reg.family(model)]
   const to = went && reg.stronger(went, on) ? (most && reg.stronger(went, most) ? most : went) : on
-  return stayOn(to, own, { isFree: isFree && isFreed, why: to === on ? why : to === most ? 'went' : undefined })
+  if (to === on) return isFree && !isFreed ? unfreed(stay) : stay
+  return stayOn(to, own, { isFree: isFree && isFreed, why: to === most ? 'went' : undefined })
 }
+/** The same once a request that nobody sorted used up the free choice that a compaction gave the next prompt. That request is then why it stays. */
+export const unfreed = ({ on, own, why }: Stay): Stay => stayOn(on, own, { why: why && 'went' })
 
 /** What a hook can name in a request so that it runs on family `name` and on nothing stronger, null where nothing is sure to. At a cloud provider
  *  only the person's own variable or list tells which version that is. */

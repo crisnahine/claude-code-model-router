@@ -3,7 +3,7 @@
 import type { EngineInterface, HookStream, ModelUsage, SessionAppendInput, SessionMessage, SkillPromptInput, TurnStepInput, TurnStepResult } from 'claude-code'
 import { effortIn, modelIn } from '../core/book'
 import type { Book } from '../core/book'
-import { FREE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayOn, stayText, toSort, unsorted, wentOn } from '../core/conversation'
+import { FREE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayOn, stayText, toSort, unfreed, unsorted, wentOn } from '../core/conversation'
 import type { Choice, Stay, Why } from '../core/conversation'
 import { bare } from '../core/ids'
 import { above, isEffort } from '../core/levels'
@@ -457,7 +457,7 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   if (done.stopReason === 'refusal') return done
   if (live.book.isCompacted) await edit($, live, ({ isCompacted: _, ...book }) => book) // its prompt cache is there again
   // Nor does the next prompt choose freely then, unless the person turned the routing on meanwhile.
-  if (isAlone && isIdle(live) && live.book.stay?.isFree) await edit($, live, book => (book.stay ? { ...book, stay: stayOn(book.stay.on, book.stay.own, { why: book.stay.why }) } : book))
+  if (isAlone && isIdle(live) && live.book.stay?.isFree) await edit($, live, book => (book.stay ? { ...book, stay: unfreed(book.stay) } : book))
   await noteAnswer($, live, done.usage.model)
   return done
 }
@@ -489,11 +489,11 @@ async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepIn
     const { setup } = await look($, live)
     const own = setup.input.sessionModel ?? e.model
     const [{ stay }, on] = [live.book, setup.reg.family(own) ?? own]
-    const was = stay?.on
-    settle($, live, { on, own, why: 'failed' })
+    const was = stay?.on !== on ? stay?.on : undefined
+    settle($, live, stayOn(on, own, { why: was ? 'failed' : stay?.why }))
     refresh($, live, desk)
     turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(live, setup, e.model, own)) }
-    const failed = was && was !== on ? `${titled(was)} gave no answer.` : null
+    const failed = was ? `${titled(was)} gave no answer.` : null
     const other = setup.reg.family(e.model)
     return { own, said: failed && `${failed} ${stayText(setup, { on, own }, true)}`, other: failed && other && `${failed} This one is from ${titled(other)}, your fallback model.` }
   }
