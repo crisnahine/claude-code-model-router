@@ -841,7 +841,13 @@ class Analysis(unittest.TestCase):
                 analyze.load([path])
             self.assertIn(f"`lookup-retry-limit`: a row graded by check ffffffffffffffff, today's is {today['check_hash']}",
                           str(raised.exception))
-            path.write_text(json.dumps(dict(other, task_revision=0)) + "\n", encoding="utf-8")
+            path.write_text(json.dumps(dict(good, task_hash=run.task_hash(task))) + "\n", encoding="utf-8")
+            self.assertEqual(len(analyze.load([path]).rows), 1)
+            path.write_text(json.dumps(dict(good, task_hash="f" * 16)) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit) as raised:
+                analyze.load([path])
+            self.assertIn("`lookup-retry-limit`: a row on another brief or other files", str(raised.exception))
+            path.write_text(json.dumps(dict(other, task_revision=0, task_hash="f" * 16)) + "\n", encoding="utf-8")
             self.assertEqual(len(analyze.load([path]).stale), 1)  # an earlier revision is left out, not checked
 
     def test_pass_rate_intervals_are_exact_binomial(self):
@@ -2083,7 +2089,7 @@ class Runner(unittest.TestCase):
         self.assertEqual((row["exit_code"], row["passed"], row["cost_known"], row["total_cost_usd"], row["answer"]),
                          (None, False, False, 0.5, ""))
         self.assertGreaterEqual(row["wall_ms"], 1000)
-
+        self.assertEqual(row["task_hash"], run.task_hash(task))
 
     def test_a_run_the_harness_stopped_is_not_solved_whatever_its_files_hold(self):
         task = next(t for t in run.load_tasks() if t["id"] == "security-path-traversal")

@@ -1068,7 +1068,7 @@ def router_ids(configs: list[dict]) -> frozenset[str]:
 def load(paths: list[Path]) -> Results:
     """Everything the page is built from, read once whatever the order and repeats of `paths`, and only from them: a
         row with a `limited_reason` is set aside. A row on the current revision that another check graded stops it,
-        since the check changed without a raise of the task's revision."""
+        since the check changed without a raise of the task's revision, and so does one on another brief or other files."""
     files = sorted({p.resolve() for p in paths})
     tasks = run.load_tasks()
     every = _jsonl(files)
@@ -1082,6 +1082,10 @@ def load(paths: list[Path]) -> Results:
         raise SystemExit("rows on a task's current revision were graded by another check; raise its revision in "
                          "task.json if the change can change a run's outcome: " + "; ".join(
                              f"`{task}`: a row graded by check {got}, today's is {today[task]}" for task, got in moved))
+    asked = {t["id"]: run.task_hash(t) for t in tasks}
+    if other := sorted({r["task"] for r in rows + unsettled if r.get("task_hash") and r["task_hash"] != asked.get(r["task"], r["task_hash"])}):
+        raise SystemExit("rows on a task's current revision answered another question; raise its revision in task.json: "
+                         + "; ".join(f"`{task}`: a row on another brief or other files" for task in other))
     return Results(files, rows, stale, unsettled, aside, configs, tasks, router_ids(configs),
                    frozenset(c["id"] for c in configs if c.get("control")))
 

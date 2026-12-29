@@ -239,6 +239,7 @@ Most fields say what they are. These need a word:
 | Field | Meaning |
 | :-- | :-- |
 | `passed`, `grade` | Whether the check passed, with its `verdict`, `reason`, `check_hash` and `sandbox`. `score` counts items `found` and `stray` where the check does. |
+| `task_hash` | What the run was asked: a hash of the task's brief and the files in its `repo/`. |
 | `stopped_by` | `timeout`, `budget` or `signal`. A run stopped by the first two counts as failed, whatever its files hold. |
 | `cost_known`, `cost_source` | Whether Claude Code gave the cost, and where it came from: `result`, `transcripts` or `budget`. |
 | `wakeup_wait_ms` | The part of `wall_ms` that the run sat idle until a `ScheduleWakeup` it had set. |
@@ -266,7 +267,7 @@ Where every configuration solves nearly every run, a WIN is a cost result and sa
 python3 bench/regrade.py bench/results/*.jsonl --tasks review-three-changes
 ```
 
-This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left, and so is one that names a file outside its work folder. The end of the output counts the rows that had today's grade already. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs.
+This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left, and so is one that names a file outside its work folder. The end of the output counts the rows that had today's grade already. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs, so its older rows are left by their `task_hash`. A row without one is graded only on its task's current `revision`.
 
 ## Adding a task
 

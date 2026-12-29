@@ -37,14 +37,14 @@ class Rows(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
-        self.task = {"id": "t", "dir": self.tmp / "tasks" / "t", "revision": 2}
+        self.task = {"id": "t", "dir": self.tmp / "tasks" / "t", "revision": 2, "brief": "Write a.txt."}
         (self.task["dir"] / "repo").mkdir(parents=True)
         (self.task["dir"] / "repo" / "old.txt").write_text("shipped", encoding="utf-8")
         (self.task["dir"] / "check.py").write_text(CHECK, encoding="utf-8")
 
     def row(self, text="right", **extra):
         final = {"reply": "done", "files": {"a.txt": text}, "removed": ["old.txt"], "omitted": []}
-        return {"schema": rowfile.SCHEMA, "task": "t", "config": "x", "run": 0, "stopped_by": None, "task_revision": 1,
+        return {"schema": rowfile.SCHEMA, "task": "t", "config": "x", "run": 0, "stopped_by": None, "task_revision": 1, "task_hash": run.task_hash(self.task),
                 "passed": False, "grade": OLD, "final_answer": final, "total_cost_usd": 1.5, **extra}
 
     def test_a_row_gets_todays_grade_keeps_its_first_one_and_changes_in_nothing_else(self):
@@ -110,6 +110,28 @@ class Rows(unittest.TestCase):
             (work / name).write_text(text, encoding="utf-8")
         new, why = regrade.regrade(self.row(final_answer=run.final_answer(repo, work, "done")), self.task)
         self.assertEqual((why, new["passed"]), (None, True))
+
+    def test_a_row_that_ran_on_another_brief_or_other_files_is_left_on_its_revision(self):
+        def file(name, text):
+            (self.task["dir"] / "repo" / name).write_text(text, encoding="utf-8")
+        for change in (lambda: self.task.update(brief="Write b.txt."), lambda: file("old.txt", "another text"), lambda: file("new.txt", "")):
+            for revision in (1, self.task["revision"]):
+                row = self.row(task_revision=revision)
+                change()
+                with self.subTest(task=self.task, revision=revision):
+                    new, why = regrade.regrade(row, self.task)
+                    self.assertIs(new, row)
+                    self.assertIn("its task's brief or files have changed since it ran", why)
+                self.setUp()
+
+    def test_a_row_that_keeps_no_hash_of_its_task_is_graded_on_its_own_revision_alone(self):
+        row = self.row()
+        del row["task_hash"]
+        new, why = regrade.regrade(row, self.task)
+        self.assertIs(new, row)
+        self.assertIn("nothing says whether its task's brief or files have changed", why)
+        new, why = regrade.regrade(dict(row, task_revision=2), self.task)
+        self.assertEqual((why, new["passed"], new["task_revision"]), (None, True, 2))
 
     def test_a_row_that_names_a_file_outside_its_work_is_left_and_the_file_stays(self):
         mine = self.tmp / "mine.txt"
