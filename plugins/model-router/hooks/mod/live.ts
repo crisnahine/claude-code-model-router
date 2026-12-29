@@ -214,7 +214,6 @@ export type Live = {
   forks: Fork[]
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
-  kept: string | null // why the conversation stays on the session's own model, null where nothing here tells
   isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   fell?: string | undefined // the model Claude Code last put the session on by itself
@@ -230,7 +229,7 @@ const facts = <K extends Exclude<keyof Live, Kept>>(those: Pick<Facts, K>): Pick
 /** Those of one conversation: a /clear or a resume starts them over. */
 const ofConversation = () => facts({
   book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(), fell: undefined,
-  isCompacted: false, heardStop: false, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false, kept: null,
+  isCompacted: false, heardStop: false, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false,
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({

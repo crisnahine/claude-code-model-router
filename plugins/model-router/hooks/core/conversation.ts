@@ -9,26 +9,42 @@ import { titled } from './session'
 import type { Setup } from './setup'
 import { given, isDict, isPlain } from './text'
 
+/** Why a conversation stays on the session's own model: what a prompt needed, what became of a sorting or an answer, or a request that no prompt chose the model for. */
+const WHY = {
+  hard: 'Sonnet found a prompt too hard for a weaker model', named: 'A prompt named a stronger model', plan: 'A prompt came in plan mode',
+  refused: 'Sonnet was refused as it sorted a prompt', aborted: 'Sonnet took too long as it sorted a prompt', 'api-error': 'Sonnet gave an error as it sorted a prompt',
+  unclear: 'Sonnet gave no clear answer as it sorted a prompt', failed: 'An answer on a weaker model failed or was stopped',
+  went: "A request went to the session's own model without session routing",
+} as const
+/** The same, and `late` where it had an answer before any prompt was sorted. */
+export type Why = keyof typeof WHY | 'late'
+const isWhy = (why: unknown): why is Why => typeof why === 'string' && (why === 'late' || Object.hasOwn(WHY, why))
+/** Why a sorting that ended for `reason` chose nothing. */
+export const unsorted = (reason: string): Why => (isWhy(reason) ? reason : 'unclear')
+
 /** Where a conversation stands since its latest prompt. */
 export type Stay = {
   on: string // the family its requests go out on
   own: string // the session's own model, as Claude Code named it then
   isFree?: true // the next prompt chooses freely: after a compaction no prompt cache holds it, and the person can ask for it
+  why?: Why // where that is the session's own model
 }
 /** What the person said of who chooses the model of their session. `by` is `person` once they picked one for it, by --model, /model or an app's own picker, and `router`
  *  once they gave that back. `row` is the last answer of /model that was read for it, and `pid` the process whose command line was. */
 export type Choice = { by?: 'person' | 'router'; row?: string; pid?: string }
 
+export const stayOn = (on: string, own: string, { isFree, why }: { isFree?: boolean; why?: Why } = {}): Stay => ({ on, own, ...(isFree ? { isFree } : {}), ...(why ? { why } : {}) })
 /** The record as it was kept, or nothing where it has another shape. */
 export const stayIn = (raw: unknown): { stay?: Stay } => (isDict(raw) && isPlain(raw.on) && isPlain(raw.own)
-  ? { stay: { on: raw.on, own: raw.own, ...(raw.isFree === true ? { isFree: true } : {}) } } : {})
+  ? { stay: stayOn(raw.on, raw.own, { isFree: raw.isFree === true, why: isWhy(raw.why) ? raw.why : undefined }) } : {})
 export const choiceIn = (raw: unknown): { choice?: Choice } => (isDict(raw)
   ? { choice: { ...(raw.by === 'person' || raw.by === 'router' ? { by: raw.by } : {}), ...(isPlain(raw.row) ? { row: raw.row } : {}), ...(isPlain(raw.pid) ? { pid: raw.pid } : {}) } } : {})
 
 /** Where a conversation counts as being once a request of it went out on `model` without this feature: on the stronger of the two, up to the session's own. */
-export function wentOn(reg: Registry, { on, own }: Stay, model: string): Stay {
+export function wentOn(reg: Registry, { on, own, isFree, why }: Stay, model: string, isFreed = false): Stay {
   const [most, went] = [reg.family(own), reg.family(model)]
-  return { on: went && reg.stronger(went, on) ? (most && reg.stronger(went, most) ? most : went) : on, own }
+  const to = went && reg.stronger(went, on) ? (most && reg.stronger(went, most) ? most : went) : on
+  return stayOn(to, own, { isFree: isFree && isFreed, why: to === on ? why : to === most ? 'went' : undefined })
 }
 
 /** What a hook can name in a request so that it runs on family `name` and on nothing stronger, null where nothing is sure to. At a cloud provider
@@ -135,15 +151,10 @@ const ONLY: Partial<Record<Left, string>> = {
   model: 'acts only in an Opus 5.6 session',
   effort: 'acts only up to `medium` effort',
 }
-const FAILED: Readonly<Record<string, string>> = { refused: 'was refused', aborted: 'took too long', 'api-error': 'gave an error' }
-/** Why a conversation stays on the session's own model: it had an answer before any prompt was sorted, a prompt needed that model, or how a sorting failed. */
-export const LATE = 'late'
-export const NEEDED = { hard: 'Sonnet found a prompt too hard for a weaker model', named: 'A prompt named a stronger model', plan: 'A prompt came in plan mode' } as const
-const isNeeded = (why: string | null): why is keyof typeof NEEDED => !!why && Object.hasOwn(NEEDED, why)
 
 /** How the option stands for this conversation, in a line for the person. `left` is null where its prompts are sorted, and `least` the weakest model that the next one can
  *  choose then, null for any. */
-export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isPicked: boolean, stay: Stay | undefined, least: string | null, kept: string | null): string {
+export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isPicked: boolean, stay: Stay | undefined, least: string | null): string {
   const { reg, input: { sessionModel, options: { sessionRouting: option } } } = setup
   const [is, own] = [`Session routing is \`${option}\``, reg.family(sessionModel)]
   const none = !own ? "the name of this session's model doesn't tell which one it is"
@@ -156,8 +167,7 @@ export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isP
   if (moved) return `${is}. ${moved}`
   if (none) return `${is}, but no prompt chooses a model here, since ${none}.`
   if (least === null) return `${is}. Your next prompt chooses the model of this conversation.`
-  const why = kept === LATE ? 'This conversation had an answer before any prompt was sorted, so it'
-    : isNeeded(kept) ? `${NEEDED[kept]}, so this conversation`
-    : kept ? `Sonnet ${FAILED[kept] ?? 'gave no clear answer'} as it sorted a prompt, so this conversation` : 'This conversation'
-  return `${is}. ${why} stays on ${titled(own!)}. After \`/clear\` your next prompt is sorted.`
+  const why = stay ? stay.why : 'late'
+  const it = why === 'late' ? 'This conversation had an answer before any prompt was sorted, so it' : why ? `${WHY[why]}, so this conversation` : 'This conversation'
+  return `${is}. ${it} stays on ${titled(own!)}. After \`/clear\` your next prompt is sorted.`
 }

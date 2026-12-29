@@ -3,8 +3,8 @@
 import type { EngineInterface, HookStream, ModelUsage, SessionAppendInput, SessionMessage, SkillPromptInput, TurnStepInput, TurnStepResult } from 'claude-code'
 import { effortIn, modelIn } from '../core/book'
 import type { Book } from '../core/book'
-import { FREE, LATE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayText, toSort, wentOn } from '../core/conversation'
-import type { Choice, Stay } from '../core/conversation'
+import { FREE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayOn, stayText, toSort, unsorted, wentOn } from '../core/conversation'
+import type { Choice, Stay, Why } from '../core/conversation'
 import { bare } from '../core/ids'
 import { above, isEffort } from '../core/levels'
 import { autoText } from '../core/report'
@@ -247,8 +247,8 @@ export function countAsked($: EngineInterface, live: Live): void {
 }
 
 type Asked = { asks: string; words: string; last: string; own: string; from: string | null; least: string | null }
-/** Has a prompt sorted. Null where that fails, takes too long or brings no clear answer. */
-async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Asked, signal: AbortSignal): Promise<string | null> {
+/** Has a prompt sorted. It names none where that fails, takes too long or brings no clear answer. `why` is for a conversation that this leaves on the session's own model. */
+async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Asked, signal: AbortSignal): Promise<{ name: string | null; why: Why }> {
   if (switches(live).sessionRouting === 'auto' && !setup.isClosed(SORTER)) await tellFirst($, live, own) // blocked, it sorts nothing
   const [choices, began] = [choicesOf(setup, least), Date.now()]
   const reply = await $.model.complete({ model: SORTER, system: sortingText(setup, choices, own, from), prompt: toSort(asks, last), maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
@@ -258,26 +258,26 @@ async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, 
   }
   const name = reply?.isAnswered ? namedIn(setup, reply.text, own) : null
   const why = !reply ? 'refused' : reply.isAnswered ? 'no clear answer' : reply.reason
-  live.kept = name ? null : why
   $.ui.log(`Model Router: the prompt was sorted as ${name ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })
-  return name
+  return { name, why: name ? 'hard' : unsorted(why) }
 }
 
 function isPlanning($: EngineInterface): Promise<boolean> {
   return $.state.get({ plugin: 'engine', key: 'mode' }).then(({ value }) => value === 'plan', () => false)
 }
 
-/** The model for a prompt's first request, null where the person stopped the turn meanwhile. */
-async function choose($: EngineInterface, live: Live, setup: Setup, asked: Asked, signal: AbortSignal): Promise<string | null> {
+/** The model for a prompt's first request, and why where that is the session's own. Null where the person stopped the turn meanwhile. */
+async function choose($: EngineInterface, live: Live, setup: Setup, asked: Asked, signal: AbortSignal): Promise<Pick<Stay, 'on' | 'why'> | null> {
   const { asks, words, own, least } = asked
   const choices = least === own ? [] : choicesOf(setup, least)
-  if (!choices.length || !asks) return own
+  const { stay } = live.book
+  if (!choices.length || !asks) return { on: own, why: least !== own ? undefined : stay ? stay.why : 'late' }
   const isPlan = await isPlanning($)
-  const name = isPlan ? judgeOf(choices, own) : await sort($, live, setup, asked, signal)
+  const { name, why } = isPlan ? { name: judgeOf(choices, own), why: 'plan' as const } : await sort($, live, setup, asked, signal)
   if (signal.aborted) return null
-  const to = goesTo(setup, choices, own, name, words)
-  if (to === own && name) live.kept = isPlan && name === own ? 'plan' : goesTo(setup, choices, own, name, '') === own ? 'hard' : 'named'
-  return to
+  const on = goesTo(setup, choices, own, name, words)
+  if (on !== own) return { on }
+  return { on, why: goesTo(setup, choices, own, name, '') === own ? why : 'named' }
 }
 
 /** Tells the person once what `auto` does, with the first prompt that it has sorted. Escape before the answer takes the line off the screen, so only an answer settles that
@@ -321,7 +321,7 @@ export async function routingOf($: EngineInterface, live: Live, setup: Setup, ro
   // Giving the choice back helps only where nothing else keeps the prompts from it.
   const left = by === 'person' ? leftBy(live, setup, 'router') ?? by : by
   const least = own && cacheOf(book, own, await hasAnswer($, live, rows)).least
-  return left === 'off' ? null : routingText(setup, left, by === 'person', stay, least, stay ? live.kept : LATE)
+  return left === 'off' ? null : routingText(setup, left, by === 'person', stay, least)
 }
 
 const AS_IS: To = { to: null }
@@ -355,7 +355,7 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
   }
   // On a model that nothing places, or on one that a skill, a fallback or `opusplan` names, it goes as it came.
   if (!isOpen || !sessionModel || !own || live.turn.isNamed || bare(named) !== bare(sessionModel)) {
-    if (stay) settle($, live, { ...wentOn(reg, stay, model), ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
+    if (stay) settle($, live, wentOn(reg, stay, model, turn.isFreed))
     return AS_IS
   }
   /** For a request on family `on`. After a resume, the session's own has to be named too, and the other one not. */
@@ -372,18 +372,18 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     const stays = choices.some(([name]) => name === stay.on) ? stay.on : own
     // Plan mode can begin in mid-turn.
     const on = stays !== own && await isPlanning($) ? judgeOf(choices, own) : stays
-    if (on === own && stays !== own) live.kept = 'plan'
     // They can have given the choice back in this turn, which is for their next prompt.
-    await leave($, live, desk, setup, { on, own: sessionModel, ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
+    const why = on !== own ? undefined : on === stay.on ? stay.why : stays === own ? undefined : 'plan'
+    await leave($, live, desk, setup, stayOn(on, sessionModel, { isFree: stay.isFree && turn.isFreed, why }))
     return goes(on)
   }
   const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
-  live.kept = least !== own ? null : stay ? live.kept : LATE
-  const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from && least !== own ? await lastAnswer($, rows) : '', own, from, least }, signal)
-  if (on === null || live.turn !== turn) return AS_IS // its turn is over
+  const sorted = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from && least !== own ? await lastAnswer($, rows) : '', own, from, least }, signal)
+  if (!sorted || live.turn !== turn) return AS_IS // its turn is over
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile
   // A choice that they gave back while this one was made is for their next prompt.
-  const chosen: Stay = { on, own: sessionModel, ...(turn.isFreed ? { isFree: true } : {}) }
+  const { on, why } = sorted
+  const chosen = stayOn(on, sessionModel, { isFree: turn.isFreed, why })
   const isMoved = on !== (from ?? own)
   const said = isMoved ? stayText(setup, chosen, !!from) : null
   settle($, live, chosen, said && (stay && !stay.isFree ? stayText(setup, stay, true) : FREE))
@@ -457,7 +457,7 @@ export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e
   if (done.stopReason === 'refusal') return done
   if (live.book.isCompacted) await edit($, live, ({ isCompacted: _, ...book }) => book) // its prompt cache is there again
   // Nor does the next prompt choose freely then, unless the person turned the routing on meanwhile.
-  if (isAlone && isIdle(live) && live.book.stay?.isFree) await edit($, live, book => (book.stay ? { ...book, stay: { on: book.stay.on, own: book.stay.own } } : book))
+  if (isAlone && isIdle(live) && live.book.stay?.isFree) await edit($, live, book => (book.stay ? { ...book, stay: stayOn(book.stay.on, book.stay.own, { why: book.stay.why }) } : book))
   await noteAnswer($, live, done.usage.model)
   return done
 }
@@ -476,7 +476,7 @@ function leaveStopped($: EngineInterface, live: Live, desk: Desk, { own }: To): 
   // The person can have picked a model meanwhile, or given that choice back.
   if (!own || !stay || stay.on === own || choice?.by === 'person') return
   leaveWay(live)
-  void edit($, live, book => ({ ...book, stay: { on: own, own: stay.own } }))
+  void edit($, live, book => ({ ...book, stay: { on: own, own: stay.own, why: 'failed' } }))
   $.ui.log(`${titled(stay.on)}'s answer was stopped. This conversation now runs on ${titled(own)}, the session's own model.`)
   refresh($, live, desk)
 }
@@ -490,7 +490,7 @@ async function* routed($: EngineInterface, live: Live, desk: Desk, e: TurnStepIn
     const own = setup.input.sessionModel ?? e.model
     const [{ stay }, on] = [live.book, setup.reg.family(own) ?? own]
     const was = stay?.on
-    settle($, live, { on, own })
+    settle($, live, { on, own, why: 'failed' })
     refresh($, live, desk)
     turn.way = { from: e.model, ...(bare(ownOf(live, e.model)) === bare(e.model) ? { to: own } : homeOf(live, setup, e.model, own)) }
     const failed = was && was !== on ? `${titled(was)} gave no answer.` : null

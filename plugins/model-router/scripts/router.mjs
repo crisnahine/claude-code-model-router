@@ -2998,7 +2998,20 @@ var isAuto = (setup) => ["auto", "unset"].includes(variable(setup));
 var isPinned = (setup) => isEffort(variable(setup)) || isAuto(setup);
 
 // hooks/core/conversation.ts
-var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { stay: { on: raw.on, own: raw.own, ...raw.isFree === true ? { isFree: true } : {} } } : {};
+var WHY = {
+  hard: "Sonnet found a prompt too hard for a weaker model",
+  named: "A prompt named a stronger model",
+  plan: "A prompt came in plan mode",
+  refused: "Sonnet was refused as it sorted a prompt",
+  aborted: "Sonnet took too long as it sorted a prompt",
+  "api-error": "Sonnet gave an error as it sorted a prompt",
+  unclear: "Sonnet gave no clear answer as it sorted a prompt",
+  failed: "An answer on a weaker model failed or was stopped",
+  went: "A request went to the session's own model without session routing"
+};
+var isWhy = (why) => typeof why === "string" && (why === "late" || Object.hasOwn(WHY, why));
+var stayOn = (on, own2, { isFree, why } = {}) => ({ on, own: own2, ...isFree ? { isFree } : {}, ...why ? { why } : {} });
+var stayIn = (raw) => isDict(raw) && isPlain(raw.on) && isPlain(raw.own) ? { stay: stayOn(raw.on, raw.own, { isFree: raw.isFree === true, why: isWhy(raw.why) ? raw.why : void 0 }) } : {};
 var choiceIn = (raw) => isDict(raw) ? { choice: { ...raw.by === "person" || raw.by === "router" ? { by: raw.by } : {}, ...isPlain(raw.row) ? { row: raw.row } : {}, ...isPlain(raw.pid) ? { pid: raw.pid } : {} } } : {};
 
 // hooks/core/notes.ts
