@@ -430,7 +430,7 @@ def md_link(target: str) -> str:
 
 def md_html(s: str) -> str:
     s = esc(s)
-    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = re.sub(r"`([^`]+)`|\*\*([^*`]+)\*\*", lambda m: f"<code>{m.group(1)}</code>" if m.group(1) else f"<strong>{m.group(2)}</strong>", s)
     return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: f'<a href="{attr(md_link(html.unescape(m.group(2))))}">{m.group(1)}</a>', s)
 
 

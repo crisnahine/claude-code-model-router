@@ -326,6 +326,9 @@ class DocsAssets(unittest.TestCase):
     def test_a_link_url_with_an_ampersand_is_escaped_once(self):
         self.assertIn('<a href="https://example.com/?a=1&amp;b=2">x</a>', docs_assets.md_html("[x](https://example.com/?a=1&b=2)"))
 
+    def test_bold_words_of_an_answer_are_bold_on_the_site(self):
+        self.assertEqual(docs_assets.md_html("choose **Default** in `a**b**`"), "choose <strong>Default</strong> in <code>a**b**</code>")
+
     def test_a_heading_inside_a_code_fence_stays_in_its_answer(self):
         faq = "# FAQ\n\n## First?\nSee below.\n\n```md\n## Not a question\n```\n\n## Second?\nYes.\n"
         self.assertEqual(docs_assets.faq_entries(faq), [("First?", "See below. ```md ## Not a question ```"), ("Second?", "Yes.")])
