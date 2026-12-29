@@ -563,6 +563,12 @@ test('/model-router says what the option does with the next prompt, and why wher
   // What stands over the option on this model comes before their choice, which `/effort auto` couldn't undo.
   assert.equal(await line({ model: 'claude-opus-5' }, s => s.types('xhigh')), nothing('this model can lose its prompt cache with each new one'))
   assert.equal(await line({ model: HAIKU }, s => s.types('xhigh')), nothing('no model weaker than Haiku is open'))
+  assert.equal(await line({}, async s => { await list(s); await s.types('status', null) }), acts)
+  const other = await talk({ settings: { user: { modelSettings: { [FABLE]: { effortLevel: 'high' } } } } })
+  await list(other)
+  other.engine.model = FABLE
+  await other.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'command', requested_model: FABLE, from_model: OPUS, to_model: FABLE }, async () => ({}))
+  assert.match((await other.line())!, /On Fable .* is `high` there/)
   // Nobody chose an effort where the model changed and came back.
   const back = await talk()
   await list(back)
