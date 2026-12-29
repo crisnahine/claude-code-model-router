@@ -604,11 +604,39 @@ test('a check behind `||` counts only where its output shows that it ran and pas
     for (const text of ['', 'done']) assert.equal(says(line, text), false, `${line}: ${text}`)
 })
 
+/** Lines that people and agents write each day, each with what it prints where all went well. */
+const EVERYDAY: readonly (readonly [line: string, output: string, tool?: string])[] = [
+  ['cd web && npm test', ''], ['npm test 2>&1 | tail -20', '3 passed'], ['cd web && npx tsc --noEmit 2>&1 | tail -20', ''], ['[ -d web ] && make test', ''], ['[ -d web ] && cd web && npx tsc --noEmit | tail -20', ''], ['[ -d web ] && npx tsc --noEmit || exit 1', ''], ['{ [ -d web ] && npx tsc --noEmit; }', ''],
+  ['[ -f a ] && npm run lint; echo $?', '0'], ['command -v node > /dev/null && npm run lint && echo ok; ls', 'ok'], ['[ -d node_modules ] || npm ci; npm test', ''], ['test -f a || exit 1; npx tsc --noEmit', ''], ['set -e; cd web; npm test; echo done', '3 passed\ndone'], ['set -euo pipefail\ncd web\nnpx tsc --noEmit\nnpm test', '3 passed'],
+  ['if npm test; then echo ok; fi', '3 passed\nok'], ['if npm run lint; then echo ok; else echo broken; fi', 'ok'], ['if [ -d web ]; then npm test; fi', '3 passed'], ['if [ -d web ]; then npm run lint; echo "exit=$?"; fi', 'exit=0'], ['if [ -d web ]; then cd web; fi; npx tsc --noEmit', ''], ['if [ -f a ]; then npm run lint; fi', '> x@1.0.0 lint\n> eslint .'],
+  ['bash -c "cd web && npm test"', ''], ['bash -c "npm test 2>&1 | tail -5"', '3 passed'], ['bash -c "npm test; echo done" | tail -20', '3 passed\ndone'], ['(cd web && npm test) 2>&1 | tail -20', '3 passed'], ['{ npm test; echo done; } | tail -5', '3 passed\ndone'], ['(npm test) | grep -E "passed|failed"', '3 passed'],
+  ['for i in 1 2 3; do npm test 2>&1 | tail -3; done', '3 passed\n3 passed\n3 passed'], ['for p in web api; do npx tsc --noEmit -p $p; done', ''], ['for f in scripts/*.sh; do shellcheck "$f" || exit 1; done', ''], ['for p in web api; do npm --prefix $p test || exit 1; done', '3 passed\n4 passed'], ['for p in $(ls); do npm --prefix $p test; done | tail -40', '3 passed\n4 passed'],
+  ['for p in web api; do npm --prefix $p test > /dev/null 2>&1 && echo PASS || echo FAIL; done', 'PASS\nPASS'], ['for p in web api; do npm --prefix $p test > /dev/null; echo "exit $?"; done', 'exit 0\nexit 0'], ['for i in 1 2 3; do npm ci && break; done; npm test', ''], ['until curl -s localhost; do sleep 1; done; npm test', ''], ['while true; do npm test && break; sleep 9; done', '3 passed'],
+  ["npm test 2>&1 | sed 's/\\x1b\\[[0-9;]*m//g' | grep -E 'passed|failed'", '3 passed'], ['npm test | tr -d x | grep -E "passed|failed" | grep -iv duration', '3 passed'], ['npm test | grep -v warn | tail -20', '3 passed'], ['out=$(npm test 2>&1); echo "$out" | tail -20', '3 passed'], ['npm test; now=$(date); echo "$now" | head -1', '3 passed'],
+  ['make -k test', ''], ['mvn -fae test', ''], ['make -j4 -C lib test', ''], ['npm test; echo exit=$?; ls; echo exit=$?', '3 passed\nexit=0\na\nexit=0'],
+  ['Set-Location web; npm test', '', 'PowerShell'], ['Set-Location web; if ($?) { npm test }', '', 'PowerShell'], ['npm run build; if ($LASTEXITCODE -eq 0) { npx tsc --noEmit }', '', 'PowerShell'], ['npm test 2>&1 | Select-Object -Last 20', '3 passed', 'PowerShell'], ['if (Test-Path web) { npm test }', '3 passed', 'PowerShell'],
+]
 const passes = ([line, output, tool]: readonly [line: string, output: string, tool?: string]): boolean => {
   const verdict = verdictOf(line, output, false, {}, tool)
   assert.ok(verdict, line)
   return verdict.isPassed
 }
+
+test('the lines of each day count where all went well, and none does where its output counts a failure', () => {
+  for (const one of EVERYDAY) assert.equal(passes(one), true, one.join(': '))
+  for (const [line, output, tool] of EVERYDAY) if (/passed/.test(output)) assert.equal(passes([line, output.replace('3 passed', '1 failed, 2 passed'), tool]), false, line)
+})
+
+test('a check that the line may have left out counts only where its output shows a pass', () => {
+  for (const line of ['if [ -f a ]; then make test; fi', 'if [ -f a ]; then npx tsc --noEmit; fi', 'if a; then b; elif c; then make test; fi', 'if a; then b; else make test; fi', 'if [ -f a ]; then cd web\n make test\nfi', 'if [ -f a ]; then { cd web; make test; }; fi', 'if [ -f a ]; then (cd web && npx tsc --noEmit); fi', "if [ -f a ]; then bash -c 'make test'; fi", 'if [ -f a ]; then make test; fi; echo $?',
+    'for f in $(ls); do make test; done', 'for f in $FILES; do npx tsc -p $f; done', 'for f in `ls`; do shellcheck "$f"; done', 'for f; do shellcheck "$f"; done', 'ls | while read f; do shellcheck "$f"; done', 'while read f; do make test; done < list', 'for f in a b; do [ -f $f ] || continue; npx tsc -p $f; done',
+    '[ -f a ] && make test; true', '[ -f a ] && npx tsc --noEmit || true', '[ -f a ] && { cd web; make test; }; true', 'test -f a && (cd web && make test); true', 'command -v ruff > /dev/null && make lint; echo $?; true', "bash -c '[ -f a ] && make test'; true", 'grep -q x a && make test\ntrue', 'if [ -f a ] && npx tsc --noEmit; then true; fi',
+    '[ -f a ] || exit 0; make test', 'if [ ! -f a ]; then exit 0; fi; make test', '[ -f a ] || { echo none; exit 0; }; make test', 'case "$1" in a) make test;; esac', 'foo || bash -c "make test; true"', 'foo || { cd web; make test; }']) {
+    assert.equal(passes([line, '']), false, line)
+    assert.equal(passes([line, '3 passed']), true, line)
+  }
+  for (const line of ['if (Test-Path a) { npm test }', 'if (Test-Path a) { cd web; npm test }', 'foreach ($p in $all) { npx tsc -p $p }', 'npm run build; if ($LASTEXITCODE -ne 0) { npm test }']) for (const [output, isPassed] of [['', false], ['3 passed', true]] as const) assert.equal(passes([line, output, 'PowerShell']), isPassed, line)
+})
 
 // The first two rows are GNU make 3.81's own. Maven's stand in its docs or are typed.
 test('a tool told to pass over failures says nothing by its exit code', () => {
@@ -669,6 +697,12 @@ test('a long or odd command gets an answer at once', () => {
     const text = head + line.repeat(20_000)
     if (asks(text)) for (const output of ['1', 'a\n'.repeat(19_000)]) quick(text, () => isOpen(text, output))
   }
+  for (const piece of ['if a; then ', 'if a; then b; fi; ', 'for a in b; do ', 'for a in $b; do (continue; ', '(continue;', 'for a in b; do c; done | ', '{ a; ', 'case a in b) ', '[ a ] && npm test; ', 'bash -c "npm test; a"; ', 'x=$(npm test); echo "$x" | ']) {
+    asks(piece.repeat(10_000))
+    const text = `${piece.repeat(3_000)}npm test | tail`
+    quick(text, () => verdictOf(text, '3 passed'))
+  }
+  for (const piece of ['s/a/b/ ', 's/a/b/;', 's', '; ', ' ', '\\', '-e ']) quick(piece.repeat(20_000), () => isOpen(`npm test | sed '${piece.repeat(20_000)}' | grep fail`, '3 passed'))
   const piped = checkOf('npm test | tail; echo exit=$?')
   const [made, odd] = ['make: a is up to date is up to date is up to date\n', 'x']
   for (const text of [made.repeat(800) + odd, `${'make: is up to date '.repeat(2_000)}\n${odd}`, `OK (${')'.repeat(39_000)}x`, `${'[doctest]'.repeat(4_000)}x`, `a${'\u2028'.repeat(39_000)}x`, `exit${' '.repeat(39_000)}x`, `cancelled${' '.repeat(39_000)}x`, `FAIL${' '.repeat(39_000)}x`, `test failed${' '.repeat(39_000)}x`, '\r'.repeat(39_000)]) {

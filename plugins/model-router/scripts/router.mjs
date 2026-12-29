@@ -935,8 +935,8 @@ function topOf(reg, facts, settings, { rule, ownModel, pinned: pinned2, requeste
 }
 function unnamedModel(reg, facts, { effort, builtIn: builtIn2 }) {
   const { definition, teammate, workflow, usable, session } = facts;
-  const isHidden = blind(definition) && (!definition.isLost || !!facts.saved || !!definition.modelUnread);
-  const model = reg.data.unnamed && builtIn2 === void 0 && !definition?.inherits && !isHidden && !(effort || teammate || workflow) ? reg.select(reg.data.unnamed.needs) : null;
+  const isHidden2 = blind(definition) && (!definition.isLost || !!facts.saved || !!definition.modelUnread);
+  const model = reg.data.unnamed && builtIn2 === void 0 && !definition?.inherits && !isHidden2 && !(effort || teammate || workflow) ? reg.select(reg.data.unnamed.needs) : null;
   return model && usable.includes(model) && reg.has(session) && reg.stronger(session, facts.runs.get(model) ?? model) ? model : null;
 }
 function isUnder(reg, facts, { rule, decided: decided3, effort, unsure }, floor, model, sets = null) {
@@ -1418,16 +1418,16 @@ function freed(out, call) {
   const { definition, toolInput, projectPins } = facts;
   if (out.action !== "deny" || settings.cap || settings.floor) return out;
   const ran2 = claudeRuns(reg, facts, settings, toolInput.model);
-  const isHidden = blind(definition) && !given(toolInput.model) && !settings.force;
+  const isHidden2 = blind(definition) && !given(toolInput.model) && !settings.force;
   if (definition?.source === "project" || [FORCE, VARIABLE].some((name) => projectPins.has(name)) || ran2 !== claudeRuns(reg, unmoved(facts), settings, toolInput.model)) {
-    if (isHidden && !facts.opensNoOther || ran2 !== SESSION && !reg.trusted(ran2) || reg.stronger(ran2, out.bound ?? facts.bound)) return out;
+    if (isHidden2 && !facts.opensNoOther || ran2 !== SESSION && !reg.trusted(ran2) || reg.stronger(ran2, out.bound ?? facts.bound)) return out;
   }
   const was = surely(reg, facts, settings, toolInput.model);
   const [kind, why] = (() => {
     if (facts.closed.size || facts.blocked.size) return ["none", "availableModels and deniedModels leave no model open that fits this call"];
     return facts.parent ? ["none", "the settings here leave no model that fits this call"] : ["unknown", "nothing here tells which model this call's conversation runs on"];
   })();
-  return leveled({ ...blank(facts), was, level: reg.rung(was), because: { kind }, reason: `${why}, and no limit is set, so it is left as it is${ran2 && !isHidden ? ` and runs on ${shown(ran2)}` : ""}` }, facts, reg, settings, was);
+  return leveled({ ...blank(facts), was, level: reg.rung(was), because: { kind }, reason: `${why}, and no limit is set, so it is left as it is${ran2 && !isHidden2 ? ` and runs on ${shown(ran2)}` : ""}` }, facts, reg, settings, was);
 }
 var CHOSEN = ["rule", "agent", "finder", "caller", "past", "claude", "variable", "unknown"];
 function decided2(call) {
@@ -4207,6 +4207,8 @@ var WORDS3 = 1e3;
 var COMMANDS = 1e3;
 var BACKSLASHED = /^(?:[A-Za-z]:)?(?:[^\\:*?"'<>|;=\n]*\\)+[^\\*?"'<>|;=\n]*$/;
 var PATH = 1024;
+var isTest = ([name = "", ...args]) => /^(?:\[\[?|test|0|false|hash|type|which)$/.test(name) || name === "command" && /^-[vV]$/.test(args[0] ?? "") || (/^[ef]?grep$/.test(name) || name === "git" && args[0] === "diff") && args.some((arg) => /^(?:-\w*q|--quiet$)/.test(arg));
+var [BRANCHES, WENT_WELL] = [/^(?:if|elseif|else|switch|catch|foreach|for|while)$/i, /^(?:\$\?|\$LASTEXITCODE -eq 0)$/i];
 function commandsOf(text2, posix) {
   const found = [];
   const outer = [];
@@ -4214,7 +4216,44 @@ function commandsOf(text2, posix) {
   let heredocs = [];
   let [list, joint] = [0, -1];
   let group = {};
-  let [isElse, isInElse] = [false, false];
+  let [isElse, isTested] = [false, false];
+  const frames = [{ isElse, isTested, isLeft: false, isLooped: false, isShell: true }];
+  let keyword = "";
+  let within2 = frames[0];
+  const enter = (more = {}) => {
+    within2 = { ...frames.at(-1), isElse, isTested, isIdle: false, isShell: false, ...more };
+    frames.push(within2);
+  };
+  const leave = () => {
+    if (frames.length > (outer.at(-1)?.frames ?? 0) + 1) frames.pop();
+  };
+  const step2 = (words2) => {
+    within2 = frames.at(-1);
+    if (!posix) {
+      for (const [n2, word3] of words2.entries()) {
+        if ((!n2 || words2[n2 - 1] === "}") && BRANCHES.test(word3)) keyword = word3;
+        if (word3 === "}") leave();
+        if (word3 !== "{") continue;
+        enter({ ...keyword && !WENT_WELL.test(found.at(-1)?.words.join(" ") ?? "") ? { isLeft: true } : {}, .../^(?:for|while)/i.test(keyword) ? { isLooped: true } : {} });
+        keyword = "";
+      }
+      return words2;
+    }
+    let n = 0;
+    for (; n < words2.length; n++) {
+      const [word3, top] = [words2[n], frames.at(-1)];
+      if (word3 === "if" || word3 === "{") enter();
+      else if (word3 === "while" || word3 === "until") enter({ isIdle: !/^(?:true|:)$/.test(words2[n + 1] ?? "") });
+      else if (word3 === "then" || word3 === "elif" || word3 === "else") top.isLeft = true;
+      else if (word3 === "do") Object.assign(top, { isLooped: true, isLeft: top.isLeft || !!top.isIdle });
+      else if (word3 === "case") enter({ isLeft: true });
+      else if (word3 === "for" || word3 === "select") enter({ isIdle: words2[n + 2] === "in" ? words2.length < n + 4 || words2.slice(n + 3).some((one) => !one || /[$`]/.test(one)) : words2[n + 1] !== "0" });
+      else if (/^(?:\}|fi|done|esac)$/.test(word3)) leave();
+      else if (word3 !== "!" && word3 !== "time") break;
+    }
+    within2 = frames.at(-1);
+    return words2.slice(n);
+  };
   const endWord = () => {
     if (word2 !== null && !drop && command.words.length < WORDS3) command.words.push(word2);
     if (word2 !== null) drop = false;
@@ -4223,17 +4262,28 @@ function commandsOf(text2, posix) {
   const endCommand = (then) => {
     endWord();
     const last = command.words.length ? command : found.at(-1);
-    if (command.words.length) found.push(Object.assign(command, { group }));
-    if (command.words.length && isElse) command.isElse = true;
-    if (then && (then !== ";" || command.words.length || !/^[|&]/.test(last?.then ?? ""))) isElse = then === "||" || then === "|" && isElse || isInElse;
+    const rest = step2(command.words);
+    if (command.words.length) {
+      found.push(Object.assign(command, { group }, isElse && { isElse }, isTested && { isTested }, within2.isLeft && { isLeft: true }));
+    }
+    const ends2 = /^(?:(break|continue)|exit 0)$/.exec(rest.slice(0, 3).join(" "));
+    if (ends2) for (let n = frames.length - 1; n >= 0 && (!ends2[1] || frames[n].isLooped); n--) {
+      frames[n].isLeft = true;
+      if (!ends2[1] && frames[n].isShell) break;
+    }
+    if (then && (then !== ";" || command.words.length || !/^[|&]/.test(last?.then ?? ""))) {
+      isElse = then === "||" || then === "|" && isElse || frames.at(-1).isElse;
+      isTested = then === "&&" && (isTested || isTest(rest)) || then === "|" && isTested || frames.at(-1).isTested;
+    }
     if (last && then) last.then ??= then;
     [command, drop] = [{ words: [], piped: then === "|" }, false];
   };
   const open3 = (joined2) => {
     if (!joined2) endCommand();
-    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isInElse, group });
+    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isTested, frames: frames.length, group });
+    enter({ isShell: true });
     if (posix) group = { up: group };
-    [command, word2, quoted, drop, list, isInElse] = [{ words: [], piped: false }, null, false, false, found.length, isElse];
+    [command, word2, quoted, drop, list] = [{ words: [], piped: false }, null, false, false, found.length];
   };
   const sendOff = () => {
     const from = /^(?:\}|fi|done|esac)$/.test(found.at(-1)?.words[0] ?? "") ? outer.at(-1)?.start ?? 0 : list;
@@ -4278,11 +4328,15 @@ function commandsOf(text2, posix) {
       if (i < 0) return null;
     } else if (c === "(") open3(false);
     else if (c === ")") {
-      const back = outer.pop();
-      if (!back) [command, word2] = [{ words: [], piped: false }, null];
-      else {
+      const back = outer.at(-1);
+      if (!back) {
+        if (command.words[0] === "case") endCommand();
+        [command, word2] = [{ words: [], piped: false }, null];
+      } else {
         endCommand(back.joined ? "$(" : void 0);
-        ({ command, word: word2, quoted, list, isElse, isInElse, group } = back);
+        outer.pop();
+        frames.length = back.frames;
+        ({ command, word: word2, quoted, list, isElse, isTested, group } = back);
       }
     } else if (c === "\n") {
       endCommand(";");
@@ -4471,6 +4525,10 @@ function placed2(group) {
   while (at && at.cwd === void 0) at = at.up;
   return at;
 }
+function isHidden(commands, at) {
+  const n = commands.findIndex(({ then = "" }, k) => k >= at && /^(?:\|\||&|;)$/.test(then) && !(then === ";" && commands[k + 1]?.words[0] === "}"));
+  return n >= 0 && (commands[n].then === "||" ? !/^(?:exit [1-9]|false$)/.test(commands[n + 1]?.words.join(" ") ?? "") : n < commands.length - 1);
+}
 function checkIn(line, where, posix, deep = 0) {
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? [];
   if (isWindows(where.root)) for (const command of commands) command.words = command.words.map((word2) => BACKSLASHED.test(word2) ? word2.replaceAll("\\", "/") : word2);
@@ -4485,12 +4543,24 @@ function checkIn(line, where, posix, deep = 0) {
     const at = from ? { ...where, cwd: from.cwd } : where;
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
-    const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.includes("!") || endsWell(command.words), isElse: !!command.isElse || found !== true && found.isElse, isOneOf: passesOver(command.words) };
+    let own2 = null;
+    if (found) {
+      const inner2 = found === true ? null : found;
+      const isTested = !!command.isTested || !!inner2?.isTested;
+      own2 = {
+        ...inner2?.isLost ? inner2 : { commands, at: n },
+        isTested,
+        isLost: n <= loses || !!inner2?.isLost || command.words.includes("!") || endsWell(command.words),
+        isElse: !!command.isElse || !!inner2?.isElse,
+        isLeft: !!command.isLeft || !!inner2?.isLeft || isTested && isHidden(commands, n),
+        isOneOf: !!inner2?.isOneOf || passesOver(command.words)
+      };
+    }
     if (own2) {
       speak += own2.isMixed ? 2 : Number(!isQuiet(own2));
-      first = !first || !first.isLost && !own2.isLost && !own2.isElse ? own2 : among(first, speak > 1);
+      first = !first || !first.isLost && !own2.isLost && !own2.isElse && !own2.isLeft ? own2 : among(first, speak > 1);
     }
-    if (first && !first.isLost && !first.isElse) return first;
+    if (first && !first.isLost && !first.isElse && !first.isLeft) return first;
     const { rest } = unwrapped(command.words);
     if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? "")) {
       const cwd = rest[1] === "-" ? from?.was ?? at.cwd : resolve(afterFlags(rest.slice(1))[0] ?? "~", at);
@@ -4732,10 +4802,11 @@ function showsPass(check, output) {
   const isTroubled = (from) => rest.some((row, n) => n >= from && !clear[n] && (TROUBLE.test(row) || SOME_BAD.test(row)));
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some((one) => ROW.test(one)) || rest.some((row) => TOLD.test(row)));
   if (picks.length || isAway || commands.slice(at).some(({ then }) => then === "$(")) return false;
-  if (check.isElse && !rest.length) return false;
-  return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || !check.isElse && !isOver2 && TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !HELP.test(shown2) && !isTroubled(0);
+  const isUnsure = check.isElse || !!check.isLeft;
+  if (isUnsure && !rest.length) return false;
+  return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || !isUnsure && !isOver2 && TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !HELP.test(shown2) && !isTroubled(0);
 }
-var isOpen = (check, output) => BACKGROUND.test(output) || (check.isLost || check.isElse) && !showsPass(check, output);
+var isOpen = (check, output) => BACKGROUND.test(output) || (check.isLost || check.isElse || !!check.isLeft) && !showsPass(check, output);
 function verdictOn(line, { tool, output, isError = false }, where) {
   const isPosix = tool === "Bash";
   const check = checkIn(line, where, isPosix);
@@ -6354,12 +6425,12 @@ async function commandsOf2(root, spend) {
     if (!isFile) {
       for (const path of paths) if (isHead(path) && await isLoadedIn(root, path, false)) heads.add(dirname5(path));
     }
-    const isHidden = (path) => {
+    const isHidden2 = (path) => {
       for (let at = isHead(path) ? dirname5(dirname5(path)) : dirname5(path); at.length >= top.length; at = dirname5(at)) if (heads.has(at)) return true;
       return false;
     };
     const calledAt = (path) => isFile ? basename5(top, ".md") : isHead(path) && dirname5(path) === top ? basename5(top) : nameOf2(top, path);
-    for (const { path, skill } of await filesAt(isFile ? paths : paths.filter((path2) => !isHidden(path2)), spend)) {
+    for (const { path, skill } of await filesAt(isFile ? paths : paths.filter((path2) => !isHidden2(path2)), spend)) {
       made.push({ path, skill, given: calledAt(path), isSkill: false, isUnsure });
     }
   }
@@ -6413,10 +6484,10 @@ async function outside2(hook, found, file, starts2 = "starts", where = "") {
   const says = `Model Router: this skill${where} ${starts2} an agent of its own on`;
   const canRun = setup.inside().some((name2) => mayRunOn(setup, name2).every(([end]) => end && !bounds(reg, setup.input.options, end)));
   const change = !canRun ? `Change ${HOW} to run it.` : shown2 === null ? `Another model for this conversation lets it, or ${HOW}.` : model === void 0 || !isParents && agent === void 0 ? `To run it, write \`context: fork\` and \`model: ...\` in ${named4} each on a line of its own, with no quotes, or change ${HOW}.` : `${model ? "Another" : "A"} \`model\` in ${named4} lets it, or ${HOW}.`;
-  const isHidden = model === void 0 || !isParents && (agent === void 0 || !model && blind(definition));
-  if (isHidden || ends2.some(([one]) => one === null)) {
-    const isEarly = !isHidden && !setup.input.sessionModel;
-    return `${says} a model that can't be told${isEarly ? " before Claude has answered here once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Ask Claude for it in words, or send another prompt first" : ""}.${isEarly && shown2 === null ? "" : ` ${change}`}` + (isHidden || !setup.input.sessionModel || setup.own() !== null ? "" : ` So may session_family in ${OWN_FILE}, set to the family of this conversation's model.`);
+  const isHidden2 = model === void 0 || !isParents && (agent === void 0 || !model && blind(definition));
+  if (isHidden2 || ends2.some(([one]) => one === null)) {
+    const isEarly = !isHidden2 && !setup.input.sessionModel;
+    return `${says} a model that can't be told${isEarly ? " before Claude has answered here once" : ""}, so nothing shows it stays inside your max_tier and min_tier, and it can't run${isEarly ? " yet. Ask Claude for it in words, or send another prompt first" : ""}.${isEarly && shown2 === null ? "" : ` ${change}`}` + (isHidden2 || !setup.input.sessionModel || setup.own() !== null ? "" : ` So may session_family in ${OWN_FILE}, set to the family of this conversation's model.`);
   }
   const [past2, below2] = [ends2.find(([one]) => cap && reg.stronger(one, cap)), ends2.find(([one]) => floor && reg.stronger(floor, one))];
   if (past2 || below2) {

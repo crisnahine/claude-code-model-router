@@ -85,21 +85,68 @@ const BACKSLASHED = /^(?:[A-Za-z]:)?(?:[^\\:*?"'<>|;=\n]*\\)+[^\\*?"'<>|;=\n]*$/
 const PATH = 1_024 // characters of the longest folder that a `cd` is followed to, as macOS takes no longer one
 
 /** One simple command: its words with quotes gone, and the heredoc it reads. `isSent`: a lone `&` sends it off, so the line doesn't wait for it.
- *  `then` is what stands between it and the next one. `isAway`: some of its output goes elsewhere. `isElse`: a line that ends well may not have
- *  run it, since it stands behind `||`. */
-type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; isAway?: true; isElse?: true; group?: Group }
+ *  `then` is what stands between it and the next one. `isAway`: some of its
+ *  output goes elsewhere. `isElse`: a line that ends well may not have run it, since it stands behind `||`. `isLeft`: nor where it stands in a branch,
+ *  in a loop that may have nothing to go through, or behind an `exit 0`. `isTested`: a test that says nothing where it fails stands before it, as in
+ *  `[ -f a ] && npm test`. */
+type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; isAway?: true; isElse?: true; isLeft?: true; isTested?: true; group?: Group }
+/** A bracket, branch or loop that is open, with what holds for each list in it. `isIdle`: its `do` may never be reached. `isShell`: an `exit` ends it. */
+type Frame = { isElse: boolean; isTested: boolean; isLeft: boolean; isLooped: boolean; isIdle?: boolean; isShell?: boolean }
 /** The brackets a command stands in: a `cd` there lasts to their end. `was` is the folder before the last one, for `cd -`. */
 type Group = { up?: Group; cwd?: string; was?: string }
+
+/** Whether a command only tests something, and says nothing where that fails. An arithmetic one is read as 0. */
+const isTest = ([name = '', ...args]: readonly string[]): boolean => /^(?:\[\[?|test|0|false|hash|type|which)$/.test(name) || (name === 'command' && /^-[vV]$/.test(args[0] ?? ''))
+  || ((/^[ef]?grep$/.test(name) || (name === 'git' && args[0] === 'diff')) && args.some(arg => /^(?:-\w*q|--quiet$)/.test(arg)))
+/** PowerShell's words before a block that may not run, and the conditions that hold where the command before went well, as `&&` asks. */
+const [BRANCHES, WENT_WELL] = [/^(?:if|elseif|else|switch|catch|foreach|for|while)$/i, /^(?:\$\?|\$LASTEXITCODE -eq 0)$/i]
 
 /** The simple commands of a line, those inside `$(...)` and `(...)` too, or null when a quote or a bracket never closes. */
 function commandsOf(text: string, posix: boolean): Command[] | null {
   const found: Command[] = []
-  const outer: { command: Command; word: string | null; quoted: boolean; joined: boolean; list: number; start: number; isElse: boolean; isInElse: boolean; group: Group }[] = []
+  const outer: { command: Command; word: string | null; quoted: boolean; joined: boolean; list: number; start: number; isElse: boolean; isTested: boolean; frames: number; group: Group }[] = []
   let [command, word, quoted, drop]: [Command, string | null, boolean, boolean] = [{ words: [], piped: false }, null, false, false]
   let heredocs: { command: Command; tag: string; tabs: boolean }[] = []
   let [list, joint] = [0, -1] // where in `found` the list begins that a `&` sends off, and where its last `&&`, `||` or `|` stands
   let group: Group = {}
-  let [isElse, isInElse] = [false, false] // whether `||` stands before this command, and before the brackets it is in
+  let [isElse, isTested] = [false, false] // whether `||` stands before this command, or a test and `&&`
+  const frames: Frame[] = [{ isElse, isTested, isLeft: false, isLooped: false, isShell: true }]
+  let keyword = '' // the last one of PowerShell's that a block follows
+  let within = frames[0]! // where the last command stands, which in PowerShell can close its own block
+  const enter = (more: Partial<Frame> = {}): void => {
+    within = { ...frames.at(-1)!, isElse, isTested, isIdle: false, isShell: false, ...more }
+    frames.push(within)
+  }
+  const leave = (): void => { if (frames.length > (outer.at(-1)?.frames ?? 0) + 1) frames.pop() }
+  /** Goes into the branches, loops and braces that a command opens and out of those it closes, and gives the words that are left. */
+  const step = (words: readonly string[]): readonly string[] => {
+    within = frames.at(-1)!
+    if (!posix) {
+      for (const [n, word] of words.entries()) {
+        if ((!n || words[n - 1] === '}') && BRANCHES.test(word)) keyword = word
+        if (word === '}') leave()
+        if (word !== '{') continue
+        enter({ ...(keyword && !WENT_WELL.test(found.at(-1)?.words.join(' ') ?? '') ? { isLeft: true } : {}), ...(/^(?:for|while)/i.test(keyword) ? { isLooped: true } : {}) })
+        keyword = ''
+      }
+      return words
+    }
+    let n = 0
+    for (; n < words.length; n++) {
+      const [word, top] = [words[n]!, frames.at(-1)!]
+      if (word === 'if' || word === '{') enter()
+      else if (word === 'while' || word === 'until') enter({ isIdle: !/^(?:true|:)$/.test(words[n + 1] ?? '') })
+      else if (word === 'then' || word === 'elif' || word === 'else') top.isLeft = true
+      else if (word === 'do') Object.assign(top, { isLooped: true, isLeft: top.isLeft || !!top.isIdle })
+      else if (word === 'case') enter({ isLeft: true })
+      // A loop over words that the line gives runs, and one over what a variable or a command gives may not.
+      else if (word === 'for' || word === 'select') enter({ isIdle: words[n + 2] === 'in' ? words.length < n + 4 || words.slice(n + 3).some(one => !one || /[$`]/.test(one)) : words[n + 1] !== '0' })
+      else if (/^(?:\}|fi|done|esac)$/.test(word)) leave()
+      else if (word !== '!' && word !== 'time') break
+    }
+    within = frames.at(-1)!
+    return words.slice(n)
+  }
   const endWord = (): void => {
     if (word !== null && !drop && command.words.length < WORDS) command.words.push(word)
     if (word !== null) drop = false
@@ -108,18 +155,30 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
   const endCommand = (then?: string): void => {
     endWord()
     const last = command.words.length ? command : found.at(-1)
-    if (command.words.length) found.push(Object.assign(command, { group }))
-    if (command.words.length && isElse) command.isElse = true
+    const rest = step(command.words)
+    if (command.words.length) {
+      found.push(Object.assign(command, { group }, isElse && { isElse }, isTested && { isTested }, within.isLeft && { isLeft: true }))
+    }
+    // What comes after one of these in the same loop or shell may not run.
+    const ends = /^(?:(break|continue)|exit 0)$/.exec(rest.slice(0, 3).join(' '))
+    if (ends) for (let n = frames.length - 1; n >= 0 && (!ends[1] || frames[n]!.isLooped); n--) {
+      frames[n]!.isLeft = true
+      if (!ends[1] && frames[n]!.isShell) break
+    }
     // A row that ends right behind an operator ends no list.
-    if (then && (then !== ';' || command.words.length || !/^[|&]/.test(last?.then ?? ''))) isElse = then === '||' || (then === '|' && isElse) || isInElse
+    if (then && (then !== ';' || command.words.length || !/^[|&]/.test(last?.then ?? ''))) {
+      isElse = then === '||' || (then === '|' && isElse) || frames.at(-1)!.isElse
+      isTested = (then === '&&' && (isTested || isTest(rest))) || (then === '|' && isTested) || frames.at(-1)!.isTested
+    }
     if (last && then) last.then ??= then
     ;[command, drop] = [{ words: [], piped: then === '|' }, false]
   }
   const open = (joined: boolean): void => {
     if (!joined) endCommand()
-    outer.push({ command, word: joined ? word ?? '' : null, quoted, joined, list, start: found.length, isElse, isInElse, group })
+    outer.push({ command, word: joined ? word ?? '' : null, quoted, joined, list, start: found.length, isElse, isTested, frames: frames.length, group })
+    enter({ isShell: true })
     if (posix) group = { up: group }
-    ;[command, word, quoted, drop, list, isInElse] = [{ words: [], piped: false }, null, false, false, found.length, isElse]
+    ;[command, word, quoted, drop, list] = [{ words: [], piped: false }, null, false, false, found.length]
   }
   const sendOff = (): void => {
     const from = /^(?:\}|fi|done|esac)$/.test(found.at(-1)?.words[0] ?? '') ? outer.at(-1)?.start ?? 0 : list // a whole group or loop
@@ -164,11 +223,15 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
       if (i < 0) return null
     } else if (c === '(') open(false)
     else if (c === ')') {
-      const back = outer.pop()
-      if (!back) [command, word] = [{ words: [], piped: false }, null] // a pattern of a `case`
-      else {
+      const back = outer.at(-1)
+      if (!back) { // a pattern of a `case`
+        if (command.words[0] === 'case') endCommand()
+        ;[command, word] = [{ words: [], piped: false }, null]
+      } else {
         endCommand(back.joined ? '$(' : undefined) // `$(npm test)` hands on its output, and not its exit code
-        ;({ command, word, quoted, list, isElse, isInElse, group } = back)
+        outer.pop()
+        frames.length = back.frames
+        ;({ command, word, quoted, list, isElse, isTested, group } = back)
       }
     } else if (c === '\n') {
       endCommand(';')
@@ -363,9 +426,10 @@ function runs(command: Command, where: Where, deep: number): boolean | Check {
 }
 
 /** The check that a command line runs: its simple commands and which of them that is. `isLost`: what comes after it, or a flag of its own,
- *  keeps its exit code from being the line's. `isElse`: the line can end well without it. `isOneOf`: another check follows it, or it goes on after a failure. `isMixed`: two of
- *  them print something where they pass, and nothing tells whose word it is. */
-export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isElse: boolean; isOneOf?: boolean; isMixed?: boolean }
+ *  keeps its exit code from being the line's. `isElse`: the line can end well without it, behind `||`. `isLeft`: or for a branch, a loop, an `exit 0` or
+ *  a test before it. `isOneOf`: another check follows it, or it goes on after a failure. `isMixed`: two of them print something where they pass, and nothing
+ *  tells whose word it is. */
+export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isElse: boolean; isLeft?: boolean; isTested?: boolean; isOneOf?: boolean; isMixed?: boolean }
 const NO_FAIL = /(?:^| )--(?:issues-|failure-)?exit-(?:zero|code[= ]0)(?= |$)/ // `ruff check --exit-zero`; and a `!` before a command turns its code round
 /** The flags by which a tool goes on after a failure and ends well all the same. After `make -k` and `mvn -fae` the exit code still tells. */
 const [MAKES_OWN, MAVENS_OWN] = [/^(?:-[^-CfIoWjlOE]*i|--ignore-errors$)/, /^(?:-fn|--fail-never|-Dmaven\.test\.failure\.ignore(?:=true)?)$/]
@@ -386,6 +450,11 @@ function placed(group: Group | undefined): Group | undefined {
   return at
 }
 
+/** Whether a line can end well though a test before `&&` left the command at `at` out. A pipe hides no failed test, and `|| exit 1` ends the line badly. */
+function isHidden(commands: readonly Command[], at: number): boolean {
+  const n = commands.findIndex(({ then = '' }, k) => k >= at && /^(?:\|\||&|;)$/.test(then) && !(then === ';' && commands[k + 1]?.words[0] === '}'))
+  return n >= 0 && (commands[n]!.then === '||' ? !/^(?:exit [1-9]|false$)/.test(commands[n + 1]?.words.join(' ') ?? '') : n < commands.length - 1)
+}
 /** The first check in a command line, down to 3 shells inside shells. */
 function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | null {
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? []
@@ -401,12 +470,20 @@ function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | 
     const at = from ? { ...where, cwd: from.cwd! } : where
     const fed = command.piped && before?.input !== undefined && before.words.join(' ') === 'cat' // `cat <<EOF | python3`
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep)
-    const own: Check | null = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.includes('!') || endsWell(command.words), isElse: !!command.isElse || (found !== true && found.isElse), isOneOf: passesOver(command.words) }
+    let own: Check | null = null
+    if (found) {
+      const inner = found === true ? null : found
+      const isTested = !!command.isTested || !!inner?.isTested
+      own = {
+        ...(inner?.isLost ? inner : { commands, at: n }), isTested, isLost: n <= loses || !!inner?.isLost || command.words.includes('!') || endsWell(command.words),
+        isElse: !!command.isElse || !!inner?.isElse, isLeft: !!command.isLeft || !!inner?.isLeft || (isTested && isHidden(commands, n)), isOneOf: !!inner?.isOneOf || passesOver(command.words),
+      }
+    }
     if (own) {
       speak += own.isMixed ? 2 : Number(!isQuiet(own))
-      first = !first || (!first.isLost && !own.isLost && !own.isElse) ? own : among(first, speak > 1)
+      first = !first || (!first.isLost && !own.isLost && !own.isElse && !own.isLeft) ? own : among(first, speak > 1)
     }
-    if (first && !first.isLost && !first.isElse) return first
+    if (first && !first.isLost && !first.isElse && !first.isLeft) return first
     const { rest } = unwrapped(command.words)
     if (/^(?:cd|pushd|chdir|Set-Location|sl|Push-Location)$/i.test(rest[0] ?? '')) {
       const cwd = rest[1] === '-' ? from?.was ?? at.cwd : resolve(afterFlags(rest.slice(1))[0] ?? '~', at)
@@ -670,12 +747,13 @@ function showsPass(check: Check, output: string): boolean {
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some(one => ROW.test(one)) || rest.some(row => TOLD.test(row)))
   // It says nothing, or nothing of a failure where a tool would.
   if (picks.length || isAway || commands.slice(at).some(({ then }) => then === '$(')) return false
-  if (check.isElse && !rest.length) return false
-  return (rest.every(row => AROUND.test(row)) && isQuiet(check) && !pipe.some(one => SHORT.test(one))) || (!check.isElse && !isOver && TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !HELP.test(shown) && !isTroubled(0))
+  const isUnsure = check.isElse || !!check.isLeft
+  if (isUnsure && !rest.length) return false
+  return (rest.every(row => AROUND.test(row)) && isQuiet(check) && !pipe.some(one => SHORT.test(one))) || (!isUnsure && !isOver && TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !HELP.test(shown) && !isTroubled(0))
 }
 /** Whether a check that came back without an error leaves open how it went: it still runs, or its exit code is lost or can be that of a line
  *  without it, and its output doesn't show that it passed. */
-const isOpen = (check: Check, output: string): boolean => BACKGROUND.test(output) || ((check.isLost || check.isElse) && !showsPass(check, output))
+const isOpen = (check: Check, output: string): boolean => BACKGROUND.test(output) || ((check.isLost || check.isElse || !!check.isLeft) && !showsPass(check, output))
 /** What a finished command says of the check in it. `away`: the id of its run where it goes on in the background, so nothing shows yet how it went.
  *  `isAnyway`: it is a check whatever was changed. A script that is one only since it was changed can be what rewrote other files. */
 export type Verdict = { check: Check; isPassed: boolean; away: string | null; isAnyway: boolean }
