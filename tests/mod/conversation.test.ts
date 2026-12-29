@@ -1560,6 +1560,19 @@ test('a conversation that /resume opens in a running session goes on from the pe
   assert.deepEqual(await s.says('design it'), [SONNET])
 })
 
+test('a conversation that /resume opens after a resumed one keeps the model that the person had there', async () => {
+  // Claude Code tells of no switch where both are on the same model.
+  for (const book of [{ choice: { by: 'person', pid: '1' } }, undefined]) for (const isCleared of [false, true]) {
+    const s = await resumed({ answers: { list: 'sonnet', design: 'opus' }, args: 'claude --continue' })
+    assert.deepEqual(await s.says('design it'), [OPUS])
+    if (isCleared) await s.clear()
+    await s.resume('s2', { on: SONNET, isHeard: false, book })
+    assert.deepEqual([await s.says('list it'), (await s.agent({ prompt: 'review it' })).steps[0]!.model, await s.says('more')], [[SONNET], SONNET, [SONNET]], JSON.stringify([book, isCleared]))
+    await s.reload()
+    assert.deepEqual(await s.says('design it'), [SONNET], 'after a reload')
+  }
+})
+
 test('a conversation that begins after a resume with a prompt nobody typed runs on the person\'s own model', async () => {
   for (const options of [always, auto, {}]) {
     const s = await resumed({ options, answers: { list: 'sonnet', design: 'opus' }, isInteractive: true, args: 'claude --continue', settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'low' } } } } })

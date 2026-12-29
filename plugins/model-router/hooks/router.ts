@@ -137,7 +137,11 @@ export const register: Register = (on, options) => {
         // An event of one of them can have woken the mod before the new conversation was there.
         if (done.id && done.id !== live.id) Object.assign(live, { loading: undefined, id: null, open: null })
         return (live.loading ? load($, live) : wake($, live)).then(async () => {
-          if (e.id !== undefined && !e.messages) await findResumed($, live).catch(() => {}) // by /resume, and not a rewind
+          if (e.id !== undefined && !e.messages) { // by /resume, and not a rewind
+            await findResumed($, live).catch(() => {})
+            // Whose model the conversation before was on says nothing of one that was never moved.
+            if (live.resumed && !live.book.stay) live.resumed = { on: live.resumed.on }
+          }
           keepSession($, live)
           await keepClosed($, desk)
           await settleLook($, live)
