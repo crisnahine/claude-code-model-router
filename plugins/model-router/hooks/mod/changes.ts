@@ -1,7 +1,7 @@
 // What agents change in the project and what checks it: the files a tool or an agent's shell wrote, and the check commands that ran.
 import type { EngineInterface, ProcessRunResult, VcsChange } from 'claude-code'
 import { sawPass, settles, verdictOn } from '../core/checks'
-import { byShell, checked, edited, EDITS, isCode, isMemory, isNamed, isWork, LOOKS, noPrograms, SHELLS, unsettled, wrote } from '../core/work'
+import { byShell, checked, edited, EDITS, isCode, isMemory, isWork, LOOKS, namedIn, noPrograms, SHELLS, unsettled, wrote } from '../core/work'
 import type { Changed } from '../core/work'
 import { isSame, joined, pathIn, slashed, under } from '../core/world'
 import { edit, loopOf, remember, switches } from './live'
@@ -277,14 +277,16 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   const files = await changedIn($, live, place, startedAt, was, agentId, line)
   const others = [...live.underWay]
   const beingWritten = await Promise.all(others.flatMap(({ path }) => (path === undefined ? [] : [fileAt($, path)])))
+  const isNamed = namedIn(line)
   const changedNow = byShell(live.book.work, files, startedAt, endedAt).filter(path => !beingWritten.some(one => isSame(one, joined(root, path))))
   if (isMain) {
     // What the main conversation's own command names is no work of the agent whose command runs beside it.
-    for (const { path, mtime } of files) if (changedNow.includes(path) && isNamed(line, path)) await edit($, live, book => ({ ...book, work: wrote(book.work, path, mtime, Date.now(), false) }))
+    for (const { path, mtime } of files) if (changedNow.includes(path) && isNamed(path)) await edit($, live, book => ({ ...book, work: wrote(book.work, path, mtime, Date.now(), false) }))
     return
   }
   // A command of the main conversation's runs in the project's copy, so there alone it can be what changed a file.
-  const found = isApart ? changedNow : changedNow.filter(path => !others.some(one => one.agentId === undefined && one.command !== undefined && isNamed(one.command, path)))
+  const beside = others.flatMap(({ agentId: by, command }) => (by === undefined && command !== undefined ? [namedIn(command)] : []))
+  const found = isApart ? changedNow : changedNow.filter(path => !beside.some(names => names(path)))
   if (!found.length) return
   const loop = loopOf(live, agentId)
   const listed = await live.listed.get(own)
@@ -296,7 +298,7 @@ async function afterShell($: EngineInterface, live: Live, { tool, command, agent
   }
   // The report or snapshot a check writes is no work of the agent's own. But what the line of an unpassed one names was changed there first.
   const anyway = verdict?.isAnyway ? verdict : null
-  const did = files.filter(({ path }) => found.includes(path) && (!anyway || (!anyway.isPassed && isNamed(line, path))))
+  const did = files.filter(({ path }) => found.includes(path) && (!anyway || (!anyway.isPassed && isNamed(path))))
   if (did.length) loop.hasChanged = true
   const code = did.filter(({ path }) => isCode(path))
   if (!code.length) return
