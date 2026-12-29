@@ -28,7 +28,7 @@
 ## Still open
 
 - **Session routing in conversations of many prompts.** Both rounds had one request in each session. In [a simulation](GUIDE.md#what-to-know-before-you-rely-on-it), which isn't published, it saved over a third where no prompt was hard, and cost about 2% more where one in four was. A round with real conversations is planned.
-- **Medium effort for ordinary prompts** ([`prompt_effort`](GUIDE.md#medium-effort-for-ordinary-prompts)), which is off by default. A trial without the plugin backs it, for single requests on Opus 5.6 at `xhigh`. No round has shown what it saves with the sorting counted, or in conversations of many prompts.
+- **Medium effort for ordinary prompts** ([`prompt_effort`](GUIDE.md#medium-effort-for-ordinary-prompts)), which is off by default. Two unpublished trials of December 2026 back it, both on ordinary work with Opus 5.6 at `xhigh`. One had single requests without the plugin, and one had late prompts of long conversations, [with the sorting counted](GUIDE.md#medium-effort-for-ordinary-prompts). No round has shown what it does to hard prompts, or with other models and efforts.
 - **The guide for agents on this build.** Its line for Sonnet and its place changed after the two earlier rounds with work that starts agents. The six live evals on that choice passed all of 36 runs. [The round of <!--f agents_month-->December 2026<!--/f-->](BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md) on it [was won](#what-won). It can't tell whether anything is saved in an Opus session, what each of the changes does, or what the choosing adds over every agent on Opus.
 
 ## Tried and dropped
