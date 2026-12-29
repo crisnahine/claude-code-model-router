@@ -86,7 +86,7 @@ By a rule fixed before the first paid run that is a win: it cost less in the Fab
 What speaks against it:
 
 - **The tasks don't show that you need Fable.** Plain Opus 5.6 solved them too, for <!--f agents_plain_opus_bill-->$45.89<!--/f-->.
-- **The plugin had met these tasks.** Before it we had read sessions on these tasks, and then changed the plugin's guide for Claude in one line. So the round doesn't tell what it saves on other work.
+- **The plugin had met these tasks.** Before the round we had read sessions on these tasks, and then changed the plugin's guide for Claude in one line. So the round doesn't tell what it saves on other work.
 - **`xhigh` with the plugin is no saving against plain `medium`.** In [the earlier round on Fable](docs/BENCHMARK_FABLE_5.2.md), with an earlier version, a task cost <!--f fable_medium-->44% less<!--/f--> at `medium` and <!--f fable_xhigh-->70% less<!--/f--> at `xhigh`, each against the same effort without the plugin. But with it at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->).
 
 [Read this before you quote it](docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md#before-you-quote-this).
