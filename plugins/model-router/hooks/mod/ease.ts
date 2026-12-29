@@ -112,6 +112,6 @@ async function heldNow($: EngineInterface, live: Live, setup: Setup, model: stri
 export async function easeOf($: EngineInterface, live: Live, setup: Setup): Promise<string | null> {
   if (!isOn(live)) return null
   const model = setup.input.sessionModel ?? ''
-  const effort = ownEffort(live, setup, model)
+  const effort = live.pick?.model === model ? live.pick.effort ?? null : ownEffort(live, setup, model) // a mere `/effort status` makes that forget the level
   return easeText(setup, await heldNow($, live, setup, model, effort), effort)
 }
