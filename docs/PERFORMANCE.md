@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Times measured on 2026-12-25 at commit `926e7cb0`, before 0.3.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Nobody has timed 0.3.2 or 0.3.3 yet. The sizes and lengths were taken on 2026-12-28 at commit `5cbdf7b6`. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 2.6 as it began and 3.7 as it ended.
+Measured on 2026-12-29 with the code of 0.4.0: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 3.0 as it began and 2.7 as it ended.
 
 These times leave out Claude Code's own part, so they aren't what a person waits in a real session. Nobody has measured that on this version yet.
 
@@ -21,9 +21,9 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 | `tool.describe`, for the `Agent` tool, once until a compaction | 0.1 |
 | `prompt.submit`, at a prompt of yours | 0.1 |
 | `agent.spawn`, as an agent starts | 0.6 |
-| `turn.step`, at a request of the main conversation, timed before `session_routing` existed | 0.003 |
+| `turn.step`, at a request of the main conversation | 0.1 |
 | `turn.step`, at a request of an agent under `max_tier` | 0.2 |
-| `tool.call`, at a Read of the main conversation | 0.002 |
+| `tool.call`, at a Read of the main conversation | 0.003 |
 | `tool.call`, at a shell command of an agent | 10 |
 
 The last one runs a `git log`, which takes nearly all of its time. The mod's own part is about 0.1 ms.
@@ -80,24 +80,24 @@ Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run
 | Hook | Cold, ms | Warm, ms |
 | :- | -: | -: |
 | `opened`, at a session's start | 46 | 46 |
-| `compacted`, after a compaction | 51 | 51 |
-| `switched`, at a change of model | 46 | 46 |
-| `prompt`, at each prompt | 55 | 54 |
+| `compacted`, after a compaction | 51 | 53 |
+| `switched`, at a change of model | 45 | 46 |
+| `prompt`, at each prompt | 56 | 56 |
 | `command`, at a typed command or skill | 54 | 54 |
-| `agent`, before an `Agent` call | 54 | 55 |
+| `agent`, before an `Agent` call | 55 | 56 |
 | `skill`, before a `Skill` call | 54 | 54 |
-| `answered`, after an `Agent` call | 50 | 51 |
+| `answered`, after an `Agent` call | 51 | 51 |
 | `stages`, before a `Workflow` call | 49 | 49 |
-| `message`, before a `SendMessage` call | 49 | 49 |
+| `message`, before a `SendMessage` call | 49 | 50 |
 | `workflow`, after a `Workflow` call | 50 | 50 |
-| `failed`, after an `Agent` call failed | 45 | 45 |
-| `started`, as an agent starts | 49 | 49 |
-| `stopped`, as an agent stops | 88 | 89 |
-| `stop`, before a turn ends | 51 | 50 |
+| `failed`, after an `Agent` call failed | 46 | 46 |
+| `started`, as an agent starts | 50 | 49 |
+| `stopped`, as an agent stops | 91 | 92 |
+| `stop`, before a turn ends | 52 | 50 |
 
-So an `Agent` call takes 244 ms in all when warm (`agent`, `started`, `stopped`, `answered`), and a turn takes 104 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too.
+So an `Agent` call takes 248 ms in all when warm (`agent`, `started`, `stopped`, `answered`), and a turn takes 106 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too.
 
-Eight hooks can read transcripts, and then their times grow with those:
+Nine hooks can read transcripts, and then their times grow with those:
 
 - `stopped` reads the agent's, up to 48 MiB. Where the agent's shell changed files, it also reads the last 4 MiB of the conversation's and of up to 20 other agents'. `step` reads the same, but only of an agent outside your limits.
 - `agent` reads the last 1 MiB of the conversation's to see whether you typed `ultrathink`, and up to 48 MiB where the turn is longer. It does so only where your session's effort is above `agent_effort`. It waits up to 0.4 seconds for the row of its own call, with that word or without it, since only that row shows that nothing is still to come. That took up to 70 ms for each call (measured by hand on 2.1.355 and 2.1.358). With no `max_tier`, `agent` also goes back up to 48 MiB where the turn runs on another model than the session's, to see what brought it.
@@ -105,13 +105,14 @@ Eight hooks can read transcripts, and then their times grow with those:
 - `stop`, and the `prompt` that brings a report, read the last 4 MiB of the conversation's while an agent's work is unchecked.
 - `answered`, and that `prompt` too, read as much until Claude was told that no check has passed. A call that another hook refused shows only there.
 - `started` reads as much after a skill that starts an agent, to tell that agent from one that Claude called.
+- `message` reads those of the agents that share the name it goes to, where more than one does.
 - `stop` goes back up to 48 MiB where the turn ended on another model than the session's, to see what brought it. It does so in `claude -p` too, while an agent's work is unchecked, to tell the run's own limits from words of a prompt.
 
 For an agent that ended with no `SubagentStop`, the hook that learns of it reads what `stopped` would: `answered`, `failed`, `prompt` or `stop`. It waits up to 0.4 seconds for the last rows.
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` it does so from an agent's second failure in a row, and for `stages` and `message` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 33 to 78 ms, `hook.sh` included, and about 30 ms more for a call whose name a variable such as `ANTHROPIC_DEFAULT_SONNET_MODEL` gives a model. `hook.sh` ends a guard that hasn't answered after 7 seconds, or after 2 or 3 where Node.js was there and failed.
+Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` it does so from an agent's second failure in a row, and for `stages` and `message` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 34 to 80 ms, `hook.sh` included, and about 30 ms more for a call whose name a variable such as `ANTHROPIC_DEFAULT_SONNET_MODEL` gives a model. `hook.sh` ends a guard that hasn't answered after 7 seconds, or after 2 or 3 where Node.js was there and failed.
 
 ## On disk
 
@@ -121,7 +122,7 @@ Sizes after 1,000 calls. After 3,000 none had grown by more than 1%.
 | :- | -: | :- |
 | The session's record, one copy (mod) | 7,007 | with the transcript |
 | One day's counts, in the plugin's store (mod) | 14,874 | 180 days, 100 names a day |
-| `sessions/<id>.json` (settings hooks) | 20,333 | 14 days, 100 calls and 100 agents |
+| `sessions/<id>.json` (settings hooks) | 23,333 | 14 days, 100 calls and 100 agents |
 
 Claude Code adds a copy of the record to the transcript once in each turn that changed it, and a transcript only grows. A hundred turns that each start one agent add 479,756 bytes. A session that starts no agent adds little: the record with the guide Claude read, and a copy where a prompt names a model, where the guide changed, or where `/model-router` switches the routing. With `session_routing` on, a copy also comes with the first prompt, at a compaction and where the conversation changes its model.
 
@@ -149,7 +150,7 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | Files an agent's shell changed | beside the report | about 220 and the names, eight at most |
 | The guide once it changed | at the next prompt after `/model`, a new limit, or `/model-router on` or `off` | 1,777, or 1,809 under `max_tier: opus`, or 162 where none holds any more |
 | The model your conversation runs on (mod only) | with `session_routing` on, once that isn't your session's, and at each change | about 100 (not in the script) |
-| `/model-router:route` | when you type it | 7,208, and 2,879 of policy |
+| `/model-router:route` | when you type it | 7,256, and 2,879 of policy |
 
 The mod also leaves out text that Claude Code would give [most agents](GUIDE.md#the-skills-an-agent-hears-of): the list of Claude Code's own skills, about 6,500 characters as an agent starts and again after its compaction. The row of a skill whose topic the agent is told of stays, about 1,200 characters for `claude-api` and 1,450 for `dataviz`. The definition of the tool `ReportFindings` goes too, 2,620 characters as JSON in each request (by hand on 2.1.358), most of them read from the prompt cache. The cases `skill-list` and `findings-tool` of `tools/facts.py` show that both are gone.
 
