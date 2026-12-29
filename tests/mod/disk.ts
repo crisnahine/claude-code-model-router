@@ -31,9 +31,17 @@ export function disk(files: Readonly<Record<string, unknown>> = {}, folders: rea
   return { base, write }
 }
 
+/** Makes the folder a Git copy with no commit, which Git itself takes for one. */
+export function gitCopy(folder: string): void {
+  for (const name of ['objects', 'refs']) mkdirSync(join(folder, '.git', name), { recursive: true })
+  writeFileSync(join(folder, '.git/HEAD'), 'ref: refs/heads/main\n')
+}
+
 /** Makes tree/ a linked worktree of repo/, by the two files Git links them with. */
 export function linkTree({ root, write }: { root: string; write: (path: string, content: string) => unknown }): void {
   write('repo/.git/worktrees/tree/commondir', '../..\n')
+  write('repo/.git/worktrees/tree/HEAD', 'ref: refs/heads/tree\n')
+  write('repo/.git/worktrees/tree/gitdir', `${root}/tree/.git\n`)
   write('tree/.git', `gitdir: ${root}/repo/.git/worktrees/tree\n`)
 }
 

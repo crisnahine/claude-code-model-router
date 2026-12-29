@@ -5,7 +5,7 @@ import { chmodSync, mkdirSync, symlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
-import { hooksOn, linkTree } from './disk.ts'
+import { gitCopy, hooksOn, linkTree } from './disk.ts'
 import { host } from './host.ts'
 
 const PLUGIN = '../../plugins/model-router'
@@ -161,7 +161,7 @@ function viewOf(base: string, { files: { shipped, ...files }, options, env, sett
 async function asked({ files, at = 'repo', git = 'repo', isTree, isOthers, prepare, added, env = {}, options = {}, settings, offer }: Machine): Promise<{ mods: View; early: string | undefined; its: View }> {
   const { $, base, write } = host({ files: files ?? {}, at, git: false, env, theirs: !!isOthers })
   const top = isTree ? 'tree' : git
-  if (git) mkdirSync(join(base, git, '.git'), { recursive: true })
+  if (git) gitCopy(join(base, git))
   if (isTree) linkTree({ root: base, write })
   prepare?.({ base, write })
   $.vcs.detect = async () => (top ? { vcs: 'git', root: join(base, top), mainRoot: join(base, git!) } : null)
@@ -173,7 +173,8 @@ async function asked({ files, at = 'repo', git = 'repo', isTree, isOthers, prepa
   const seen = mod.nothingSeen()
   const mods = viewOf(base, await mod.readMachine($, seen, options), await mod.foldersOf($, seen, join(base, 'home')))
   const hook = hooksOn(base, { at, env, options, uid: isOthers && process.getuid ? process.getuid() + 1 : undefined })
-  const place = await hooks.placeOf(hook, join(base, at))
+  if (isOthers) process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1' // Git's own switch, for where no file tells its owner
+  const place = await hooks.placeOf(hook, join(base, at)).finally(() => delete process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER)
   const its = viewOf(base, await hooks.readMachine(hook, place), place)
   if (offer === undefined) return { mods, its, early: undefined }
   const { nameOf, define } = hooks.finder(hook, place, given)

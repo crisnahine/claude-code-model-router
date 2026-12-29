@@ -19,7 +19,7 @@ import type { Raw } from '../hooks/core/world'
 export type Host = {
   env: Readonly<Record<string, string | undefined>>
   platform: string
-  uid: number | null // null on Windows, where no file tells its owner this way
+  uid: number | null // null on Windows, where no file tells its owner and Git is asked
   plugin: string // the plugin's folder
   managed: string // the folder of the managed settings files
   home: string
@@ -218,9 +218,9 @@ function composed(own: readonly Dict[], isMerged: boolean): Dict {
   return { ...all, ...(caps.length ? { maxEffortLevel: lowest(caps) } : {}), ...(envs.length && envs.every(isDict) ? { env: Object.assign({}, ...envs.reverse()) } : {}) }
 }
 
-/** Whether the person owns the folder and what Claude Code reads in it. */
+/** Whether the person owns the folder and what Claude Code reads in it. Git refuses a repository that another user made. */
 async function isOwn(host: Host, folder: string): Promise<boolean> {
-  if (host.uid === null) return true
+  if (host.uid === null) return await printed('git', ['-C', folder, 'rev-parse', '--git-dir']) !== null
   const owners = await Promise.all([folder, join(folder, '.git'), join(folder, '.claude')].map(path =>
     stat(path).then(({ uid }) => uid, error => (isMissing(error) ? host.uid : null))))
   return owners.every(uid => uid === host.uid)
@@ -278,7 +278,11 @@ export async function projectOf(host: Host, root: string): Promise<Pick<Place, '
   for (let folder = root; ; folder = dirname(folder)) {
     if (await real(folder) === home) break
     near.push(folder)
-    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, up: near, main: await mainOf(folder) } : { root, near: [root], up: near, main: null }
+    if (await stat(join(folder, '.git')).catch(() => null)) {
+      // Git takes a while to start, so it isn't asked in the start folder, which counts either way.
+      const isOthers = (host.uid !== null || near.length > 1) && !await isOwn(host, folder)
+      return isOthers ? { root, near: [root], up: near, main: null } : { root, near, up: near, main: await mainOf(folder) }
+    }
     if (dirname(folder) === folder) break
   }
   return { root, near: [root], up: near.length ? near : [root], main: null }

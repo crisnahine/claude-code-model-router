@@ -4876,7 +4876,7 @@ function composed(own2, isMerged) {
   return { ...all, ...caps.length ? { maxEffortLevel: lowest(caps) } : {}, ...envs.length && envs.every(isDict) ? { env: Object.assign({}, ...envs.reverse()) } : {} };
 }
 async function isOwn(host2, folder) {
-  if (host2.uid === null) return true;
+  if (host2.uid === null) return await printed("git", ["-C", folder, "rev-parse", "--git-dir"]) !== null;
   const owners = await Promise.all([folder, join(folder, ".git"), join(folder, ".claude")].map((path) => stat(path).then(({ uid }) => uid, (error) => isMissing(error) ? host2.uid : null)));
   return owners.every((uid) => uid === host2.uid);
 }
@@ -4915,7 +4915,10 @@ async function projectOf(host2, root) {
   for (let folder = root; ; folder = dirname(folder)) {
     if (await real(folder) === home) break;
     near.push(folder);
-    if (await stat(join(folder, ".git")).catch(() => null)) return await isOwn(host2, folder) ? { root, near, up: near, main: await mainOf(folder) } : { root, near: [root], up: near, main: null };
+    if (await stat(join(folder, ".git")).catch(() => null)) {
+      const isOthers = (host2.uid !== null || near.length > 1) && !await isOwn(host2, folder);
+      return isOthers ? { root, near: [root], up: near, main: null } : { root, near, up: near, main: await mainOf(folder) };
+    }
     if (dirname(folder) === folder) break;
   }
   return { root, near: [root], up: near.length ? near : [root], main: null };

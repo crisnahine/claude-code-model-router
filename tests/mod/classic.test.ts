@@ -8,7 +8,7 @@ import { userInfo } from 'node:os'
 import { delimiter, dirname, join, posix, win32 } from 'node:path'
 import { mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { DATA, disk, hooksOn, linkTree, nextBase, PLUGIN } from './disk.ts'
+import { DATA, disk, gitCopy, hooksOn, linkTree, nextBase, PLUGIN } from './disk.ts'
 import { filesUnder, SLOWDOWN } from './load.ts'
 import { handedBack } from './play.ts'
 import type { Place } from '../../plugins/model-router/classic/machine.ts'
@@ -37,7 +37,8 @@ const ASKED: Dict = Object.fromEntries(Object.entries<Dict[]>(JSON.parse(readFil
 
 /** A machine in a folder of its own: `files` by path under it, with home/, repo/ (a Git copy) and managed/. */
 function machine({ files = {}, env = {}, options = {}, at = 'repo', uid }: { files?: Dict; env?: Dict; options?: Dict; at?: string; uid?: number } = {}) {
-  const { base: root, write } = disk(files, [DATA, 'repo/.git', 'managed', at])
+  const { base: root, write } = disk(files, [DATA, 'managed', at])
+  gitCopy(join(root, 'repo'))
   const [data, host] = [join(root, DATA), hooksOn(root, { at, env, options, uid })]
   const common = { session_id: 's1', cwd: join(root, at), prompt_id: 'p1', transcript_path: join(root, 'main.jsonl') }
   const send = async (event: string, input: Dict = {}, now = NOW): Promise<Dict | null> => {
@@ -294,6 +295,19 @@ test('the local settings lie at the repository\'s root too, in the main copy of 
   }
   const theirs = machine({ at: 'repo/a', uid: 1, files: { 'repo/.claude/settings.local.json': { model: 'root' } } })
   assert.deepEqual((await theirs.place()).near, [join(theirs.root, 'repo/a')], 'a repository of another user')
+})
+
+test('where no file tells its owner, as on Windows, Git says whether the repository above is the person\'s own', async t => {
+  const m = machine({ at: 'repo/a', files: { 'repo/a/x': '', 'empty.gitconfig': '' } })
+  const near = async (at: string) => (await placeOf({ ...m.host, uid: null }, join(m.root, at))).near.map((folder: string) => folder.slice(m.root.length + 1).replaceAll('\\', '/'))
+  const set = { GIT_CONFIG_GLOBAL: join(m.root, 'empty.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' }
+  const before = Object.keys({ ...set, GIT_TEST_ASSUME_DIFFERENT_OWNER: '' }).map(name => [name, process.env[name]] as const)
+  t.after(() => { for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value })
+  Object.assign(process.env, set)
+  assert.deepEqual(await near('repo/a'), ['repo/a', 'repo'], 'their own')
+  process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1' // Git's own switch, for its tests of this
+  assert.deepEqual(await near('repo/a'), ['repo/a'], 'one that Git refuses')
+  assert.deepEqual(await near('repo'), ['repo'], 'the start folder counts either way')
 })
 
 test('a worktree\'s .git file is read as Claude Code reads it, blanks and all', async () => {
