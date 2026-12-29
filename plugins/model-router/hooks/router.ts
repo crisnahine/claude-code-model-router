@@ -135,7 +135,7 @@ export const register: Register = (on, options) => {
         if (done.id && done.id !== live.id) Object.assign(live, { loading: undefined, id: null, open: null })
         return (live.loading ? load($, live) : wake($, live)).then(async () => {
           if (e.id !== undefined && !e.messages) await findResumed($, live).catch(() => {}) // by /resume, and not a rewind
-          live.unsorted = null // it told of the rows before
+          live.kept = null // it told of the rows before
           keepSession($, live)
           await keepClosed($, desk)
           await settleLook($, live)

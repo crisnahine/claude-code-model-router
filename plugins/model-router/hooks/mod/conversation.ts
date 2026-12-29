@@ -258,7 +258,7 @@ async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, 
   }
   const name = reply?.isAnswered ? namedIn(setup, reply.text, own) : null
   const why = !reply ? 'refused' : reply.isAnswered ? 'no clear answer' : reply.reason
-  live.unsorted = name ? null : why
+  live.kept = name ? null : why
   $.ui.log(`Model Router: the prompt was sorted as ${name ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })
   return name
 }
@@ -272,8 +272,12 @@ async function choose($: EngineInterface, live: Live, setup: Setup, asked: Asked
   const { asks, words, own, least } = asked
   const choices = least === own ? [] : choicesOf(setup, least)
   if (!choices.length || !asks) return own
-  const name = await isPlanning($) ? judgeOf(choices, own) : await sort($, live, setup, asked, signal)
-  return signal.aborted ? null : goesTo(setup, choices, own, name, words)
+  const isPlan = await isPlanning($)
+  const name = isPlan ? judgeOf(choices, own) : await sort($, live, setup, asked, signal)
+  if (signal.aborted) return null
+  const to = goesTo(setup, choices, own, name, words)
+  if (to === own && name) live.kept = isPlan && name === own ? 'plan' : goesTo(setup, choices, own, name, '') === own ? 'hard' : 'named'
+  return to
 }
 
 /** Tells the person once what `auto` does, with the first prompt that it has sorted. Escape before the answer takes the line off the screen, so only an answer settles that
@@ -317,7 +321,7 @@ export async function routingOf($: EngineInterface, live: Live, setup: Setup, ro
   // Giving the choice back helps only where nothing else keeps the prompts from it.
   const left = by === 'person' ? leftBy(live, setup, 'router') ?? by : by
   const least = own && cacheOf(book, own, await hasAnswer($, live, rows)).least
-  return left === 'off' ? null : routingText(setup, left, by === 'person', stay, least, stay ? live.unsorted : LATE)
+  return left === 'off' ? null : routingText(setup, left, by === 'person', stay, least, stay ? live.kept : LATE)
 }
 
 const AS_IS: To = { to: null }
@@ -368,12 +372,13 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     const stays = choices.some(([name]) => name === stay.on) ? stay.on : own
     // Plan mode can begin in mid-turn.
     const on = stays !== own && await isPlanning($) ? judgeOf(choices, own) : stays
+    if (on === own && stays !== own) live.kept = 'plan'
     // They can have given the choice back in this turn, which is for their next prompt.
     await leave($, live, desk, setup, { on, own: sessionModel, ...(stay.isFree && turn.isFreed ? { isFree: true } : {}) })
     return goes(on)
   }
   const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
-  live.unsorted = least !== own ? null : stay ? live.unsorted : LATE
+  live.kept = least !== own ? null : stay ? live.kept : LATE
   const on = await choose($, live, setup, { asks, words: turn.args ?? asks, last: from && least !== own ? await lastAnswer($, rows) : '', own, from, least }, signal)
   if (on === null || live.turn !== turn) return AS_IS // its turn is over
   if (live.book.choice?.by === 'person') return wayOf($, live, desk, { model, index }, signal) // they picked one meanwhile

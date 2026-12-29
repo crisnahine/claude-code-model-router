@@ -87,6 +87,7 @@ This release gives the pane five looks to choose from, opens it in every new ses
 - Where a variable or `modelOverrides` runs a model's name on another family, `/model-router`, the pane and the notes to Claude now name the model that really runs. Where the plugin can't be sure of it, `/model-router explain` says so.
 - `/model-router` no longer counts a call as changed that goes out as it came, or that Claude Code would run on the same model without the plugin. It does count one whose model the plugin can't place and replaces.
 - `/model-router usage` names each model as the pane does, such as Sonnet 5.6, also in the sentence on sorted prompts and in the apps. Its models stand from the weakest to the strongest, as in `/model-router models`.
+- Where your conversation stays on the session's own model, `/model-router` says why: a prompt was too hard for a weaker model, it named a stronger one, or it came in plan mode. It only said that the conversation stays there.
 - `/model-router models` says in words why a model rests, with the error's code behind them, and names the button in the pane that tries it again now.
 - Where a project's settings can't be read, `/model-router models` no longer blames `availableModels` or `deniedModels` for the model of workflow agents.
 - With `modelOverrides` on your conversation's model, the line under a fork's call could name the wrong limit, or one that you hadn't set.

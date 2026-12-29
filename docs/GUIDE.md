@@ -519,7 +519,7 @@ The prompt cache belongs to one model, so a conversation that changes its model 
 - On your session's own model it stays.
 - A prompt that you stop before any answer, or that no model answers, moves nothing.
 
-A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The status line, the answer of `/model-router` and the pane say it too. Where no prompt chooses the model, `/model-router` says why. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
+A line tells you when the conversation runs on another model than your session's: "This conversation runs on Sonnet: ordinary work." The status line, the answer of `/model-router` and the pane say it too. Where no prompt chooses the model, or none can any more, `/model-router` says why. `/model` goes on showing your session's model, but in a conversation you resumed it shows the one the conversation was moved to. `/usage` prices each request by the model it ran on.
 
 ### What comes before session routing
 

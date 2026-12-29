@@ -136,12 +136,14 @@ const ONLY: Partial<Record<Left, string>> = {
   effort: 'acts only up to `medium` effort',
 }
 const FAILED: Readonly<Record<string, string>> = { refused: 'was refused', aborted: 'took too long', 'api-error': 'gave an error' }
-/** Why a conversation stays on the session's own model though no prompt was found to need it: it had an answer before any was sorted, or how the sorting ended. */
+/** Why a conversation stays on the session's own model: it had an answer before any prompt was sorted, a prompt needed that model, or how a sorting failed. */
 export const LATE = 'late'
+export const NEEDED = { hard: 'Sonnet found a prompt too hard for a weaker model', named: 'A prompt named a stronger model', plan: 'A prompt came in plan mode' } as const
+const isNeeded = (why: string | null): why is keyof typeof NEEDED => !!why && Object.hasOwn(NEEDED, why)
 
 /** How the option stands for this conversation, in a line for the person. `left` is null where its prompts are sorted, and `least` the weakest model that the next one can
  *  choose then, null for any. */
-export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isPicked: boolean, stay: Stay | undefined, least: string | null, unsorted: string | null): string {
+export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isPicked: boolean, stay: Stay | undefined, least: string | null, kept: string | null): string {
   const { reg, input: { sessionModel, options: { sessionRouting: option } } } = setup
   const [is, own] = [`Session routing is \`${option}\``, reg.family(sessionModel)]
   const none = !own ? "the name of this session's model doesn't tell which one it is"
@@ -154,7 +156,8 @@ export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isP
   if (moved) return `${is}. ${moved}`
   if (none) return `${is}, but no prompt chooses a model here, since ${none}.`
   if (least === null) return `${is}. Your next prompt chooses the model of this conversation.`
-  const why = unsorted === LATE ? 'This conversation had an answer before any prompt was sorted, so it'
-    : unsorted ? `Sonnet ${FAILED[unsorted] ?? 'gave no clear answer'} as it sorted a prompt, so this conversation` : 'This conversation'
+  const why = kept === LATE ? 'This conversation had an answer before any prompt was sorted, so it'
+    : isNeeded(kept) ? `${NEEDED[kept]}, so this conversation`
+    : kept ? `Sonnet ${FAILED[kept] ?? 'gave no clear answer'} as it sorted a prompt, so this conversation` : 'This conversation'
   return `${is}. ${why} stays on ${titled(own!)}. After \`/clear\` your next prompt is sorted.`
 }
