@@ -92,6 +92,16 @@ export async function logOf(path: unknown, since = 0, most = WHOLE): Promise<Log
   return log
 }
 
+/** The model that an agent was started on, by the answer to its call in the conversation's transcript at `path`; null where none tells. */
+export async function resolvedFor(path: unknown, agentId: string): Promise<string | null> {
+  const { lines = [] } = typeof path === 'string' ? await lastLines(path, WHOLE) ?? {} : {}
+  for (const line of lines) {
+    const result = line.includes('"resolvedModel"') && line.includes(agentId) ? rowOf(line)?.toolUseResult : null
+    if (isDict(result) && result.agentId === agentId && typeof result.resolvedModel === 'string') return result.resolvedModel
+  }
+  return null
+}
+
 type Cause = { own: string | null } | null
 /** What gave the turn of the prompt `id` a model that isn't the session's own, by its rows in the transcript at `path`: a typed skill or command that
  *  names one, or a fallback, whose row tells the `own` it stood in for. Null for neither, undefined where the transcript can't tell. By the end of a

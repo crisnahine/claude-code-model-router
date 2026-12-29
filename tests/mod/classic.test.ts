@@ -2729,6 +2729,48 @@ test('a message to a stopped agent that never ran inside the limits is refused, 
   for (const models of [['claude-fable-5-2', opus], ['claude-titan-1-0', opus]]) assert.ok(await send((await stopped(models)).m, 'a1'), models[0])
 })
 
+test('a message goes by the agent\'s own log once a hundred others have ended since, and the record has forgotten it', async () => {
+  const [sonnet, opus, fable] = ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
+  const send = async (m: Machine, more: Dict = {}, now = NOW + 9000): Promise<string | null> =>
+    (await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' }, ...more }, now))?.hookSpecificOutput.permissionDecisionReason ?? null
+  const ran = (models: string[]): string => models.map(model => transcript([['Read', {}, 1, 2]], { model })).join('\n')
+  const forgets = (m: Machine): void => { const { ends: { a1: _, ...ends }, ...rest } = m.session(); writeFileSync(join(m.data, 'sessions/s1.json'), JSON.stringify({ ...rest, ends })) }
+  const stopped = async (models: string[], { about = {}, files = {} }: { about?: Dict; files?: Dict } = {}): Promise<Machine> => {
+    const m = machine({ options: { max_tier: 'sonnet' }, files })
+    m.write('main/subagents/agent-a1.meta.json', { agentType: 'general-purpose', model: 'sonnet', toolUseId: 't1', finished: true, ...about })
+    m.write('main/subagents/agent-a1.jsonl', ran(models))
+    await m.send('step', { agent_id: 'a1', agent_type: 'general-purpose', model: models.at(-1), tool_name: 'Read', tool_input: {} }, NOW + 900)
+    return m
+  }
+  const whole = await stopped([opus])
+  const why = await send(whole)
+  assert.match(why!, /^Model Router: a message would wake agent `general-purpose` on opus, above the max_tier the user set \(sonnet\)/)
+  for (let n = 0; n < 100; n++) await stops(whole, `b${n}`, [])
+  assert.equal('a1' in whole.session().ends, false)
+  assert.equal(await send(whole), why)
+  // The person raised the limit since.
+  ;(whole.host.env as Dict).CLAUDE_PLUGIN_OPTION_MAX_TIER = 'opus'
+  assert.equal(await send(whole), null)
+
+  const [log, cut] = ['main/subagents/agent-a1.jsonl', JSON.stringify({ type: 'user', timestamp: new Date(NOW + 5).toISOString(), message: { content: '[Request interrupted by user]' } })]
+  const answered = (resolvedModel: string, agentId = 'a1') => (m: Machine) => m.write('main.jsonl', chain([user('go'), callRow('t1'), user('x', { toolUseResult: { status: 'completed', agentId, resolvedModel } })]))
+  for (const [what, models, isHeld, more, change] of [
+    ['it ran inside too', [sonnet, opus], false], ['another one outside', [fable, opus], true], ['it ran inside alone', [sonnet], false],
+    ['its first request failed over, which only the answer to its call tells', [opus], false, {}, answered(sonnet)], ['its first request failed over from a model outside', [opus], true, {}, answered(fable)],
+    ['another agent did', [opus], true, {}, answered(sonnet, 'a2')],
+    ['a rule of the person\'s leaves it alone', [opus], false, { files: { 'home/.claude/model-router.json': { agents: { 'general-purpose': { route: false } } } } }],
+    ['it is at work', [opus], false, { about: { finished: undefined } }], ['it was cut off', [opus], true, { about: { finished: undefined } }, (m: Machine) => m.write(log, `${ran([opus])}\n${cut}`)],
+    // Nothing shows where it ran, and its next tool call is looked at all the same.
+    ['its log is gone', [opus], false, {}, (m: Machine) => rmSync(join(m.root, log))], ['its log is a folder', [opus], false, {}, (m: Machine) => { rmSync(join(m.root, log)); mkdirSync(join(m.root, log)) }],
+    ['its log is broken', [opus], false, {}, (m: Machine) => m.write(log, '{"type":"assistant","message"')],
+  ] as [string, string[], boolean, { about?: Dict; files?: Dict }?, ((m: Machine) => unknown)?][]) {
+    const m = await stopped(models, more)
+    if (existsSync(join(m.data, 'sessions/s1.json'))) forgets(m)
+    change?.(m)
+    assert.equal(await send(m) !== null, isHeld, what)
+  }
+})
+
 test('a message to a stopped agent on a Claude model of a newer family is refused, however the answer spells its ID', async () => {
   const titan = 'claude-titan-1-0'
   for (const [asked, answered, goes] of [[titan, titan], [`${titan}[1m]`, titan], [titan, `${titan}-20270101`], [titan, `${titan}@20270101`], [titan, 'claude-titan-1.0'], [titan, `anthropic/${titan}`], [titan, 'titan-prod'],

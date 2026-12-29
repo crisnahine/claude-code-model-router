@@ -105,7 +105,7 @@ Nine hooks can read transcripts, and then their times grow with those:
 - `stop`, and the `prompt` that brings a report, read the last 4 MiB of the conversation's while an agent's work is unchecked.
 - `answered`, and that `prompt` too, read as much until Claude was told that no check has passed. A call that another hook refused shows only there.
 - `started` reads as much after a skill that starts an agent, to tell that agent from one that Claude called.
-- `message` reads those of the agents that share the name it goes to, where more than one does.
+- `message` reads those of the agents that share the name it goes to, where more than one does. With a limit set it also reads that of an agent the session's file doesn't list, and the conversation's before it refuses.
 - `stop` goes back up to 48 MiB where the turn ended on another model than the session's, to see what brought it. It does so in `claude -p` too, while an agent's work is unchecked, to tell the run's own limits from words of a prompt.
 
 For an agent that ended with no `SubagentStop`, the hook that learns of it reads what `stopped` would: `answered`, `failed`, `prompt` or `stop`. It waits up to 0.4 seconds for the last rows.
