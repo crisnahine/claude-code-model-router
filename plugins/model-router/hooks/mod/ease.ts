@@ -10,13 +10,13 @@ import { isDict, truthy } from '../core/text'
 import type { Setup } from '../core/setup'
 import { answersIn, isPlanning, lastAnswer, ROWS, sort } from './conversation'
 import type { Sends } from './conversation'
-import { idOf, isPersons, look, ownEffort, switches } from './live'
+import { idOf, isPersons, look, noteTheirs, ownEffort, switches } from './live'
 import type { Live, Turn } from './live'
 
 const isOn = (live: Live): boolean => { const { mode, promptEffort } = switches(live); return mode !== 'off' && promptEffort === 'on' }
 
-/** Whether the person chose the session's effort: by a row of this conversation, also of an earlier process, or by what the mod heard of since. */
-const isTheirs = ({ pick }: Live, rows: readonly SessionMessage[]): boolean => !!pick?.isTheirs || !!pickIn(rows)
+/** Whether the person chose the session's effort: by what the mod heard of, or by a row, which can be of an earlier process. Once they gave it back here, no row counts. */
+const isTheirs = ({ pick, typed }: Live, rows: readonly SessionMessage[]): boolean => !!pick?.isTheirs || (typed !== null && !!pickIn(rows))
 
 /** Whether an organization's settings give `model` the `effort` it has. */
 function isManaged(live: Live, { reg, lists }: Setup, id: string | null, model: string, effort: unknown): boolean {
@@ -64,11 +64,11 @@ const isLeft = ({ chosen, isNamed, isPicked, isKept }: Turn): boolean => chosen 
 /** Whether the request that is to go out as `at` goes out at medium. */
 async function isEased($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, at: TurnStepInput, signal: AbortSignal): Promise<boolean> {
   if (isLeft(turn) || e.effort !== turn.began) return false
-  if (turn.isPicked === undefined) { // also in a session at medium, since a change shows only beside what was there before
+  if (turn.isPicked === undefined) {
     const rows = await $.session.messages({ last: ROWS })
     if (!Array.isArray(rows)) return false // another mod keeps them
-    live.pick = { model: e.model, effort: isEffort(e.effort) ? e.effort : null, isTheirs: isTheirs(live, rows) }
-    turn.isPicked = live.pick.isTheirs
+    turn.isPicked = isTheirs(live, rows)
+    if (turn.isPicked) noteTheirs(live)
   }
   if (turn.isPicked || !above(at.effort as string, EASED)) return false
   const { setup } = await look($, live)

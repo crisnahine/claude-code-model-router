@@ -234,8 +234,10 @@ export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInp
   Object.assign(live.turn, { steps: index + 1, model })
   if (live.isAsked && live.turn.chosen === 'no') live.turn.chosen = 'unknown'
   live.isAsked = false
-  // Since the last prompt, and no skill began this turn.
-  if (index === 0 && live.turn.chosen === 'no' && live.pick?.model === model && live.pick.effort !== effort) noteTheirs(live)
+  if (index === 0 && live.turn.chosen === 'no') { // no skill began it, so an effort that changed since the last prompt is the person's
+    if (live.pick?.model === model && live.pick.effort !== effort) noteTheirs(live)
+    live.pick = { isTheirs: false, ...live.pick, model, effort }
+  }
   const isOther = live.isShown && effort !== live.effort
   if (live.turn.chosen === 'no') live.own = isOther ? undefined : effort
   if (isOther) live.turn.chosen = 'yes'

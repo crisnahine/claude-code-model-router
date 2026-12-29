@@ -269,6 +269,23 @@ test('a level that they chose stands through a /clear, a rewind, a resume and a 
   // An app's control, set with the option still off, and right after a /clear.
   const control = await talk({ options: { ...on, prompt_effort: 'off' } })
   await control.flags('xhigh')
+  for (const [first, second] of [[{ ...on, prompt_effort: 'off' }, undefined], [on, 'off']] as const) {
+    const s = await talk({ options: first, effort: 'high' })
+    if (second) await s.fire('command.run', { command: 'model-router', args: second })
+    await s.says(list)
+    s.engine.effort = 'xhigh' // which nothing tells of
+    await s.says(list)
+    if (second) await s.fire('command.run', { command: 'model-router', args: 'on' })
+    else { await s.reload(on); await s.rest() }
+    assert.equal(await s.says(list), 'xhigh', `changed while the option or the routing was off: ${second}`)
+  }
+  // Once given back it stays so, also after a rewind to before that.
+  const given = await talk()
+  await given.types('xhigh')
+  const before = [...given.engine.messages]
+  await given.types('auto', null)
+  await given.rewind({ rows: before }); await given.rest()
+  assert.equal(await given.says(list), 'medium')
   await control.says(list)
   await control.flags('max'); await control.flags('xhigh')
   await control.reload(on); await control.rest()

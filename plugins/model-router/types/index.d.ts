@@ -61,7 +61,7 @@ declare module 'claude-code' {
       types: Record<string, string>
       // What Claude Code tells of the session only once, such as the model a resume put it on beside the person's own. `isMate`: a teammate in a pane.
       // `advisor`: the project's that a terminal started with, null for none. `isFreed`: the person gave the choice of the model back.
-      // `ids`: the version that each model's name ran on here, as the answers told. `pick`: the effort of the last prompt with `prompt_effort` on, and whether
+      // `ids`: the version that each model's name ran on here, as the answers told. `pick`: the effort of the last prompt that no skill set one for, and whether
       // the person chose it.
       session: { resumed?: { on: string; own?: string }; own?: string | null; pick?: { model?: string; effort?: string | null; isTheirs: boolean }; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null; ids?: Record<string, string> }
       // The notices that the person has read in this session, which a reload of the mod would show again.
