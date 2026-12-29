@@ -43,7 +43,7 @@ const SINCE = {
   cache: 'this model can lose its prompt cache with each new one',
   unread: "this conversation can't be read",
   none: 'Claude Code sends no effort level',
-  ultra: 'ultracode is on',
+  ultra: 'ultracode was on at the last prompt',
   plan: 'plan mode is on',
 } as const
 /** How the option stands for this conversation, whose own effort is `effort`, in a line for the person. */
@@ -53,5 +53,5 @@ export function easeText(setup: Setup, held: Held | null, effort: string | null)
   if (why) return `${is}, but it leaves the effort alone here, since ${why}.`
   if (held === 'theirs') return `${is}. You chose the effort of this conversation yourself, so the option leaves it alone until \`/effort auto\` or a new session.`
   if (held === 'low') return `${is}, which acts only above \`${EASED}\` effort.`
-  return `${is}: an ordinary prompt runs at \`${EASED}\` at most. Any other has the effort it would have without the option, which is \`${effort}\` on ${titled(setup.reg.family(setup.input.sessionModel)!)}.`
+  return `${is}: an ordinary prompt runs at \`${EASED}\` at most, but not while ultracode is on. Any other has the effort it would have without the option, which is \`${effort}\` on ${titled(setup.reg.family(setup.input.sessionModel)!)}.`
 }

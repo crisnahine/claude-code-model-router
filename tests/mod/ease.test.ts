@@ -481,7 +481,7 @@ test('/model-router says what the option does with the next prompt, and why wher
     await before(s)
     return s.line()
   }
-  const acts = 'Prompt effort is `on`: an ordinary prompt runs at `medium` at most. Any other has the effort it would have without the option, which is `xhigh` on Opus.'
+  const acts = 'Prompt effort is `on`: an ordinary prompt runs at `medium` at most, but not while ultracode is on. Any other has the effort it would have without the option, which is `xhigh` on Opus.'
   const saved = { settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'xhigh' } } } } }
   assert.deepEqual([await line(saved, () => {}), await line(), await line({ options: always })], [acts, acts, acts])
   assert.equal(await line({ options: { ...on, prompt_effort: 'off' } }), undefined)
@@ -497,7 +497,7 @@ test('/model-router says what the option does with the next prompt, and why wher
     [{ model: HAIKU }, 'no model weaker than Haiku is open'], [{ model: FABLE, options: { ...on, min_tier: 'opus' } }, 'no model weaker than Opus is open'], [{ model: 'my-own-model' }, "the name of this session's model doesn't tell which one it is"],
   ] as [Dict, string][]) assert.equal(await line(how), nothing(why), JSON.stringify(how))
   const reminder = (s: Dict) => s.row('<system-reminder>\nUltracode is on: do it well.\n</system-reminder>', { isBeside: true })
-  assert.equal(await line(saved, reminder), nothing('ultracode is on'))
+  assert.equal(await line(saved, reminder), nothing('ultracode was on at the last prompt'))
   assert.equal(await line(saved, s => s.state.set('engine.mode', 'plan')), nothing('plan mode is on'))
   assert.equal(await line({}, async s => { await list(s); s.$.session.messages = async () => ({ deny: 'no' }) }), nothing("this conversation can't be read"))
   assert.equal(await line({}, s => { s.$.session.info = async () => ({ agentType: 'reviewer' }); return s.starts() }), nothing('this session runs as an agent'))
