@@ -12,6 +12,7 @@
 - For who grades saved benchmark results again: a row that names a file outside its own folder is now refused. Such a row could delete or overwrite any file of yours.
 - `bench/regrade.py` leaves a row whose task has changed its brief or its files since the run. It used to give the old answer today's revision, so the page would have counted it. No published figure came from such a row.
 - A benchmark run now also counts as run from changed code when `tools/headless.py` has uncommitted changes, since each session and each check starts through it.
+- [The guide](docs/GUIDE.md#install-update-and-uninstall) shows how to install the plugin without the benchmark's files on your disk: some 13 MB in place of 62. It takes two commands in a shell, since the one you type in a session has no such option.
 
 ## 0.4.0 - 2026-12-29
 
