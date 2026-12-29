@@ -22,7 +22,7 @@ import { hookModels, isSame, joined, pathIn, slashed, under } from '../hooks/cor
 import { agentOf } from './calls'
 import { failedIn, late, logOf, TAIL } from './log'
 import type { Log, Step } from './log'
-import { outcomeOf, projectOf } from './machine'
+import { endOf, projectOf } from './machine'
 import type { Host, Place } from './machine'
 import { look, under as asOn } from './scene'
 import type { Answer, Hook, Look } from './scene'
@@ -174,7 +174,7 @@ const forGit = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(
 
 /** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. A slow one ends in time for the hook to keep its record. */
 const listed = async ({ until = Infinity }: Host, at: string, ...args: string[]): Promise<string[] | null> => {
-  const { error, out } = await outcomeOf('git', ['-C', at, ...args, '-z'], { timeout: Math.max(1, Math.floor(Math.min(4_000, until - performance.now()))), env: forGit() })
+  const { error, out } = await endOf('git', ['-C', at, ...args, '-z'], { timeout: Math.max(1, Math.floor(Math.min(4_000, until - performance.now()))), env: forGit() })
   return error ? null : out.split('\0').filter(Boolean)
 }
 

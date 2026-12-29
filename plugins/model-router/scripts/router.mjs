@@ -4762,8 +4762,8 @@ var noting = (lost) => (error) => {
 var real = (path) => realpath(path).catch(() => resolve2(path));
 var fromHome = (path, home) => path.replace(/^~(?=[\\/]|$)/, home);
 var managedFolder = (platform) => platform === "darwin" ? "/Library/Application Support/ClaudeCode" : platform === "win32" ? "C:\\Program Files\\ClaudeCode" : "/etc/claude-code";
-var outcomeOf2 = (program, args, more = {}) => new Promise((done) => execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true, ...more }, (error, out) => done({ error, out: String(out) }))).catch((error) => ({ error, out: "" }));
-var printed = (program, args) => outcomeOf2(program, args).then(({ error, out }) => error ? null : out);
+var endOf2 = (program, args, more = {}) => new Promise((done) => execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true, ...more }, (error, out) => done({ error, out: String(out) }))).catch((error) => ({ error, out: "" }));
+var printed = (program, args) => endOf2(program, args).then(({ error, out }) => error ? null : out);
 async function textOf2(path, max = SETTINGS_MAX) {
   try {
     const found = await stat(path);
@@ -4878,8 +4878,9 @@ function composed(own2, isMerged) {
 var answers = /* @__PURE__ */ new WeakMap();
 function gitRefuses(host2, folder) {
   const known = answers.get(host2) ?? /* @__PURE__ */ new Map();
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(?:DIR|WORK_TREE|COMMON_DIR)$/i.test(name)));
   answers.set(host2, known);
-  const answer2 = known.get(folder) ?? outcomeOf2("git", ["-C", folder, "rev-parse", "--git-dir"]).then(({ error }) => error?.code === 128);
+  const answer2 = known.get(folder) ?? endOf2("git", ["-C", folder, "rev-parse", "--git-dir"], { env }).then(({ error }) => error?.code === 128);
   known.set(folder, answer2);
   return answer2;
 }
@@ -5698,7 +5699,7 @@ var forGit = () => ({
   NOTHING: ""
 });
 var listed4 = async ({ until = Infinity }, at, ...args) => {
-  const { error, out } = await outcomeOf2("git", ["-C", at, ...args, "-z"], { timeout: Math.max(1, Math.floor(Math.min(4e3, until - performance.now()))), env: forGit() });
+  const { error, out } = await endOf2("git", ["-C", at, ...args, "-z"], { timeout: Math.max(1, Math.floor(Math.min(4e3, until - performance.now()))), env: forGit() });
   return error ? null : out.split("\0").filter(Boolean);
 };
 async function changedIn(host2, own2, since) {
@@ -6742,7 +6743,7 @@ function oneEnd(setup, call, routed3) {
     isLeast: !!top
   };
 }
-function endOf2(setup, call, routed3) {
+function endOf3(setup, call, routed3) {
   const { reg, input: { isAliasOnly, options: { mode, cap, floor } } } = setup;
   if (!call.definition?.isLost || reg.data.rules.get(call.agent)?.route !== false || mode !== "auto" || isAliasOnly) return oneEnd(setup, call, routed3);
   const as = (source) => {
@@ -6820,7 +6821,7 @@ var inFile = (setup, { definition }, model) => {
 function knownEnd(setup, call, end) {
   const { reg, input } = setup;
   if (input.parent || input.sessionModel) return end;
-  const ends2 = reg.names.map((model) => new Setup({ ...input, parent: model, sessionModel: model })).map((one) => endOf2(one, call, routeCall(one, call)));
+  const ends2 = reg.names.map((model) => new Setup({ ...input, parent: model, sessionModel: model })).map((one) => endOf3(one, call, routeCall(one, call)));
   const [first] = ends2;
   const [isOne2, isOwn2] = [ends2.every(({ model }) => model === first.model), ends2.every(({ model }, n) => model === reg.names[n])];
   const isLevel = ends2.every(({ effort, isLeast }) => effort === first.effort && isLeast === first.isLeast);
@@ -6847,7 +6848,7 @@ function policyText(setup, about, agents) {
     "| :- | :- | :- |",
     ...agents.map((call) => {
       const routed3 = routeCall(setup, call);
-      const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen, isLeast } = knownEnd(setup, call, endOf2(setup, call, routed3));
+      const { action, model, effort, isStopped, isOpen: isOpen2, isEffortOpen, isLeast } = knownEnd(setup, call, endOf3(setup, call, routed3));
       const own2 = effort ? null : inFile(setup, call, model);
       const unknown = surelyDecided(reg, routed3.facts, setup.settings(), call.toolInput.model)?.ran === SESSION ? "its conversation's model" : AS_IS;
       if (action === "deny") return `| ${plain(call.agent)} | refused | - |`;

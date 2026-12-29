@@ -303,6 +303,7 @@ test('where no file tells its owner, as on Windows, Git says whether the reposit
   assert.deepEqual(await near('repo/a'), ['repo/a', 'repo'], 'their own')
   assert.deepEqual(await asOthers(() => near('repo/a')), ['repo/a'], 'one that Git refuses')
   assert.deepEqual(await asOthers(() => near('repo')), ['repo'], 'the start folder counts either way')
+  await withEnv({ GIT_DIR: join(m.root, 'repo/.git') }, async () => assert.deepEqual(await asOthers(() => near('repo/a')), ['repo/a'], 'a variable that names a repository vouches for none'))
   for (const name of ['git', 'git.exe']) chmodSync(m.write(`broken/${name}`, 'x'), 0o755)
   for (const folder of ['nowhere', 'broken']) await withEnv({ PATH: join(m.root, folder) }, async () => assert.deepEqual(await asOthers(() => near('repo/a')), ['repo/a', 'repo'], `no Git to say so, ${folder}`))
 })
