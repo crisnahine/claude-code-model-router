@@ -11,6 +11,7 @@ import type { EventName, EventOf } from 'claude-code'
 import { register } from './load.ts'
 
 const { serverOf, slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { truthy } = await import('../../plugins/model-router/hooks/core/text.ts')
 const { dayOf } = await import('../../plugins/model-router/hooks/mod/storage.ts')
 
 type Hook = { matcher: any; run: (...args: any[]) => any; caught?: (...args: any[]) => any }
@@ -84,7 +85,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     const alias = name.replace('[1m]', '')
     const id = USUAL_IDS[alias] && (world.variables[`ANTHROPIC_DEFAULT_${alias.toUpperCase()}_MODEL`] ?? USUAL_IDS[alias])
     const [, family, major, minor = 0] = /(haiku|sonnet|opus|fable|mythos)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id ?? name) ?? []
-    return !world.variables.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS && Number(major) * 100 + Number(minor) >= ({ fable: 501, mythos: 502 }[family!] ?? 505)
+    return !truthy(world.variables.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS) && Number(major) * 100 + Number(minor) >= ({ fable: 501, mythos: 502 }[family!] ?? 505)
   }
   /** Something new is said to the one at work, the main conversation or an agent: the effort of its next request counts. */
   const says = (agentId = ''): void => { const at = underWay.get(agentId); if (at) at.isOpen = true }
@@ -198,6 +199,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     try {
       if (isLate === 'before') throw new Error('timeout')
       const done = await caller.run(e.agentId, () => hook.run(heard, given(e), next))
+      if (event === 'classic.Stop' && done?.additionalContext?.length) says() // it sends Claude on
       if (isLate) throw new Error('timeout')
       return done
     } catch (error) {
@@ -227,16 +229,19 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     const at = underWay.get(e.agentId ?? '')
     const answer = async (e: Input): Promise<Input> => {
       const [row, since] = [e.agentId === undefined ? undefined : engine.agents.find(({ id }) => id === e.agentId), Date.now()]
-      await waits()
       const asks = e.model !== event.model && e.effort === event.effort ? engine.efforts[e.model] ?? e.effort : e.effort
       const isHeld = holds(e.model)
       const effort = at && !at.isOpen && isHeld ? at.effort : asks
+      const wasOpen = at?.isOpen
+      if (at) at.isOpen = false // so that what is said meanwhile shows
+      await waits()
       sent = { ...e, effort }
       went.push(e.model)
       if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: wired(e.model), effort } }) // listed once the reply begins, its own model too where a hook moved the request
       if (e.agentId !== undefined) ranAt.set(e.agentId, { model: e.model, effort })
       const done: Input = { answer: 'ok', stopReason: 'end_turn', usage: { model: wired(e.model), input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
-      if (at && isHeld && done.usage !== null) Object.assign(at, { effort, isOpen: done.stopReason === 'refusal' })
+      if (at && isHeld && done.usage !== null) at.effort = effort
+      if (at) at.isOpen ||= done.stopReason === 'refusal' || (!!wasOpen && (!isHeld || done.usage === null))
       return done
     }
     const hook = hooks.get('turn.step')![0]!
@@ -451,5 +456,5 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   load()
   if (begin) await starts()
-  return { ...world, rest, engine, isolate, seen, state, closes, load, starts, reload, clear, branch, resume, rewind, fire, step, tool, agent, prompt, turn, picks, loads, sendsOn: says, typed, resumes, described, attached, listed, unguarded, book, day }
+  return { ...world, rest, engine, isolate, seen, state, closes, load, starts, reload, clear, branch, resume, rewind, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, listed, unguarded, book, day }
 }

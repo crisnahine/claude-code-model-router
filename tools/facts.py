@@ -369,11 +369,13 @@ HELD = {"high": ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "cla
 
 @case
 def run_effort(h):
-    """From Fable 5.1, Mythos 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code sends each request of an agent's run at the effort of the first, whatever a mod returns for a later one, also once a message reached it at work. A skill that it runs ends that, whether it names an effort or not, and so does a `SubagentStop` hook that sends it on. An older model gets the effort of each."""
+    """From Fable 5.1, Mythos 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code sends each request of an agent's run at the effort of the first, whatever a mod returns for a later one. A message that reaches it at work changes nothing. A skill that it runs ends that, whether it names an effort or not, and so does a `SubagentStop` hook that sends it on. An older model gets the effort of each, and so does any with experimental betas off."""
     lowers = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId && e.index > 0 ? { ...e, effort: 'low' } : e) }) }"
     for model, later in ((model, later) for later, models in HELD.items() for model in models):
         ran = h.session(agent("A"), model=model, args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), shell("echo 2")]})
         yield f"{model} goes on at {later}", ran.efforts("A") == ["high", later, later]
+    ran = h.session(agent("A"), args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), shell("echo 2")]}, env={"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"})
+    yield "with experimental betas off each request has its own", ran.efforts("A") == ["high", "low", "low"]
     h.put("work/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: d\n---\nGo on.\n")
     ran = h.session(agent("A"), args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), skill("tidy"), shell("echo 2")]})
     yield "a skill with no effort that the agent runs ends that", ran.efforts("A") == ["high", "high", "low", "low"]
@@ -389,7 +391,7 @@ def run_effort(h):
 
 @case
 def turn_effort(h):
-    """From those models on, Claude Code sends each request of a turn at the effort of the first that got an answer, whatever a mod returns for a later one, also where that goes to another of them. It goes by the name before `modelOverrides`, and for an alias by what its variable names. Something new that is said to Claude ends the hold: a message typed over the turn, a skill that it calls, with an effort or not, and a Stop hook that sends it on. What an agent in the background tells it at work doesn't, nor does a message that a hook drops. So does an answer that a safety classifier stops. A prompt that `session_routing` had moved keeps its effort where plan mode brings it back to the session's own model in mid-turn, and the next one has that model's own again."""
+    """On the models that `run-effort` names, Claude Code sends each request of a turn at the effort of the first that got an answer, whatever a mod returns for a later one, also where that goes to another of them. It goes by the name before `modelOverrides`, and for an alias by what its variable names. Something new that is said to Claude ends the hold: a message typed over the turn, a skill that it calls, with an effort or not, unless that forks, and a Stop hook that sends it on. What an agent in the background tells it at work doesn't, nor does a message that a hook drops. So does an answer that a safety classifier stops. A prompt that `session_routing` had moved keeps its effort where plan mode brings it back to the session's own model in mid-turn, and the next one has that model's own again."""
     opus, sonnet = "claude-opus-5-6", "claude-sonnet-5-6"
     work = (shell("echo 1"), shell("echo 2"))
     low, high = "{ ...e, effort: 'low' }", "{ ...e, effort: 'high' }"
@@ -407,6 +409,7 @@ def turn_effort(h):
     for model, later in ((model, "low" if later == "high" else "high") for later, models in HELD.items() for model in models):
         yield f"{model} goes on at {later}", ran(raises, model=model) == [(model, "low"), (model, later), (model, later)]
     yield "with experimental betas off each request has its own", efforts(raises, env={"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"}) == ["low", "high", "high"]
+    yield "but not where that variable is 0", efforts(raises, env={"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "0"}) == ["low"] * 3
     for name, to, later in ((opus, "claude-opus-5", "low"), ("claude-opus-5", opus, "high")):
         yield f"{name} goes on at {later} where modelOverrides makes it {to}", ran(raises, model=name, settings={"modelOverrides": {name: to}}) == [(to, "low"), (to, later), (to, later)]
     for to, later in (("claude-opus-5", "high"), ("claude-opus-5-5", "low"), ("my-own-model", "high")):
@@ -417,6 +420,7 @@ def turn_effort(h):
     old = "claude-sonnet-5"
     yield "after an older one the turn keeps the effort of the first that isn't", ran(each((old, "low"), (opus, "high"), (opus, "low"))) == [(old, "low"), (opus, "high"), (opus, "high")]
     yield "and an older one between two others changes nothing", ran(each((opus, "low"), (old, "high"), (opus, "high"))) == [(opus, "low"), (old, "high"), (opus, "low")]
+    yield "but where the answer of the older one is stopped, the hold ends", ran(each((opus, "low"), (old, "high"), (opus, "high"), (opus, "high")), stops=(old,))[:3] == [(opus, "low"), (old, "high"), (opus, "high")]
     yield "where the first gets no answer, nothing holds yet", efforts(first % sonnet, model="opus", fails=("main claude-sonnet",)) == ["low", "high", "high", "high"]
     later = f"e.index === 0 ? {low} : e.index === 1 ? {{ ...e, model: '{sonnet}' }} : {high}"
     yield "where a later one gets none, that of the first does", efforts(later, model="opus", fails=("main claude-sonnet",)) == ["low"] * 4
@@ -424,6 +428,8 @@ def turn_effort(h):
     for name, line in (("tidy", ""), ("low", "effort: low\n"), ("xhigh", "effort: xhigh\n")):
         h.put(f"work/.claude/skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: d\n{line}---\nGo on.\n")
     yield "a skill with no effort that Claude calls ends it", efforts(raises, work[0], skill("tidy"), work[1]) == ["low", "low", "high", "high"]
+    h.put("work/.claude/skills/apart/SKILL.md", fork("PROBE-F-BODY", "opus"))
+    yield "one that starts an agent of its own doesn't", efforts(raises, work[0], skill("apart"), work[1]) == ["low"] * 4
     for level in ("low", "xhigh"):
         yield f"one with an effort sets {level} for the rest of the turn", efforts("e", work[0], skill(level), work[1]) == ["medium", "medium", level, level]
     again = "let isOn; on('classic.Stop', async ($, e, next) => { const done = await next(e); if (isOn) return done; isOn = true; return { ...done, additionalContext: ['Check it.'] } })"
@@ -442,12 +448,12 @@ def turn_effort(h):
             live.tells(json.dumps(message("and this")) + "\n")
             time.sleep(1)  # nothing says that Claude Code has read it
             sent.set()
-        drop = "on('prompt.submit', async ($, e, next) => e.text === 'and this' ? { drop: 'no' } : next(e))"
+        drop = "on('prompt.submit', async ($, e, next) => { if (e.text !== 'and this') return next(e); $.ui.log('DROPPED', { to: 'debug' }); return { drop: 'no' } })"
         argv = [h.claude, "-p", "--permission-mode", "dontAsk", "--model", opus, "--allowedTools", "Bash", *sends(raises, drop if drops else "")]
         return h.shown(several_prompts(argv, SESSION_TIMEOUT, [GO], types, cwd=h.work, env=session_env(h.folder, h.config, h.given))).turns[0]
     for drops, later, label in ((False, "high", "a message typed over the turn ends it"), (True, "low", "one that a hook drops doesn't")):
         over = typed(drops)
-        yield label, over.efforts("main") == ["low", later, later] and ("and this" in said_in(over.of("main")[1])) is not drops
+        yield label, over.efforts("main") == ["low", later, later] and ("and this" in said_in(over.of("main")[1]), "DROPPED" in h.debug()) == (not drops, drops)
     h.put("config/settings.json", {"modelSettings": {"opus": {"effortLevel": "xhigh"}}})
     moved, then = h.chat(f"{GO} list", f"{GO} list more", sorts={"list": "sonnet"}, calls=(TRY, TRY), sends={"subtype": "set_permission_mode", "mode": "plan"})
     yield "a moved prompt that plan mode brings back stays at its effort", list(zip(moved.models(), moved.efforts("main"))) == [(sonnet, "medium"), (opus, "medium"), (opus, "medium")]
