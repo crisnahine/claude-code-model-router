@@ -288,6 +288,14 @@ test('a level that they chose stands through a /clear, a rewind, a resume and a 
   await given.types('auto', null)
   await given.rewind({ rows: before }); await given.rest()
   assert.equal(await given.says(list), 'medium')
+  // Of the menu of /model, after `auto` and right before the option is on.
+  const menu = await talk({ options: { ...on, prompt_effort: 'off' } })
+  await menu.types('auto', null)
+  const text = '<local-command-stdout>Set model to `Opus 5.6` for this session only with `xhigh` effort</local-command-stdout>'
+  menu.row(text, { uuid: 'u' })
+  await menu.fire('session.append', { door: 'command', uuid: 'u', message: { type: 'user', role: 'user', content: [{ type: 'text', text }] } })
+  await menu.reload(on); await menu.rest()
+  assert.equal(await menu.says(list), 'xhigh')
   // An app's control, set with the option still off, and right after a /clear.
   const control = await talk({ options: { ...on, prompt_effort: 'off' } })
   await control.flags('xhigh')

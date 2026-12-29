@@ -134,7 +134,10 @@ export async function noteCommand($: EngineInterface, live: Live, desk: Desk, { 
   }
   if (!setIn([{ role: 'user', text }])) return
   await wake($, live)
-  if (pickIn([{ role: 'user', text }])) noteTheirs(live)
+  if (pickIn([{ role: 'user', text }])) {
+    noteTheirs(live)
+    keepSession($, live)
+  }
   await notePick($, live, desk, text, { row: uuid, isNone: isDefault(text) })
 }
 
