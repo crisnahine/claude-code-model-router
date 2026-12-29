@@ -409,21 +409,27 @@ test('the light runs only on the rail of an agent at work, up to its mark', () =
   assert.ok(!lines(ladderLines(ladderOf(VIEW, [DONE, FAILED]), 60, 'bars', 1)).join('').includes('━'))
 })
 
-test('the light runs along the rail of an agent at work, and stands still where less motion is asked for or the window is not looked at', () => {
+test('the light runs along the rail of an agent at work, and stands still with no timer where less motion is asked for or the window is not looked at', () => {
   const props = { ladder: ladderOf(VIEW, BOARD.agents), width: 60, manner: 'bars' as const }
-  const surface: any = { elements: kit(), isWindowFocused: true, isMotionReduced: false, every: (_: number, beat: () => void) => { surface.beat = beat }, setState: (state: number) => { surface.state = state } }
+  const beats = new Set<() => void>()
+  const surface: any = { elements: kit(), isWindowFocused: true, isMotionReduced: false, every: (_: number, beat: () => void) => { beats.add(beat); return () => beats.delete(beat) }, setState: (state: number) => { surface.state = state } }
   const frame = (): string => said(Moving(props, surface)).join('\n')
+  const tick = (): void => { for (const beat of [...beats]) beat() }
   const first = frame()
-  surface.beat()
-  assert.notEqual(frame(), first)
-  assert.equal(frame().replaceAll('━', '─'), first.replaceAll('━', '─'))
-  surface.isWindowFocused = false
-  const seen = surface.state
-  surface.beat()
-  assert.equal(surface.state, seen)
-  Object.assign(surface, { isWindowFocused: true, isMotionReduced: true })
-  surface.beat()
-  assert.equal(surface.state, seen)
+  tick()
+  const next = frame()
+  assert.notEqual(next, first)
+  assert.equal(next.replaceAll('━', '─'), first.replaceAll('━', '─'))
+  assert.equal(beats.size, 1)
+  for (const still of [{ isWindowFocused: false }, { isMotionReduced: true }]) {
+    Object.assign(surface, still)
+    const seen = frame()
+    assert.deepEqual([beats.size, frame()], [0, seen], JSON.stringify(still))
+    Object.assign(surface, { isWindowFocused: true, isMotionReduced: false })
+    frame()
+    assert.equal(beats.size, 1, 'and it runs on after that')
+  }
+  surface.isMotionReduced = true
   assert.equal(frame(), lines(ladderLines(props.ladder, 60, 'bars')).join('\n'))
 })
 
