@@ -212,11 +212,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        claude: [newest, oldest]
     runs-on: ${{ matrix.os }}
-    # Six sessions of the live probe and check, each held to 300 s by the tools themselves, five of the skill probe, each held to
-    # 120 s, 330 s for the calls around them, and the setup.
-    timeout-minutes: 60
+    # Both versions in turn, since a run gets five Macs at once and a sixth job waits for minutes. For each, six sessions of the live probe
+    # and check, held to 300 s by the tools themselves, five of the skill probe, held to 120 s, 330 s for the calls around them, and the setup.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -227,29 +226,39 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Pick the Claude Code version
+      - name: Pick the newest Claude Code
         id: claude
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          WHICH: ${{ matrix.claude }}
         run: |
           # The weekly run probes the highest published version, whatever npm tags it.
-          if [ "$WHICH" = oldest ]; then
-            version="$OLDEST"
-          elif [ "$EVENT" = schedule ]; then
+          if [ "$EVENT" = schedule ]; then
             version=$(npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v[v.length-1])')
           else
             version="$SUPPORTED"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Install Claude Code
+      - name: Install the newest
         run: npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}
       - name: Live probe
         run: python tools/live_probe.py
       - name: Skill probe, no mod
         run: python tools/skill_probe.py
       - name: Live check, scripted
+        run: python tools/live_check.py --scripted
+      # A fault on the newest hides none on the oldest.
+      - name: Install the oldest
+        if: success() || failure()
+        run: npm install -g @anthropic-ai/claude-code@${{ env.OLDEST }}
+      - name: Live probe on the oldest
+        if: success() || failure()
+        run: python tools/live_probe.py
+      - name: Skill probe on the oldest, no mod
+        if: success() || failure()
+        run: python tools/skill_probe.py
+      - name: Live check on the oldest, scripted
+        if: success() || failure()
         run: python tools/live_check.py --scripted
 
   facts:
