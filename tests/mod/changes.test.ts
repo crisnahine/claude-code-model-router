@@ -316,9 +316,9 @@ test('how often a line can move the commit is counted, and however long it is in
   for (const [line, count] of [['git switch feature', 1], ['git -C x reset --hard && git status', 1], ['git fetch; reset', 1], ['reset; git fetch', 0], ['git status', 0], ['gitk merge', 0], ['git committed', 0], ['git commit -m "merge and reset"', 1],
     ['git switch feature && git reset --hard HEAD~1', 2], ['git add .\ngit commit -m x\ngit pull', 2]] as const) assert.equal(movesIn(line), count, line)
   for (const line of [`git commit ${'commit '.repeat(10_000)}${'git x '.repeat(10_000)}`, 'git '.repeat(25_000), 'commit '.repeat(15_000), 'git commit '.repeat(10_000), 'cherry-'.repeat(15_000), 'a'.repeat(100_000)]) {
-    const from = performance.now()
+    const from = process.cpuUsage()
     movesIn(line)
-    assert.ok(performance.now() - from < 200 * SLOWDOWN, line.slice(0, 30))
+    assert.ok(process.cpuUsage(from).user / 1000 < 200 * SLOWDOWN, line.slice(0, 30))
   }
 })
 

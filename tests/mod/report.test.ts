@@ -110,9 +110,9 @@ test('how the routing stands says that no agent can start where a project\'s set
 test('a managed list of a thousand IDs keeps nobody waiting for the status', () => {
   const allow = Array.from({ length: 1000 }, (_, i) => (i % 2 ? `claude-opus-${i + 10}-1` : `other-${i}`))
   const made = setup({ max_tier: 'sonnet' }, undefined, { settings: { policy: { availableModels: allow } } })
-  const start = performance.now()
+  const start = process.cpuUsage()
   assert.match(report.statusText(made, call(''), { calls: 0, changed: 0, redos: 0 }, null, true, 'config'), /No agent can start: max_tier is sonnet/)
-  const took = performance.now() - start
+  const took = process.cpuUsage(start).user / 1000
   assert.ok(took < 500 * SLOWDOWN, `${took.toFixed(0)} ms`)
 })
 
