@@ -46,7 +46,7 @@ class Outcome(unittest.TestCase):
     def test_a_test_that_fails_breaks_or_ends_its_process_fails_the_run(self):
         case = "import os, unittest\nclass One(unittest.TestCase):\n    def test_one(self):\n        "
         for body, said in ((case + "self.assertEqual(1, 2)", "FAILED:\ntest_it.One.test_one"), (case + "raise OSError('broken')", "OSError: broken"),
-                           (case + "with self.subTest(row=7): self.fail()", "(row=7)"), (case + "os._exit(0)", "that had no result yet. It is one of the first below.\n"), (case + "self.fail('\\ud800')", "\\ud800"),
+                           (case + "with self.subTest(row=7): self.fail()", "(row=7)"), (case + "os._exit(0)", "It is one of these:\ntest_it.One.test_one\n"), (case + "self.fail('\\ud800')", "\\ud800"),
                            ("import nothing_of_that_name", "nothing_of_that_name"),
                            (case + "pass\n    @classmethod\n    def setUpClass(cls): raise OSError('no set-up')", "OSError: no set-up")):
             with self.subTest(said=said):

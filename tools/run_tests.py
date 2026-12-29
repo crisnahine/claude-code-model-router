@@ -31,9 +31,10 @@ FIRST = (f"{KNOWN}migrate_ledger_v3_wrong_duplicates_found_by_scanning_a_list",
          "test_bench.CheckedByData", "test_bench.Isolation", "test_bench.Tasks", "test_bench.KnownAnswers", "test_bench.HardTasks", "test_live_tools.Sessions",
          "test_guard.Hook", "test_guard.Skills", "test_bench.Overhead", "test_bench.ProbeHelper", "test_guard.Agents", "test_upstream_check.Requests")
 
-# These judge an answer by how long it takes next to another, which a test beside them changes. They run last, one at a time.
+# These judge an answer by how long it takes, which a test beside them changes. They run last, one at a time.
 ALONE = (*(f"{KNOWN}perf_nlogn_rewrite_wrong_{name}" for name in ("fast_only_in_sections", "only_the_duplicate_check_fixed", "test_data_shrunk")),
-         "test_bench.HardTasks.test_the_report_check_fails_an_answer_several_times_slower_than_the_solution_whatever_the_answers_clock_says")
+         "test_bench.HardTasks.test_the_report_check_fails_an_answer_several_times_slower_than_the_solution_whatever_the_answers_clock_says",
+         "test_bench.HardTasks.test_the_report_check_passes_an_answer_inside_the_briefs_ten_seconds_whatever_its_multiple")
 
 cases: dict = {}  # each test by its name, in every process
 
@@ -83,25 +84,26 @@ def main() -> int:
     if not chosen:
         parser.error(f"part {args.part} has no test")
     sys.stdout.reconfigure(errors="backslashreplace")
-    failed, skipped, times, open_ones = [], 0, [], [names[0] for names in chosen]
+    failed, skipped, ran, times, open_ones = [], 0, 0, [], {names[0]: len(names) for names in chosen}
     with concurrent.futures.ProcessPoolExecutor(args.jobs, multiprocessing.get_context("spawn"), load) as pool:
         for batch in ([names for names in chosen if names[0] not in ALONE], *([names] for names in chosen if names[0] in ALONE)):
             try:
                 for done in concurrent.futures.as_completed([pool.submit(run, names) for names in batch]):
                     name, is_ok, left_out, text, took = done.result()
                     print(text.strip(), flush=True)
-                    open_ones.remove(name)
+                    ran += open_ones.pop(name)
                     skipped += left_out
                     times.append((took, name))
                     if not is_ok:
                         failed.append(name)
             except concurrent.futures.process.BrokenProcessPool:
                 # They start in this order, so the one that did it is among the first.
-                print(f"\nA test ended its process, and with it all {len(open_ones)} that had no result yet. It is one of the first below.")
-                failed += open_ones[:args.jobs + 1]
+                print(f"\nA test ended its process, and with it all {len(open_ones)} that had no result yet. It is one of these:",
+                      *list(open_ones)[:args.jobs + 1], sep="\n")
+                failed.append("a test that ended its process")
                 break
     print("\nThe slowest:", *(f"{took:6.1f} s  {name}" for took, name in sorted(times, reverse=True)[:10]), sep="\n")
-    print(f"\nRan {sum(map(len, chosen))} tests in {time.monotonic() - began:.0f} s, {skipped} skipped")
+    print(f"\nRan {ran} tests in {time.monotonic() - began:.0f} s, {skipped} skipped")
     print("FAILED:\n" + "\n".join(failed) if failed else "OK")
     return 1 if failed else 0
 
