@@ -96,11 +96,11 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Those of 0.4.0, on 2026-12-29. CI ran at `eff378d0`, on the plugin that is released. All of these gates pass.
+Those of 0.4.0, on 2026-12-29. CI ran at `23a0d333`, on the plugin that is released. All of these gates pass.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 863. All run on macOS and all but three on Linux. On Windows 274 pass, and the others don't run there |
+| Unit tests | 1,506. All run on macOS and all but one on Linux. On Windows 278 pass, and the others don't run there |
 | Mod tests | 1,715. All run on macOS, all but one on Linux and all but 19 on Windows. On Linux also with Node.js 24 |
 | Bundle, type check, benchmarks page | Pass |
 | Plugin validate, render tests | Pass, with 16 of 16 render tests, on 2.1.358 |
@@ -109,7 +109,7 @@ Those of 0.4.0, on 2026-12-29. CI ran at `eff378d0`, on the plugin that is relea
 | Live check, scripted | 5 of 5 pass there too |
 | Facts | 92 of 92 hold on 2.1.358 and on 2.1.355 |
 
-These run on a real model or by hand. The first two ran at `5cdde130`, on 2.1.358. How a call is routed, the guide and the notes are the same since. With mods blocked, more messages between agents are refused since. The apps were gone through before the last changes, and two of those touch the screen, each with a test. One is the buttons of a narrow pane without an agent in a terminal. The other is what `/model-router` says of a model that Claude Code itself changed:
+These run on a real model or by hand. The first two ran at `5cdde130`, on 2.1.358. How a call is routed, the guide and the notes are the same since. With mods blocked, more messages between agents are refused since, and a check that fails once stops no agent. The apps were gone through before the last changes, and two of those touch the screen, each with a test. One is the buttons of a narrow pane without an agent in a terminal. The other is what `/model-router` says of a model that Claude Code itself changed:
 
 | Gate | Result |
 | :- | :- |
