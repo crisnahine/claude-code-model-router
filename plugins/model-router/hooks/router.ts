@@ -340,7 +340,7 @@ export const register: Register = (on, options) => {
     })
   // What moves a picture runs apart from the mod, so no `.catch` hears of its failure. Claude Code draws the pane again after this.
   on('ui.fault', async ($, e, next) => {
-    desk.faulted = (await lookOf($, live)).name
+    desk.faulted = e.element // the look's name, which is the key of its picture. Another look can be on by now
     $.ui.log(`Model Router: the pane goes on without its picture, since ${e.module} failed (${e.phase}): ${e.reason}`, { to: 'debug' })
     return next(e)
   }).catch(passed)

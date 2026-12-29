@@ -322,6 +322,20 @@ test('where the file that moves a picture fails, the pane goes on without it, un
   assert.deepEqual(await pictures(), ['night'])
 })
 
+test('a picture that fails right after a press is left out of its own look, and the one that is on keeps its own', async () => {
+  const { s } = await opened()
+  await s.turn()
+  await s.agent({ description: 'map the module', model: 'haiku' })
+  await s.rest()
+  const pictures = async (): Promise<string[]> => all(await draw(s), 'Client').map(({ props }) => props.key)
+  assert.deepEqual(await pictures(), [FIRST])
+  await press(s)
+  await s.fire('ui.fault', { surface: 'terminal', component: 'Pane', requestId: 'model-router', element: FIRST, module: 'hooks/view/looks/cast-moving.ts', phase: 'run', reason: 'boom' }, async () => ({}))
+  assert.deepEqual(await pictures(), [SECOND])
+  await ask(s, `look ${FIRST}`)
+  assert.deepEqual(await pictures(), [])
+})
+
 test("a drawing that Claude Code refuses leaves the pane with its list and its buttons, in every look, and the debug log says why", async () => {
   breaks(/timeout/)
   const { s } = await opened()
