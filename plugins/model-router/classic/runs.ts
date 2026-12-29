@@ -347,16 +347,19 @@ const INHERIT = 'inherit' // what Claude Code keeps of a fork
 /** The model that a message wakes an agent on, whatever a fallback did since: the one its call asked for, or the one that is forced on all but forks. INHERIT is
  *  the conversation's own at that moment, also where one is forced and none is named (measured on 2.1.355 and 2.1.358). */
 function wakesOn({ force, subagentModel }: Setup['input']['options'], own: unknown): unknown {
-  return !force || own === INHERIT ? own : !subagentModel || subagentModel.toLowerCase() === INHERIT ? INHERIT : subagentModel
+  if (!force || own === INHERIT) return own
+  const named = subagentModel?.trim()
+  return !named || named.toLowerCase() === INHERIT ? INHERIT : named
 }
 
-/** Where it stands outside the limits there, or may by a project's settings, null also where nothing tells the model. */
-function wakesAt(found: Look, on: unknown): ReturnType<typeof outsideOf> {
-  const { setup, world } = found
-  const { sessionModel } = setup.input
-  if (on === INHERIT) return sessionModel ? outsideOf(found, sessionModel) : null
-  if (typeof on !== 'string') return null
-  return setup.known(on) ? standsOf(asOn(setup, sessionModel), world, on).find(Boolean) ?? null : outsideOf(found, on)
+/** Each model that this can be, with where it stands outside the limits or may by a project's settings. None where nothing tells the model. */
+function wakesAt(found: Look, on: unknown): [model: string, stands: ReturnType<typeof outsideOf>][] {
+  const { setup, world, session } = found
+  const { sessionModel, nested } = setup.input
+  // The hook of an agent names no model of the conversation's turn, which a typed skill or a fallback can have on another than the session's own.
+  if (on === INHERIT) return [sessionModel, nested ? session.other : null].flatMap(one => (one ? [[one, outsideOf(found, one)]] : []))
+  if (typeof on !== 'string') return []
+  return [[on, setup.known(on) ? standsOf(asOn(setup, sessionModel), world, on).find(Boolean) ?? null : outsideOf(found, on)]]
 }
 
 /** Where an agent ran, by the `names` of its models, that went on another one than its `own` and never inside the limits. Null for any other: a setting that no
@@ -385,8 +388,8 @@ export async function beforeMessage(hook: Hook): Promise<Answer> {
   const name = mateType(session, id, called) ?? called
   const whereOf = (model: string, stands = outsideOf(found, model)): Promise<string | null> => strayOf({ ...hook, agentId: id }, found, name, { model, stands }, async () => about)
   const on = wakesOn(setup.input.options, about.model)
-  const where = await whereOf(String(on === INHERIT ? setup.input.sessionModel : on), wakesAt(found, on))
-    ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, name => whereOf(name))
+  const wakes = await Promise.all(wakesAt(found, on).map(([model, stands]) => whereOf(model, stands)))
+  const where = wakes.find(Boolean) ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, name => whereOf(name))
   return where ? { deny: wakesText(name, where) } : null
 }
 

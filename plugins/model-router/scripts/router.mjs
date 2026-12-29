@@ -5805,14 +5805,16 @@ async function reachedBy(folder, to, ends2) {
 }
 var INHERIT = "inherit";
 function wakesOn({ force, subagentModel }, own2) {
-  return !force || own2 === INHERIT ? own2 : !subagentModel || subagentModel.toLowerCase() === INHERIT ? INHERIT : subagentModel;
+  if (!force || own2 === INHERIT) return own2;
+  const named3 = subagentModel?.trim();
+  return !named3 || named3.toLowerCase() === INHERIT ? INHERIT : named3;
 }
 function wakesAt(found, on) {
-  const { setup, world } = found;
-  const { sessionModel } = setup.input;
-  if (on === INHERIT) return sessionModel ? outsideOf(found, sessionModel) : null;
-  if (typeof on !== "string") return null;
-  return setup.known(on) ? standsOf(under2(setup, sessionModel), world, on).find(Boolean) ?? null : outsideOf(found, on);
+  const { setup, world, session } = found;
+  const { sessionModel, nested } = setup.input;
+  if (on === INHERIT) return [sessionModel, nested ? session.other : null].flatMap((one) => one ? [[one, outsideOf(found, one)]] : []);
+  if (typeof on !== "string") return [];
+  return [[on, setup.known(on) ? standsOf(under2(setup, sessionModel), world, on).find(Boolean) ?? null : outsideOf(found, on)]];
 }
 async function neverInside(setup, names, own2, whereOf) {
   const last = names.at(-1);
@@ -5835,7 +5837,8 @@ async function beforeMessage(hook) {
   const name = mateType(session, id, called) ?? called;
   const whereOf = (model, stands = outsideOf(found, model)) => strayOf({ ...hook, agentId: id }, found, name, { model, stands }, async () => about);
   const on = wakesOn(setup.input.options, about.model);
-  const where = await whereOf(String(on === INHERIT ? setup.input.sessionModel : on), wakesAt(found, on)) ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, (name2) => whereOf(name2));
+  const wakes = await Promise.all(wakesAt(found, on).map(([model, stands]) => whereOf(model, stands)));
+  const where = wakes.find(Boolean) ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, (name2) => whereOf(name2));
   return where ? { deny: wakesText(name, where) } : null;
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {

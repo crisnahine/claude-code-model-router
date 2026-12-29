@@ -2836,7 +2836,7 @@ test('a message is judged by the model that Claude Code keeps of an agent, on wh
     [cap, 'sonnet', true, { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: opus }, session: 'claude-haiku-5-5' }], [cap, 'opus', false, forced('haiku')], [cap, opus, false, forced('haiku')], [cap, 'haiku', true, forced('opus')],
     // A fork wakes on what the conversation runs, also where a model is forced. Where one is forced and none is named, each agent does (measured there too).
     [cap, 'inherit', true, { session: opus }], [cap, 'inherit', false], [floor, 'inherit', true, { session: 'claude-haiku-5-5' }], [cap, 'inherit', true, { ...forced('haiku'), session: opus }], [cap, 'inherit', false, forced('opus')],
-    ...['', 'inherit', 'Inherit'].flatMap(name => [[cap, 'sonnet', true, { ...forced(name), session: opus }], [cap, 'opus', false, forced(name)], [cap, undefined, true, { ...forced(name), session: opus }]]),
+    ...['', ' ', 'inherit', 'Inherit', ' inherit '].flatMap(name => [[cap, 'sonnet', true, { ...forced(name), session: opus }], [cap, 'opus', false, forced(name)], [cap, undefined, true, { ...forced(name), session: opus }]]),
     // A project's settings loosen no limit, and may move a model outside one.
     [cap, opus, true, theirs({ modelOverrides: { [opus]: sonnet } })], [cap, sonnet, true, theirs({ modelOverrides: { [sonnet]: opus } })], [cap, sonnet, false, theirs({ modelOverrides: { [opus]: 'claude-fable-5-2' } })],
   ] as [Dict, unknown, boolean, Dict?][]) {
@@ -2884,6 +2884,16 @@ test('a message to a fork goes by the model of the conversation at that moment',
   assert.equal(await from({ model: sonnet }), null)
   assert.match((await from({ model: opus }))!, /^Model Router: a message would wake agent `fork` on opus, above the max_tier the user set \(sonnet\)/)
   assert.equal(await from({ agent_id: 'b1', model: opus }), null, 'an agent on another model that sends it changes nothing')
+  // A typed skill runs this turn on Opus, which the hook of an agent's call told, and an agent's own hooks name only its own model.
+  await m.agent({ model: 'sonnet' }, { model: opus })
+  assert.match((await from({ agent_id: 'b1', model: sonnet }))!, /would wake agent `fork` on opus, above the max_tier/)
+  keeps(m, 'a2', { model: 'sonnet' })
+  const at = (to: string) => from({ agent_id: 'b1', model: sonnet, tool_input: { to, message: 'Go on.' } })
+  assert.equal(await at('a2'), null, 'which wakes on its own')
+  Object.assign(m.host.env, { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
+  assert.match((await at('a2'))!, /would wake agent `general-purpose` on opus/, 'where a model is forced and none is named')
+  await m.send('stop', { model: sonnet })
+  assert.deepEqual([await at('a1'), await at('a2')], [null, null], 'and the next turn is on the session\'s own again')
 })
 
 test('a message to an agent that the router let start inside its limits is refused once another limit leaves it outside', async () => {
