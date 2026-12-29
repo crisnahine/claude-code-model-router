@@ -4,7 +4,7 @@
 
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-29
 
 This release gives the pane five looks to choose from, opens it in every new session and keeps it readable after many agents. `/config` has six options in place of nine. The release also closes ways past `max_tier` and `min_tier`, and mends faults in the checks, the redos and your own conversation.
 

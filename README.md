@@ -195,7 +195,7 @@ This version was checked on 2.1.358, the newest Claude Code in the terminal, VS 
 Found a bug, or have a question? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues).
 
 <p>
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.3.3"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.4.0"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="24" alt="Claude Code 2.1.355 or later"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="24" alt="license: Apache-2.0"></a>
 </p>
