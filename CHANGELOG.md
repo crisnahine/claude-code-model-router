@@ -8,6 +8,7 @@
 
 - A new option, off by default: `prompt_effort`. With it on, an ordinary prompt in a session above medium effort runs at medium, and a hard one at your session's own effort. A level that you choose with `/effort` stays for that session.
 - **The guide now says rightly when a new effort counts.** From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code keeps an effort until something new is said to Claude, such as your next message. So with `session_routing`, a prompt that comes back to your session's model midway, as in plan mode, can stay at the lower effort until then. The guide said that your own came back at once, and that only Opus 4.8 takes a new effort earlier. Every older model does.
+- The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 - **A model you picked is no longer lost when you resume twice.** After `claude --continue` in a conversation that the router had moved to Sonnet, a `/resume` of one where you picked Sonnet yourself ran on Opus.
 - `/model-router usage` no longer shows a cost below zero where an agent went on with a model that has no known price.
 - A project's command whose text begins like Claude Code's answer to `/model` no longer counts as a model you picked.
@@ -15,7 +16,6 @@
 - A redo under `max_tier` or `min_tier` no longer names an effort above a `maxEffortLevel` in your settings, or a project's, where the lists move it to another model.
 - A redo that your model lists keep on your session's own model now gets more effort, also where `CLAUDE_CODE_SUBAGENT_MODEL` names a stronger model. It ran just as before.
 - Where mods are blocked, a rule that names a model for `Plan` or `Explore` now counts also when `CLAUDE_CODE_SUBAGENT_MODEL` names the same one. Claude Code doesn't use that variable for these two.
-- The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 - For who grades saved benchmark results again: a row that names a file outside its own folder is now refused. Such a row could delete or overwrite any file of yours.
 - `bench/regrade.py` leaves a row whose task has changed its brief or its files since the run. It used to give the old answer today's revision, so the page would have counted it. No published figure came from such a row.
 - A benchmark run now also counts as run from changed code when `tools/headless.py` has uncommitted changes, since each session and each check starts through it.
