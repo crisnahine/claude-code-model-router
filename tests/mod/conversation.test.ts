@@ -1435,11 +1435,24 @@ test('after a prompt that failed, the next one is sorted beside Claude\'s last a
 test('a turn that the person stops while its prompt is sorted chooses nothing', async () => {
   const s = await talk()
   const stop = new AbortController()
-  s.engine.sorts = async () => { stop.abort(); return { isAnswered: false, reason: 'aborted' } }
+  let isEnded: boolean | undefined
+  s.engine.sorts = async (_, signal) => { stop.abort(); isEnded = signal?.aborted; return { isAnswered: false, reason: 'aborted' } }
   await s.prompt('list it')
   await s.fire('turn.start', { text: 'list it', turnId: 'x' })
   assert.equal((await s.step({}, {}, { signal: stop.signal })).sent!.model, OPUS)
   assert.equal(await s.stay(), undefined)
+  assert.equal(isEnded, true, 'the sorting request ends with it')
+})
+
+test('a conversation with an answer stays on its model where nothing tells whether Claude was given that', async () => {
+  for (const isRead of [true, false]) {
+    const s = await talk({ answers: { list: 'sonnet' }, begin: false })
+    s.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'API Error', toolUses: [], isError: true })
+    const { messages } = s.$.session
+    s.$.session.messages = async (how: Dict = {}) => { if (how.as === 'api' && !isRead) throw new Error('no answer'); return messages(how) }
+    await s.starts()
+    assert.deepEqual([await s.says('list it'), s.seen.sorted.length], isRead ? [['sonnet'], 1] : [[OPUS], 0], String(isRead))
+  }
 })
 
 test('an agent on the session\'s model keeps the person\'s own, and the guide stays that of it', async () => {

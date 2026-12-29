@@ -73,7 +73,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], histories: new Map<string, Input[]>(), args: '', usd: 0, panes: [] as { id: string; isPlaced: boolean }[], hasRoom: false,
     catchMs: 15_000, // what a `.catch` has of its own time (tools/facts.py, catch-time)
-    agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }) }
+    agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input, _signal?: AbortSignal): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }) }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   const uuids = new Map<Input, string>() // of the conversation's rows, which Claude Code tells only where it is asked for so many (seen live on 2.1.355 and 2.1.358)
   const idOf = (row: Input): string => uuids.get(row) ?? uuids.set(row, `row-${uuids.size}`).get(row)!
@@ -121,7 +121,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       close: async ({ id }: Input) => { goes(id) } },
     agent: { list: async () => structuredClone(engine.agents) }, // as they stand at that moment: a row a hook kept never fills in later
     tool: { list: async () => engine.tools.map(name => ({ name })), check: async () => ({ decision: engine.check }) },
-    model: { complete: async (e: Input) => { seen.sorted.push(e); return engine.sorts(e) } },
+    model: { complete: async (e: Input, { signal }: { signal?: AbortSignal } = {}) => { seen.sorted.push(e); return engine.sorts(e, signal) } },
     prompt: { submit: async ({ text }: Input) => { seen.prompts.push(text); return { text } } },
     command: { register: async (spec: Input) => { seen.commands.push(spec) }, run: async () => ({}), list: async () => engine.commands },
     config: { list: async () => [{ key: 'model-router.routing_mode' }] },
