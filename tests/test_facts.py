@@ -180,6 +180,15 @@ class Runs(unittest.TestCase):
             self.assertEqual(facts.play_all(["a", "c"], 1), 0)
         self.assertEqual(out.getvalue(), "a: done\nb: done\nc: done\n2 of 3 facts hold. Look at: b\na: done\nc: done\n2 of 2 facts hold\n")
 
+    def test_the_longest_cases_start_first_and_every_case_runs_once(self):
+        self.assertEqual([name for name in facts.LONGEST if name not in facts.CASES], [])
+        script, began = Path(self.tmp, "each.py"), Path(self.tmp, "began")
+        script.write_text(f"import sys\nopen({str(began)!r}, 'a').write(sys.argv[1] + '\\n')\nprint(sys.argv[1])\n", encoding="utf-8")
+        with unittest.mock.patch.object(facts, "__file__", str(script)), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(facts.play_all(list(facts.CASES), 1), 0)
+        self.assertEqual(began.read_text(encoding="utf-8").split(), [*facts.LONGEST, *(name for name in facts.CASES if name not in facts.LONGEST)])
+        self.assertEqual(out.getvalue().splitlines()[:-1], list(facts.CASES))
+
     def test_a_case_that_needs_another_temp_folder_says_so_itself(self):
         for name, folder, says in (("skill-topics", "/tmp/claude-1/s/scratchpad", True), ("allow-list", "/tmp/claude-1/s/scratchpad", False), ("skill-topics", "/tmp", False)):
             with unittest.mock.patch.object(facts, "play", return_value=0), unittest.mock.patch.object(facts.shutil, "which", return_value="x"), \

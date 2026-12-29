@@ -34,6 +34,8 @@ GO, SUMMED = "FACTS-GO", "SUMMED-UP"
 SESSION_TIMEOUT = 120  # seconds for one session
 script: dict = {}  # who makes which calls in turn, which models fail and which commands fill a window, for the session that runs. In a chat also how each prompt is sorted, and which models no request finds and which are stopped in an answer
 CASES: dict = {}
+# The cases that take longest, mostly since their sessions wait. They start first, or the last of them would run on alone.
+LONGEST = ("progress-summary", "unranked-name", "message-wakes", "clear-words-later", "limit-set-later", "woken-order")
 
 
 def case(function):
@@ -2377,8 +2379,8 @@ def play(name: str) -> int:
 
 
 def play_all(names: list, jobs: int) -> int:
-    """Runs each case in a process of its own, `jobs` at a time, and prints them in order as they end."""
-    waiting, started, done, failed = list(names), {}, {}, []
+    """Runs each case in a process of its own, `jobs` at a time and the longest first, and prints them in order as they end."""
+    waiting, started, done, failed = sorted(names, key=lambda name: LONGEST.index(name) if name in LONGEST else len(LONGEST)), {}, {}, []
     try:
         for name in names:
             while name not in done:
@@ -2427,7 +2429,7 @@ def main(argv: list | None = None) -> int:
             print("The temp folder is in a session's scratchpad, where Claude Code loads no skill and no CLAUDE.md that it finds: this case needs a TMPDIR elsewhere.")
         return play(args.names[0])
     print(versions(shutil.which("claude")))
-    return play_all(args.names or list(CASES), min(8, os.cpu_count() or 1))
+    return play_all(args.names or list(CASES), min(8, (os.cpu_count() or 1) + 2))  # some of them wait, which takes no core
 
 
 if __name__ == "__main__":
