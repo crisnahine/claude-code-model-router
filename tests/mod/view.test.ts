@@ -1179,6 +1179,42 @@ test('a pane of 4 rows is the count and one line for each agent, and a narrow on
   assert.ok(open.includes('▃ Sonnet 5.5 · from Opus: your limit is Sonnet · medium effort'), 'a press unfolds the reason and the effort')
 })
 
+const ON = { ...BOARD, on: 'claude-sonnet-5-6' }
+test('the line with each count and the cost says that the routing is off, and nothing of it while it is on', () => {
+  assert.equal(inTerminal({}, 40, 16)[0], '▁▃▅▇ 1 working · 1 failed · 1 done')
+  assert.equal(inTerminal({ board: { ...BOARD, routing: false } }, 56, 16)[0], '▁▃▅▇ routing off · 1 working · 1 failed · 1 done')
+})
+
+test('beside the model that answers, the count of the done goes first, and the word that a cost is an estimate after it', () => {
+  const answers = '▁▃▅▇ ▃ Sonnet 5.6 answers · 1 working · 1 failed'
+  assert.deepEqual(inTerminal({ board: ON }, 48, 16).slice(0, 2), [`${answers} · 1 done`, '$0.265 est.'])
+  assert.deepEqual(inTerminal({ board: ON }, 46, 16).slice(0, 2), [answers, '$0.265 est.'])
+  assert.deepEqual(inTerminal({ board: ON }, 40, 16).slice(0, 2), [answers, '$0.265'])
+})
+
+test('a low pane names the model that answers in its head, and says only once that no agent can start', () => {
+  const board = { ...ON, blocked: 'why' }
+  assert.deepEqual(inTerminal({ board }, 80, 10).slice(0, 2), ['▁▃▅▇ ▃ Sonnet 5.6 answers · 1 working · 1 failed', 'no agent can start'])
+  assert.deepEqual(inTerminal({ board }, 64, 12).slice(0, 2), ['▁▃▅▇ 1 working · 1 failed · $0.265 est.', 'no agent can start'])
+})
+
+test('before the first agent the model that answers takes the place of the word that routing is on, never of the word that it is off', () => {
+  const board = { ...ON, agents: [] }
+  assert.equal(inTerminal({ board }, 60, 5)[1], 'routing on · ▃ Sonnet 5.6 answers')
+  assert.equal(inTerminal({ board }, 48, 5)[1], '▃ Sonnet 5.6 answers')
+  assert.equal(inTerminal({ board: { ...board, routing: false } }, 48, 5)[1], 'routing off')
+})
+
+test('a head with a button for the failed still says that the routing is off, after the counts', () => {
+  assert.deepEqual(inTerminal({ board: { ...BOARD, routing: false } }, 56, 5).slice(0, 2), ['▁▃▅▇ 1 working · 1 failed · routing off', '[seen]'])
+})
+
+test('a list that has to scroll keeps the picture over it only where it has 10 rows of its own', () => {
+  const agents = Array.from({ length: 14 }, (_, at) => agent(`s${at}`, { model: `claude-${['haiku-5-5', 'sonnet-5-6', 'opus-5-6', 'fable-5-2'][at % 4]}`, usd: 0.25, started: NOW - (14 - at) * 180_000, ...(at < 11 ? { status: at ? 'completed' : 'failed', ms: 120_000 } : { status: 'running' }) }))
+  const hasLadder = (rows: number): boolean => inTerminal({ board: { routing: true, now: NOW, agents } }, 24, rows).some(line => /^▇ Fable +[─━]/.test(line))
+  assert.deepEqual([hasLadder(22), hasLadder(23)], [false, true])
+})
+
 test('where only ASCII is sure to draw, every line is ASCII', () => {
   for (const [columns, rows] of [[100, 40], [40, 40], [40, 6]] as const) for (const board of [BOARD, { ...BOARD, agents: [] }]) {
     for (const line of raw(terminalPane(kit(), shown({ manner: 'plain', board }), columns, rows))) assert.match(line, ASCII)
