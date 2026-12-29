@@ -6,8 +6,7 @@
 
 ## Unreleased
 
-- A new option, off by default: `prompt_effort`. With it on, an ordinary prompt in a session above medium effort runs at medium, and a hard one at your session's own effort. A level that you choose with `/effort` stays for that conversation.
-
+- A new option, off by default: `prompt_effort`. With it on, an ordinary prompt in a session above medium effort runs at medium, and a hard one at your session's own effort. A level that you choose with `/effort` stays for that session.
 - **The guide now says rightly when a new effort counts.** From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code keeps an effort until something new is said to Claude, such as your next message. So with `session_routing`, a prompt that comes back to your session's model midway, as in plan mode, can stay at the lower effort until then. The guide said that your own came back at once, and that only Opus 4.8 takes a new effort earlier. Every older model does.
 - The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 

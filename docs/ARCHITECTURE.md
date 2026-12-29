@@ -14,7 +14,7 @@ Claude Code can run a plugin's code as a mod, inside its own process, or as sett
 
 | Path | Runs where | What it does |
 | :- | :- | :- |
-| The mod: `hooks/router.ts` | Claude Code loads the plugin's mod | Everything: routes each start, holds each request of a running agent, chooses the main conversation's model where `session_routing` is on, draws the pane and answers `/model-router` |
+| The mod: `hooks/router.ts` | Claude Code loads the plugin's mod | Everything: routes each start, holds each request of a running agent, chooses the main conversation's model where `session_routing` is on and lowers its effort where `prompt_effort` is, draws the pane and answers `/model-router` |
 | The Node.js entry: `scripts/router.mjs` | The mod isn't loaded, and Node.js 18 or later is on `PATH` | Routes each Agent call, tells Claude the same notes and asks for the same checks. An agent that runs outside the limits gets one request there, and is stopped at its next tool call |
 | The shell guard: `scripts/guard.sh` | The mod isn't loaded, and Node.js is missing or its check failed | Routes nothing. Under `max_tier` or `min_tier` it refuses what it can't tell is inside them, and it stops an agent that runs above `max_tier` |
 
@@ -54,7 +54,7 @@ Core starts nothing, reads no file and calls no Claude Code function. Each path 
 | `spared.ts` | What the limits make of an agent that a rule's `route: false` leaves alone, for `explain`, the policy and the pane |
 | `book.ts`, `records.ts`, `work.ts`, `usage.ts` | What is kept: the conversation's record, model health and the runs a redo climbs from, unchecked work, and usage by day. `book.ts` also reads from the command line how Claude Code was started |
 | `guide.ts` | The [guide](GLOSSARY.md#the-plugin), by which Claude chooses an agent's model |
-| `ease.ts` | Whose the main conversation's effort is, by its rows |
+| `ease.ts` | Whose the main conversation's effort is, by its rows, and what `/model-router` says of `prompt_effort` |
 | `conversation.ts` | The main conversation's own model: the text a prompt is sorted by, what its answer leads to, and the record of where the conversation is |
 | `notes.ts`, `after.ts`, `request.ts`, `session.ts`, `report.ts` | The other texts: the notes, the offer after a failed model, the models a prompt asks for, what the main conversation runs on, and the command's answers |
 | `lean.ts` | Which skills an agent's list leaves out, which tool it isn't shown, and for which agents |
@@ -134,7 +134,7 @@ Only the mod does this. The steps are in `conversation.ts` of `hooks/mod`, the r
 4. **The answer leads to a model** (`goesTo`), or a stronger one that the prompt names does. The first prompt chooses freely. A later one never goes to a weaker model than the conversation is on, but after a compaction, or once the user gives a picked model back (`handBack`). Where the sorting fails, the prompt goes to the session's own model.
 5. **The turn's requests go out on that model**, at no more than the session's effort where nobody chose one for the turn. The book keeps where the conversation is (`stay`). Where the model gives no answer, the session's own gets the request and keeps the conversation (`routed`). Where a safety classifier stops the answer, the mod gives that back at once and sends nothing itself. Claude Code asks once more, and that request goes to the session's own model (`leaveStopped`).
 
-**With `prompt_effort` on**, `eased` in `ease.ts` goes around each request that this sends out. It reads the same answer to the same question, and asks it itself where session routing doesn't (`isOrdinary`). It sets `medium` only on a request that still has the effort its turn began at, and never raises one. Nothing tells a mod who chose the session's effort, so `pickOf` goes by the rows of `/effort` and by changes while the session is open. In doubt the request goes out as it came.
+**With `prompt_effort` on**, `eased` in `ease.ts` goes around each request that this sends out. It reads the same answer to the same question, and asks it itself where session routing doesn't (`isOrdinary`). It sets `medium` only on a request that still has the effort its turn began at, and never raises one. Nothing tells a mod who chose the session's effort, so the mod goes by the rows of `/effort` (`pickIn`) and by each change while the session is open (`noteTheirs`). In doubt the request goes out as it came.
 
 ## One Agent call without the mod
 

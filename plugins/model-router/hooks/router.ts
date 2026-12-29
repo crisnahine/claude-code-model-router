@@ -128,6 +128,7 @@ export const register: Register = (on, options) => {
   on('session.load', async ($, e, next) => {
     const done = await next(e)
     if (done.skip === undefined) {
+      live.sortedTo = undefined // it can be from after the point that a rewind goes back to
       afterwards($, () => {
         // Of the agents that go on in another conversation.
         keepCounted($, live)

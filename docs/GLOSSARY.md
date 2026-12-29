@@ -36,6 +36,8 @@ What the project's own words mean, as these pages use them.
 
 **Guide**: the short text that says which model fits which work. Claude reads it under the list of agents, or in the descriptions of two tools where your organization manages Claude Code. It comes in a note instead in two cases: after it changed during a session, and where the settings hooks do the routing.
 
+**HIPAA configuration**: how Anthropic sets up the account of an organization that works with health data. Claude Code then [loses the prompt cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level) with each new effort.
+
 **Held**: kept inside a limit. A held effort is at most what `agent_effort` allows. A held value of a project's file is one the router didn't apply.
 
 **Ladder**: the levels in order, each with its model and effort. The pane's look `ladder` draws the models as one, the strongest on top.

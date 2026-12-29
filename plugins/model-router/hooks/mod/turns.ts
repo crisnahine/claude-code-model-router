@@ -17,7 +17,7 @@ import { beforeShell } from './changes'
 import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewGuide } from './guide'
-import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, newRun, optionsAt, switches, tell, unheld, wantFor } from './live'
+import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, noteTheirs, newRun, optionsAt, switches, tell, unheld, wantFor } from './live'
 import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { commandLine } from './machine'
 import { holdProgress } from './progress'
@@ -233,6 +233,8 @@ export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInp
   Object.assign(live.turn, { steps: index + 1, model })
   if (live.isAsked && live.turn.chosen === 'no') live.turn.chosen = 'unknown'
   live.isAsked = false
+  // Since the last prompt, and no skill began this turn.
+  if (index === 0 && live.turn.chosen === 'no' && live.pick?.model === model && live.pick.effort !== effort) noteTheirs(live)
   const isOther = live.isShown && effort !== live.effort
   if (live.turn.chosen === 'no') live.own = isOther ? undefined : effort
   if (isOther) live.turn.chosen = 'yes'
@@ -319,8 +321,8 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
   const effort = heldEffort(want, current)
   const [shown, was, asks] = [effortNow(loop), loop.picked, `${e.model} ${model} ${current}`]
   // Claude Code picks the effort of a request that the router moves and sets none for. And it sends each later request of a run at the effort the
-  // run has, whatever that one asks for, but on an older model, on one it fell back to and once the agent ran a skill (measured on 2.1.358).
-  // Its list tells.
+  // run has, whatever that one asks for, but on an older model, on one it fell back to, and after a skill, a stopped answer or a `SubagentStop` hook (measured
+  // on 2.1.358). Its list tells.
   const isLater = e.index > 0
   const isSure = (model === e.model || !!effort) && (!isLater || (effort ?? current) === shown)
   const isLike = was?.like === asks

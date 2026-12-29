@@ -140,11 +140,12 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   isLost?: boolean // its last request brought no answer, or one that a safety classifier stopped
   isPlanned?: boolean // plan mode began in it, and its requests were moved for that
   sorted?: string | null // what its prompt was sorted as, null where that failed, not there before somebody asked
-  // These four are for the option prompt_effort.
+  // The rest up to `isKept` is for the option prompt_effort.
   began?: unknown // the effort that Claude Code gave its first request
-  isPicked?: boolean // the person chose that one
+  from?: string | undefined // the model that the prompt before it was sorted to, not there where that wasn't sorted
+  isPicked?: boolean // the person chose the session's effort
   isOrdinary?: boolean // its prompt asks for ordinary work
-  isStopped?: boolean // a safety classifier stopped an answer in it
+  isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer
   tells?: boolean // the person reads in it what `auto` does
   way?: Way | undefined
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
@@ -221,7 +222,7 @@ export type Live = {
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
-  pick?: { key?: string | undefined; model?: string; effort?: unknown; isTheirs: boolean } | undefined // the session's effort as its last prompt had it, whether the person chose it, and the row that told of that
+  pick?: PluginState['model-router']['session']['pick'] // the session's effort as its last prompt had it, and whether the person chose it
   logoOf?: string // the model that Claude Code's logo names
   sortedTo?: string | undefined // the model that the last prompt was sorted to, for the option prompt_effort
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
@@ -242,10 +243,10 @@ const ofConversation = () => facts({
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, pick: undefined, logoOf: undefined,
+  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, logoOf: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
-const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })
+const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, pick: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })
 export const begin = (options: PluginOptions): Live => ({ ...ofConversation(), ...ofLoad(options), ...ofSession() })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
@@ -258,6 +259,12 @@ export function remember<V>(map: Map<string, V>, key: string, value: V, most = K
 /** The model behind a family's name, or that name where nothing tells. */
 export function idOf({ ids, resumed }: Live, setup: Setup, family: string): string {
   return ids.get(family) ?? (resumed && setup.reg.family(resumed.on) === family ? resumed.on : setup.runsAs(family)) ?? family
+}
+
+/** The person chose the session's effort while it runs. */
+export function noteTheirs(live: Live): void {
+  live.pick = { ...live.pick, isTheirs: true }
+  live.turn.isPicked = true
 }
 
 /** What the turn's next request goes out on is asked anew. */
@@ -371,8 +378,8 @@ export const unheld = (): Held => ({ first: null, sent: null, count: null, held:
  *  model back. A /clear empties this, so it is written again after it. It waits for the record, since a resume can still put that back. Never throws. */
 export function keepSession($: EngineInterface, live: Live): void {
   void live.loading?.then(() => {
-    const { resumed, own, logo, typed, flagged, mate, turn: { isFreed }, isTerminal, advisor, ids } = live
-    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isFreed, isMate: !!mate, ids: Object.fromEntries(ids), ...(isTerminal ? { advisor } : {}) })))
+    const { resumed, own, pick, logo, typed, flagged, mate, turn: { isFreed }, isTerminal, advisor, ids } = live
+    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, pick, logo, typed, flagged, isFreed, isMate: !!mate, ids: Object.fromEntries(ids), ...(isTerminal ? { advisor } : {}) })))
   }).catch(() => {})
 }
 
@@ -388,6 +395,7 @@ export async function takeSession($: EngineInterface, live: Live): Promise<void>
   }
   live.resumed ??= value.resumed
   live.logo ??= value.logo ?? null
+  live.pick ??= value.pick
   live.flagged ??= value.flagged
   live.ids = new Map([...Object.entries(value.ids ?? {}), ...live.ids])
   if (value.isMate) live.mate ??= unheld()

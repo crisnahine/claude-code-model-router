@@ -123,7 +123,7 @@ export function goesTo({ reg }: Setup, choices: readonly Work[], own: string, na
   return (least && choices.find(([choice]) => !reg.stronger(least, choice))?.[0]) || own
 }
 
-type Row = { role: string; text: string; uuid?: string }
+export type Row = { role: string; text: string; uuid?: string }
 const SET = /^\s*<local-command-stdout>Set model to /
 /** The last row in which /model says that the person set a model, also the one the session had: nothing else tells of that. */
 export const setIn = <R extends Row>(rows: readonly R[]): R | undefined => rows.filter(({ role, text }) => role === 'user' && SET.test(text)).at(-1)
@@ -156,14 +156,20 @@ const ONLY: Partial<Record<Left, string>> = {
   effort: 'acts only up to `medium` effort',
 }
 
+/** Why no prompt of the session can be sorted, null where it can. */
+export function unsortable(setup: Setup): string | null {
+  const own = setup.reg.family(setup.input.sessionModel)
+  return !own ? "the name of this session's model doesn't tell which one it is"
+    : !choicesOf(setup).length ? `no model weaker than ${titled(own)} is open`
+    : setup.isClosed(SORTER) ? 'Sonnet, which sorts them, is blocked' : null
+}
+
 /** How the option stands for this conversation, in a line for the person. `left` is null where its prompts are sorted, and `least` the weakest model that the next one can
  *  choose then, null for any. */
 export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isPicked: boolean, stay: Stay | undefined, least: string | null): string {
   const { reg, input: { sessionModel, options: { sessionRouting: option } } } = setup
   const [is, own] = [`Session routing is \`${option}\``, reg.family(sessionModel)]
-  const none = !own ? "the name of this session's model doesn't tell which one it is"
-    : !choicesOf(setup).length ? `no model weaker than ${titled(own)} is open`
-    : setup.isClosed(SORTER) ? 'Sonnet, which sorts them, is blocked' : null
+  const none = unsortable(setup)
   if (left === 'agent') return `${is}, but this session runs as an agent, so no prompt chooses its model.`
   if (left === 'person' && !none) return `${is}. ${PICKED}`
   if (left && left !== 'person') return `${is}, which ${ONLY[left]}.${none || isPicked ? '' : ' `always` would act in this session.'}`

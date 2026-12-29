@@ -6,6 +6,7 @@ import type { Book } from '../core/book'
 import { FREE, SORTER, choicesOf, goesTo, isDefault, isFor, judgeOf, namedIn, namesModel, nameOf, routingText, setIn, sortingText, stayOn, stayText, toSort, unfreed, unsorted, wentOn } from '../core/conversation'
 import type { Choice, Stay, Why } from '../core/conversation'
 import { bare } from '../core/ids'
+import { pickIn } from '../core/ease'
 import { above, isEffort } from '../core/levels'
 import { autoText } from '../core/report'
 import { given, isPlain, unmarked } from '../core/text'
@@ -14,7 +15,7 @@ import type { Setup } from '../core/setup'
 import { asked, NO_ASKED, withAsked } from '../core/usage'
 import type { Desk } from './board'
 import { noteChange } from './effort'
-import { edit, idOf, isPersons, isRouted, keepSession, leaveWay, leftBy, likely, look, loopOf, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
+import { edit, idOf, isPersons, isRouted, keepSession, leaveWay, leftBy, likely, look, loopOf, noteTheirs, optionsAt, ownOf, pickedOf, remember, switches, wake } from './live'
 import type { Doing, Fork, Live, To, Turn } from './live'
 import { commandLine, noteFailure } from './machine'
 import { notice, refresh } from './status'
@@ -133,6 +134,7 @@ export async function noteCommand($: EngineInterface, live: Live, desk: Desk, { 
   }
   if (!setIn([{ role: 'user', text }])) return
   await wake($, live)
+  if (pickIn([{ role: 'user', text }])) noteTheirs(live)
   await notePick($, live, desk, text, { row: uuid, isNone: isDefault(text) })
 }
 
@@ -248,7 +250,7 @@ export function countAsked($: EngineInterface, live: Live): void {
 
 type Asked = { asks: string; words: string; last: string; own: string; from: string | null; least: string | null }
 /** Has a prompt sorted. It names none where that fails, takes too long or brings no clear answer. `why` is for a conversation that this leaves on the session's own model. */
-export async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Asked, signal: AbortSignal): Promise<{ name: string | null; why: Why }> {
+export async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Omit<Asked, 'words'>, signal: AbortSignal): Promise<{ name: string | null; why: Why }> {
   const { turn } = live
   if (switches(live).sessionRouting === 'auto' && isRouted(live, setup) && !setup.isClosed(SORTER)) await tellFirst($, live, own) // blocked, it sorts nothing
   const [choices, began] = [choicesOf(setup, least), Date.now()]
@@ -437,7 +439,7 @@ export async function goesOut($: EngineInterface, live: Live, desk: Desk, model:
   return !to || bare(to) === bare(model) ? null : readable(live, setup, to)
 }
 
-type Sends = ((e: TurnStepInput) => HookStream<any, TurnStepResult>) & { signal: AbortSignal }
+export type Sends = ((e: TurnStepInput) => HookStream<any, TurnStepResult>) & { signal: AbortSignal }
 
 /** A request of the main conversation. */
 export async function* mainRequest($: EngineInterface, live: Live, desk: Desk, e: TurnStepInput, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {

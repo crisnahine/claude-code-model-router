@@ -19,7 +19,7 @@ async function talk({ options = on, effort = 'xhigh', sorts, ...how }: Dict = {}
   const asked: Dict[] = []
   s.engine.sorts = async (e: Dict) => {
     asked.push(e)
-    return sorts ? sorts(e) : { isAnswered: true, text: /^(\w+):/.exec(e.prompt.split('<request>\n')[1])?.[1] ?? 'no idea', model: SONNET, usage: {} }
+    return sorts ? sorts(e) : { isAnswered: true, text: /^(\w+):/.exec(e.prompt.split('<request>\n')[1])?.[1] ?? 'no idea', model: SONNET, usage: { input_tokens: 9 } }
   }
   let turns = 0
   const row = (text: string, more: Dict = {}) => { s.engine.messages.push({ role: 'user', text, toolUses: [], ...more }) }
@@ -38,8 +38,11 @@ async function talk({ options = on, effort = 'xhigh', sorts, ...how }: Dict = {}
     await s.fire('command.run', { command: 'effort', args }, async () => ({ text: '' }))
     for (const text of [typedRow(args), ...(answer ? [answer] : [])]) row(text)
   }
+  /** What an app's own control for the effort sets, which nothing but the settings tells of. */
+  const flags = (effortLevel?: string) => s.fire('settings.read', { layers: [{ source: 'flag', settings: { effortLevel } }] }, async () => ({ value: {} }))
+  const line = async (): Promise<string | undefined> => /^Prompt effort is .*$/m.exec((await s.fire('command.run', { command: 'model-router', args: '' })).text)?.[0]
   const logo = (model: string) => s.fire('ui.render', { component: 'Welcome', props: { model, agent: null, isLive: true } })
-  return { ...s, asked, row, begins, goes, ends, says, types, logo }
+  return { ...s, asked, row, begins, goes, ends, says, types, flags, line, logo }
 }
 
 test('an ordinary prompt runs at medium and any other at the session\'s own effort, each after one question', async () => {
@@ -114,8 +117,18 @@ test('a prompt that names a stronger model, or that a stronger one than the ordi
   assert.deepEqual([await fable.says('opus: design it'), await fable.says('sonnet: list it')], ['xhigh', 'medium'])
   const sonnet = await talk({ model: SONNET })
   assert.deepEqual([await sonnet.says('sonnet: list it'), await sonnet.says('haiku: look')], ['xhigh', 'medium'])
+  // The words typed after a command name one, and not those of the command's file.
+  const command = async (words: string) => {
+    const s = await talk({ sorts: async () => ({ isAnswered: true, text: 'sonnet', model: SONNET, usage: {} }) })
+    await s.loads('list', {}, { text: 'List it. Use opus where it is hard.' })
+    return s.says('/list', {}, { start: s.typed('list', words) })
+  }
+  assert.deepEqual([await command('it'), await command('it. Use opus for it.')], ['medium', 'xhigh'])
   const haiku = await talk({ model: HAIKU })
   assert.deepEqual([await haiku.says('haiku: look'), haiku.asked.length], ['xhigh', 0], 'no weaker model, so the question has no choice')
+  // A `haiku` older than 5.5 gets no prompt, and then nothing is ordinary in a Sonnet session.
+  const old = await talk({ model: SONNET, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5' } })
+  assert.deepEqual([await old.says('haiku: look'), old.asked.length], ['xhigh', 0])
   const blocked = await talk({ settings: { policy: { deniedModels: ['sonnet'] } } })
   assert.deepEqual([await blocked.says('haiku: look'), blocked.asked.length], ['xhigh', 0], 'Sonnet, which sorts, is blocked')
 })
@@ -126,6 +139,21 @@ test('the question tells what the conversation was at, by the last prompt', asyn
   const seen = []
   for (const text of ['sonnet: list it', 'sonnet: go on', 'opus: design it', 'sonnet: list it']) { await s.says(text); seen.push(at()) }
   assert.deepEqual(seen, [undefined, 'sonnet', 'sonnet', 'opus'])
+  // Work that wasn't sorted counts as hard, and so does what stands before a rewind. An agent's report leaves the work at hand.
+  await s.says('opus: design it ultrathink')
+  await s.says('sonnet: go on')
+  assert.equal(at(), 'opus')
+  await s.says('<task-notification>done</task-notification>', {}, { kind: 'task-notification' })
+  await s.says('sonnet: go on')
+  assert.equal(at(), 'sonnet')
+  await s.begins('sonnet: go on')
+  for (const index of [0, 1]) await s.goes({ index })
+  await s.ends()
+  await s.says('sonnet: go on')
+  assert.equal(at(), 'sonnet', 'after a turn of two requests')
+  await s.rewind({ rows: [...s.engine.messages] }); await s.rest()
+  await s.says('sonnet: go on')
+  assert.equal(at(), 'opus')
   // Nothing tells after a resume, so it counts as hard work.
   const other = await talk()
   other.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] })
@@ -140,7 +168,7 @@ test('the rows tell of a level that the person chose in this conversation, and o
     [true, '<local-command-stdout>Set model to `Opus 5.6 (default)` and saved as your default for new sessions with `high` effort</local-command-stdout>'],
     [false, typedRow('max'), said('max'), typedRow('auto'), '<local-command-stdout>Effort level set to auto</local-command-stdout>'],
     [undefined, typedRow('')], [undefined, typedRow('ultracode off')], [undefined, typedRow('status')], [undefined, `It says ${said('high')}`], [undefined, '<local-command-stdout>Set model to `Opus 5.6` and saved as your default for new sessions</local-command-stdout>'], [undefined],
-  ] as [boolean | undefined, ...string[]][]) assert.equal(pickIn(rows(...texts))?.isLevel, is, texts.join('|'))
+  ] as [boolean | undefined, ...string[]][]) assert.equal(pickIn(rows(...texts)), is, texts.join('|'))
   assert.equal(pickIn([{ role: 'assistant', text: typedRow('max') }]), undefined)
 })
 
@@ -196,6 +224,149 @@ test('a level that changed while the session was open is the person\'s, whatever
   for (const how of [{ settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'xhigh' } } } } }, { settings: { flag: { effortLevel: 'xhigh' } } }, { env: { CLAUDE_CODE_EFFORT_LEVEL: 'xhigh' } }]) assert.equal(await (await talk(how)).says('sonnet: list it'), 'medium', JSON.stringify(how))
 })
 
+test('a level that they chose stands through a /clear, a rewind, a resume and a reload of the mod, whatever told of it', async () => {
+  const list = 'sonnet: list it'
+  const cleared = async (s: Awaited<ReturnType<typeof talk>>) => { await s.clear(); await s.rest() }
+  const typed = await talk()
+  await typed.says(list)
+  await typed.types('xhigh')
+  await cleared(typed) // with no prompt since
+  assert.equal(await typed.says(list), 'xhigh')
+  await typed.types('auto', null)
+  await cleared(typed)
+  assert.equal(await typed.says(list), 'medium', 'given back just before a /clear')
+  // Of the picker of /model, and with a word in the next prompt that sets its effort.
+  const picked = await talk()
+  await picked.fire('session.append', { door: 'command', uuid: 'u', message: { type: 'user', role: 'user', content: [{ type: 'text', text: '<local-command-stdout>Set model to `Opus 5.6` for this session only with `xhigh` effort</local-command-stdout>' }] } })
+  await picked.says(`${list} ultrathink`)
+  await cleared(picked)
+  assert.equal(await picked.says(list), 'xhigh')
+  // An older `auto` that a rewind or /resume brings back gives nothing back.
+  const back = await talk()
+  await back.types('max'); await back.types('auto', null)
+  assert.equal(await back.says(list), 'medium')
+  const [rows, id] = [[...back.engine.messages], back.engine.id]
+  await back.types('xhigh')
+  await back.says(list)
+  await back.rewind({ rows }); await back.rest()
+  assert.equal(await back.says(list), 'xhigh', 'a rewind')
+  await cleared(back)
+  await back.resume(id); await back.rest()
+  assert.equal(await back.says(list), 'xhigh', 'a resume')
+  // An option that changes loads the mod again.
+  const key = await talk({ effort: 'high' })
+  await key.says(list)
+  key.engine.effort = 'xhigh'
+  await key.says(list)
+  await cleared(key)
+  await key.reload(); await key.rest()
+  assert.equal(await key.says(list), 'xhigh', 'a reload')
+  // An app's control, set with the option still off, and right after a /clear.
+  const control = await talk({ options: { ...on, prompt_effort: 'off' } })
+  await control.flags('xhigh')
+  await control.says(list)
+  await control.flags('max'); await control.flags('xhigh')
+  await control.reload(on); await control.rest()
+  assert.equal(await control.says(list), 'xhigh')
+  const after = await talk()
+  await after.flags('xhigh')
+  await after.says(list)
+  await cleared(after)
+  await after.flags('max'); await after.flags('xhigh')
+  assert.equal(await after.says(list), 'xhigh')
+  // It can also be the one that turns this one on.
+  const late = await talk({ options: { ...on, prompt_effort: 'off' }, effort: 'high' })
+  await late.logo('Opus 5.6 with high effort')
+  await late.logo('Opus 5.6 with xhigh effort')
+  late.engine.effort = 'xhigh'
+  await late.says(list)
+  await late.reload(on); await late.rest()
+  assert.equal(await late.says(list), 'xhigh')
+})
+
+test('a level that they chose and took back to the one before stands too, and so does one that comes with another model', async () => {
+  const list = 'sonnet: list it'
+  const key = await talk()
+  await key.says(list)
+  for (const effort of ['max', 'xhigh']) { key.engine.effort = effort; assert.equal(await key.says(list), effort) }
+  assert.equal(await key.says(list), 'xhigh')
+  // Of an app's control, between two prompts.
+  const app = await talk()
+  await app.flags('xhigh') // as the session began with
+  assert.equal(await app.says(list), 'medium')
+  await app.flags('max'); await app.flags('xhigh')
+  assert.equal(await app.says(list), 'xhigh')
+  const other = await talk({ model: FABLE, effort: 'high' })
+  await other.says(list)
+  Object.assign(other.engine, { model: OPUS, effort: 'xhigh' })
+  await other.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'sdk', requested_model: OPUS, from_model: FABLE, to_model: OPUS }, async () => ({}))
+  await other.flags('xhigh')
+  assert.equal(await other.says(list), 'xhigh')
+  // The one that another model has is none of theirs, nor one that a skill or `ultrathink` set for one turn.
+  const model = await talk()
+  await model.says(list)
+  Object.assign(model.engine, { model: FABLE, effort: 'high' })
+  await model.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'command', requested_model: 'fable', from_model: OPUS, to_model: FABLE }, async () => ({}))
+  assert.equal(await model.says(list), 'medium')
+  const own = await talk()
+  await own.begins(list)
+  await own.goes({ index: 0 }, { usage: null })
+  await own.goes({ index: 1, effort: 'max' }) // as with a skill of Claude Code's own
+  await own.ends()
+  assert.equal(await own.says(list), 'medium')
+  const skill = await talk()
+  await skill.says(list)
+  await skill.loads('deep', { effort: 'max' })
+  await skill.says(list, { effort: 'max' }, { start: skill.typed('deep') })
+  assert.equal(await skill.says(list), 'medium')
+  await skill.says(`${list} ultrathink`, { effort: 'max' })
+  assert.equal(await skill.says(list), 'medium')
+  // The logo tells of the level before the next request, and of `auto` while /effort runs.
+  const logo = await talk()
+  await logo.logo('Opus 5.6 with xhigh effort')
+  await logo.begins(list)
+  await logo.goes({ index: 0 }, { usage: null })
+  await logo.logo('Opus 5.6 with max effort'); await logo.logo('Opus 5.6 with xhigh effort')
+  assert.equal((await logo.goes({ index: 1 }))[1], 'xhigh')
+  await logo.fire('command.run', { command: 'effort', args: 'auto' }, async () => { await logo.logo('Opus 5.6'); return { text: '' } })
+  logo.row(typedRow('auto'))
+  assert.equal(await logo.says(list), 'medium')
+})
+
+test('what the person does while a prompt is sorted counts for its request', async () => {
+  const during = async (does: (s: Dict) => unknown) => {
+    const s: Awaited<ReturnType<typeof talk>> = await talk({ sorts: async () => { await does(s); return { isAnswered: true, text: 'sonnet', model: SONNET, usage: {} } } })
+    return s.says('sonnet: list it')
+  }
+  assert.equal(await during(() => {}), 'medium')
+  assert.equal(await during(s => s.types('xhigh')), 'xhigh')
+  const early = await talk()
+  const read = early.$.session.messages
+  early.$.session.messages = async (how: Dict = {}) => {
+    const rows = await read(how)
+    if (how.last) await early.fire('command.run', { command: 'effort', args: 'xhigh' }, async () => ({ text: '' }))
+    return rows
+  }
+  assert.equal(await early.says('sonnet: list it'), 'xhigh', 'while the rows are read')
+  assert.equal(await during(s => s.fire('command.run', { command: 'model-router', args: 'off' })), 'xhigh')
+})
+
+test('a prompt that was stopped before it was sorted has the next one sorted by its own words', async () => {
+  const s = await talk()
+  await s.begins('opus: design it')
+  const read = s.$.session.messages
+  let goOn = (): void => {}
+  s.$.session.messages = async (how: Dict = {}) => { if (how.last) await new Promise<void>(done => { goOn = done }); return read(how) }
+  const old = s.goes()
+  await new Promise(done => setTimeout(done, 20))
+  s.$.session.messages = read
+  await s.begins('sonnet: list it')
+  goOn()
+  assert.equal((await old)[1], 'xhigh')
+  assert.equal(s.asked.length, 0)
+  assert.equal((await s.goes())[1], 'medium')
+})
+
 test('ultrathink, ultracode, a skill with an effort and what an organization set stay as they are', async () => {
   const is = async (how: Dict, text = 'sonnet: list it', before: (s: Awaited<ReturnType<typeof talk>>) => unknown = () => {}) => { const s = await talk(how); await before(s); return [await s.says(text), s.asked.length] }
   const kept = ['xhigh', 0]
@@ -244,6 +415,16 @@ test('a model that would lose its prompt cache keeps the session\'s effort', asy
   }
   const s = await talk({ env: { CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1' } })
   assert.deepEqual([await s.says('sonnet: list it'), s.asked.length], ['xhigh', 0])
+  // At a cloud provider only a variable tells which version an alias runs.
+  for (const [version, level] of [[{}, 'xhigh'], [{ ANTHROPIC_DEFAULT_OPUS_MODEL: OPUS }, 'medium']] as const) {
+    const cloud = await talk({ model: 'opus', env: { CLAUDE_CODE_USE_BEDROCK: '1', ANTHROPIC_DEFAULT_SONNET_MODEL: SONNET, ...version } })
+    assert.equal(await cloud.says('sonnet: list it'), level)
+  }
+  // It goes by the model that the request goes to.
+  const older = 'claude-sonnet-5'
+  const moved = await talk({ options: always, env: { ANTHROPIC_DEFAULT_SONNET_MODEL: older }, settings: { user: { modelSettings: { [older]: { effortLevel: 'high' } } } }, sorts: async () => ({ isAnswered: true, text: 'sonnet', model: older, usage: {} }) })
+  await moved.begins('list it')
+  assert.deepEqual(await moved.goes(), ['sonnet', 'high'])
 })
 
 test('nothing is set after an answer that was stopped, and the next prompt is lowered again', async () => {
@@ -264,7 +445,7 @@ test('/model-router says what the option does with the next prompt, and why wher
   const line = async (how: Dict = {}, before: (s: Awaited<ReturnType<typeof talk>>) => unknown = list): Promise<string | undefined> => {
     const s = await talk(how)
     await before(s)
-    return /^Prompt effort is .*$/m.exec((await s.fire('command.run', { command: 'model-router', args: '' })).text)?.[0]
+    return s.line()
   }
   const acts = 'Prompt effort is `on`: an ordinary prompt runs at `medium`, and a hard one at `xhigh`.'
   const saved = { settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'xhigh' } } } } }
@@ -281,6 +462,27 @@ test('/model-router says what the option does with the next prompt, and why wher
     [{ settings: { policy: { effortLevel: 'xhigh' } } }, 'your organization set it'], [{ settings: { policy: { deniedModels: ['sonnet'] } } }, 'Sonnet, which sorts them, is blocked'],
     [{ model: HAIKU }, 'no model weaker than Haiku is open'], [{ model: 'my-own-model' }, "the name of this session's model doesn't tell which one it is"],
   ] as [Dict, string][]) assert.equal(await line(how), nothing(why), JSON.stringify(how))
+  const reminder = (s: Dict) => s.row('<system-reminder>\nUltracode is on: do it well.\n</system-reminder>', { isBeside: true })
+  assert.equal(await line(saved, reminder), nothing('ultracode is on'))
+  assert.equal(await line(saved, s => s.state.set('engine.mode', 'plan')), nothing('plan mode is on'))
+  assert.equal(await line({}, async s => { await list(s); s.$.session.messages = async () => ({ deny: 'no' }) }), nothing("this conversation can't be read"))
+  assert.equal(await line({}, s => { s.$.session.info = async () => ({ agentType: 'reviewer' }); return s.starts() }), nothing('this session runs as an agent'))
+  for (const [word, before] of [['auto', () => {}], ['unset', async (s: Awaited<ReturnType<typeof talk>>) => { await s.says('sonnet: list it', { effort: undefined }) }]] as const) {
+    assert.equal(await line({ env: { CLAUDE_CODE_EFFORT_LEVEL: word } }, before), nothing('Claude Code sends no effort level'))
+  }
+  // Known by an event alone, and by the rows alone.
+  assert.equal(await line({}, async s => { await s.types('xhigh'); await s.clear(); await s.rest() }), theirs)
+  assert.equal(await line({}, s => s.row(typedRow('xhigh'))), theirs)
+  // An organization's level that the person went above is none that holds them.
+  assert.match((await line({ settings: { policy: { effortLevel: 'high' } } }))!, /a hard one at `xhigh`/)
+  // What stands over the option on this model comes before their choice, which `/effort auto` couldn't undo.
+  assert.equal(await line({ model: 'claude-opus-5' }, s => s.types('xhigh')), nothing('this model can lose its prompt cache with each new one'))
+  // Nobody chose an effort where the model changed and came back.
+  const back = await talk()
+  await list(back)
+  for (const [from, to] of [[OPUS, FABLE], [FABLE, OPUS]]) await back.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'sdk', requested_model: to, from_model: from, to_model: to }, async () => ({}))
+  assert.notEqual(await back.line(), theirs)
+  assert.equal(await back.says('sonnet: more'), 'medium')
   // The answer changes nothing of what the next prompt gets.
   const s = await talk()
   await s.fire('command.run', { command: 'model-router', args: '' })

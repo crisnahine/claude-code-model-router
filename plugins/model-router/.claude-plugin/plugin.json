@@ -97,7 +97,7 @@
     "prompt_effort": {
       "type": "string",
       "title": "Medium effort for ordinary prompts",
-      "description": "on: in a session above medium effort a small request to Sonnet sorts each prompt. An ordinary one runs at medium, and a hard one at your session's effort. A level you choose with /effort stays for that conversation. off: every prompt runs at your session's effort.",
+      "description": "on: in a session above medium effort a small request to Sonnet sorts each prompt. An ordinary one runs at medium, and a hard one at your session's effort. A level you choose with /effort stays for that session. off: every prompt runs at your session's effort.",
       "default": "off",
       "options": [
         "off",

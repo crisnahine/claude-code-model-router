@@ -1167,6 +1167,8 @@ def prompt_effort(h):
     first, _, chosen = asks("list", "/effort xhigh", "list more")
     yield "a level typed with /effort stands from then on", [went(first), went(chosen)] == [[sorter, *main("medium")], main("xhigh")]
     yield "also once the conversation is resumed", [went(turn) for turn in asks("list", args=["--continue", *xhigh])] == [main("xhigh")]
+    given = asks("/effort xhigh", "/effort auto", "design")[-1]
+    yield "`/effort auto` puts the session at the model's default, medium, where nothing is sorted", went(given) == main("medium")
     if os.name == "nt":
         return
     h.terminal(f"{GO} list", f"{GO} design", "/effort xhigh", f"{GO} list more", options=on, sorts=sorts, settings={"modelSettings": {"opus": {"effortLevel": "xhigh"}}})
