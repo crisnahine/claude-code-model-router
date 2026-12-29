@@ -4802,24 +4802,30 @@ function heard({ commands, at }, rows) {
   return { rest: rows.filter((_, n) => bare2[n] && !own2.has(bare2[n])), says };
 }
 var LEFT_OUT = /^(?:#|\u2139) (?:skipped|todo) [1-9]/m;
-function wayOf({ commands, at }) {
+function waysOf({ commands, at }) {
   const isAway = commands.slice(at).some((command) => command.isAway);
-  const way = [];
-  let [isIn, isAfter, isCaught, level] = [true, false, false, Infinity];
+  const ways = [[]];
+  let [isIn, isAfter, isCaught, isForAll, level] = [true, false, false, false, Infinity];
   for (let n = at + 1; n < commands.length; n++) {
     const { then, depth = 0 } = commands[n - 1];
     const { words: words2 } = commands[n];
     isCaught ||= then === "$(" && depth <= level;
     const isEcho = isCaught && ECHOES.test(words2[0] ?? "") && words2.some((word2) => word2.includes("$"));
     const isNew = then !== "|" && (depth <= level || !isIn);
-    if (isNew) isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
-    else if (then === "|") isIn ||= depth < level;
-    if (isNew) isAfter = !isIn;
+    if (isNew) {
+      isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
+      [isAfter, isForAll] = [!isIn, false];
+      if (isIn) ways.push([]);
+    } else if (then === "|") {
+      isIn ||= depth < level;
+      isForAll ||= depth < (commands[n - 2]?.depth ?? 0);
+    }
     level = isNew && isIn ? commands[n].depth ?? depth : Math.min(level, depth);
-    if (isIn && !isEcho) way.push({ line: words2.join(" "), isAfter });
+    if (isIn && !isEcho) for (const way of isForAll ? ways : ways.slice(-1)) way.push({ line: words2.join(" "), isAfter });
   }
-  return way;
+  return ways;
 }
+var isTelling = (picks) => picks.some(isSeeking) && picks.every((one) => isSeeking(one) || REWRITES.test(one));
 function showsPass(check, output) {
   const { commands, at } = check;
   const text2 = plain2(output).replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(PASSED, "").replace(LAST_COUNT, " ?").trimEnd();
@@ -4831,10 +4837,11 @@ function showsPass(check, output) {
   if (PERSISTED.test(output) || says === false || FAILED.some((one) => one.test(shown2))) return false;
   if (says && !check.isElse) return true;
   if ([...LACKING, ...CUT_OFF].some((one) => one.test(shown2)) || isShort2(rest) || LEFT_OUT.test(shown2) && !RAN.test(shown2)) return false;
-  const [isAway, way] = [commands.slice(at).some((command) => command.isAway), wayOf(check)];
+  const [isAway, ways] = [commands.slice(at).some((command) => command.isAway), waysOf(check)];
+  const way = ways.flat();
   const pipe = way.map(({ line }) => line);
   const picks = pipe.filter((one) => !HANDS_ON.test(one));
-  if (check.isMixed || pipe.some((one) => CUTS.test(one)) || picks.length && !(picks.some(isSeeking) && picks.every((one) => isSeeking(one) || REWRITES.test(one)))) return false;
+  if (check.isMixed || pipe.some((one) => CUTS.test(one)) || picks.length && !ways.some((one) => isTelling(one.map(({ line }) => line).filter((line) => !HANDS_ON.test(line))))) return false;
   const count2 = plain2(output).trim().split("\n").length;
   if (check.isOneOf && way.some(({ line, isAfter }) => isAfter && /^(?:tail|Select-Object|select)(?!\S)/i.test(line) && 2 * count2 >= rowsOf(line))) return false;
   const clear = rest.map((row) => CLEAR.some((one) => one.test(row)) && !SOME_BAD.test(row));
@@ -6853,7 +6860,7 @@ function sparedRun(setup, call, { facts, decision }, model) {
     reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
   };
 }
-function wayOf2(setup, { facts, decision: { action }, answer: answer2, ends: ends2, orElse, mayStay }) {
+function wayOf(setup, { facts, decision: { action }, answer: answer2, ends: ends2, orElse, mayStay }) {
   if (action === "deny") return "";
   const { reg, named: named4, input: { parent } } = setup;
   const goes = action === "rewrite" && answer2?.model;
@@ -6873,7 +6880,7 @@ function oneEnd(setup, call, routed3) {
   const listed5 = action === "keep" && answer2?.model;
   const lost = mayStay && !spared ? decision.model || decision.was : null;
   const [goes, closed] = [answer2?.model, closedName(setup, routed3)];
-  const moved = spared ? "" : wayOf2(setup, routed3);
+  const moved = spared ? "" : wayOf(setup, routed3);
   const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, "")}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason;
   return {
     action: decision.isHeld || listed5 ? "rewrite" : action,

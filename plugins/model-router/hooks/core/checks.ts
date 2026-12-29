@@ -741,27 +741,35 @@ function heard({ commands, at }: Check, rows: readonly string[]): { rest: readon
 
 /** Node's word on tests that tested nothing: beside it, one on those that ran has to show, which `tail -5` cuts off. */
 const LEFT_OUT = /^(?:#|\u2139) (?:skipped|todo) [1-9]/m
-/** What the output of a check went through: the rest of its pipe, what stands behind the brackets, the branch or the loop around it, or what shows the file
- *  or the variable it went to. `isAfter`: other commands print into that one too. */
-function wayOf({ commands, at }: Check): { line: string; isAfter: boolean }[] {
+type Way = { line: string; isAfter: boolean }[]
+/** What the output of a check went through: the rest of its pipe with what stands behind the brackets, the branch or the loop around it, and the same for each
+ *  command that shows the file or the variable it went to. `isAfter`: other commands print into that one too. */
+function waysOf({ commands, at }: Check): Way[] {
   const isAway = commands.slice(at).some(command => command.isAway)
-  const way: { line: string; isAfter: boolean }[] = []
-  let [isIn, isAfter, isCaught, level] = [true, false, false, Infinity]
+  const ways: Way[] = [[]]
+  let [isIn, isAfter, isCaught, isForAll, level] = [true, false, false, false, Infinity]
   for (let n = at + 1; n < commands.length; n++) {
     const { then, depth = 0 } = commands[n - 1]!
     const { words } = commands[n]!
     isCaught ||= then === '$(' && depth <= level
     const isEcho = isCaught && ECHOES.test(words[0] ?? '') && words.some(word => word.includes('$'))
     const isNew = then !== '|' && (depth <= level || !isIn)
-    if (isNew) isIn = isEcho || (isAway && SHOWS.test(words[0] ?? ''))
-    else if (then === '|') isIn ||= depth < level
-    if (isNew) isAfter = !isIn
+    if (isNew) {
+      isIn = isEcho || (isAway && SHOWS.test(words[0] ?? ''))
+      ;[isAfter, isForAll] = [!isIn, false]
+      if (isIn) ways.push([])
+    } else if (then === '|') {
+      isIn ||= depth < level
+      isForAll ||= depth < (commands[n - 2]?.depth ?? 0) // behind brackets, which can hold more than one of them
+    }
     // One that shows a file can stand deeper than what is before it, as in `echo "$(tail -5 log)"`.
     level = isNew && isIn ? commands[n]!.depth ?? depth : Math.min(level, depth)
-    if (isIn && !isEcho) way.push({ line: words.join(' '), isAfter })
+    if (isIn && !isEcho) for (const way of isForAll ? ways : ways.slice(-1)) way.push({ line: words.join(' '), isAfter })
   }
-  return way
+  return ways
 }
+/** Whether filters that a check's output went through can't have cut a failure off. */
+const isTelling = (picks: readonly string[]): boolean => picks.some(isSeeking) && picks.every(one => isSeeking(one) || REWRITES.test(one))
 
 /** Whether the output of a check whose exit code is lost, or that may not have run, shows plainly that it passed. */
 function showsPass(check: Check, output: string): boolean {
@@ -775,10 +783,11 @@ function showsPass(check: Check, output: string): boolean {
   if (PERSISTED.test(output) || says === false || FAILED.some(one => one.test(shown))) return false
   if (says && !check.isElse) return true
   if ([...LACKING, ...CUT_OFF].some(one => one.test(shown)) || isShort(rest) || (LEFT_OUT.test(shown) && !RAN.test(shown))) return false
-  const [isAway, way] = [commands.slice(at).some(command => command.isAway), wayOf(check)]
+  const [isAway, ways] = [commands.slice(at).some(command => command.isAway), waysOf(check)]
+  const way = ways.flat()
   const pipe = way.map(({ line }) => line)
   const picks = pipe.filter(one => !HANDS_ON.test(one))
-  if (check.isMixed || pipe.some(one => CUTS.test(one)) || (picks.length && !(picks.some(isSeeking) && picks.every(one => isSeeking(one) || REWRITES.test(one))))) return false
+  if (check.isMixed || pipe.some(one => CUTS.test(one)) || (picks.length && !ways.some(one => isTelling(one.map(({ line }) => line).filter(line => !HANDS_ON.test(line)))))) return false
   // An end that is all the output of several checks can leave out the first of them. Blank rows at either end are gone from what is here.
   const count = plain(output).trim().split('\n').length
   if (check.isOneOf && way.some(({ line, isAfter }) => isAfter && /^(?:tail|Select-Object|select)(?!\S)/i.test(line) && 2 * count >= rowsOf(line))) return false
