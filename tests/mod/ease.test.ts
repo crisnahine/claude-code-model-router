@@ -453,16 +453,16 @@ test('/model-router says what the option does with the next prompt, and why wher
     await before(s)
     return s.line()
   }
-  const acts = 'Prompt effort is `on`: an ordinary prompt runs at `medium`, and a hard one at `xhigh`.'
+  const acts = 'Prompt effort is `on`: an ordinary prompt runs at `medium` at most. Any other has the effort it would have without the option, which is `xhigh` on Opus.'
   const saved = { settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'xhigh' } } } } }
   assert.deepEqual([await line(saved, () => {}), await line(), await line({ options: always })], [acts, acts, acts])
   assert.equal(await line({ options: { ...on, prompt_effort: 'off' } }), undefined)
   assert.equal(await line({ options: { ...on, routing_mode: 'off' } }), undefined)
   assert.equal(await line({ effort: 'medium' }), 'Prompt effort is `on`, which acts only above `medium` effort.')
-  const theirs = 'Prompt effort is `on`. You chose the effort of this conversation yourself, so no prompt changes it. The option acts again in your next session.'
+  const theirs = 'Prompt effort is `on`. You chose the effort of this conversation yourself, so the option leaves it alone until `/effort auto` or a new session.'
   assert.equal(await line({}, s => s.types('xhigh')), theirs)
   assert.equal(await line({}, async s => { await list(s); await s.types('max'); s.engine.effort = 'max'; await list(s) }), theirs)
-  const nothing = (why: string) => `Prompt effort is \`on\`, but no prompt changes the effort here, since ${why}.`
+  const nothing = (why: string) => `Prompt effort is \`on\`, but it leaves the effort alone here, since ${why}.`
   for (const [how, why] of [
     [{ model: 'claude-opus-5' }, 'this model can lose its prompt cache with each new one'], [{ env: { CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1' } }, 'this model can lose its prompt cache with each new one'],
     [{ settings: { policy: { effortLevel: 'xhigh' } } }, 'your organization set it'], [{ settings: { policy: { deniedModels: ['sonnet'] } } }, 'Sonnet, which sorts them, is blocked'],
@@ -480,7 +480,7 @@ test('/model-router says what the option does with the next prompt, and why wher
   assert.equal(await line({}, async s => { await s.types('xhigh'); await s.clear(); await s.rest() }), theirs)
   assert.equal(await line({}, s => s.row(typedRow('xhigh'))), theirs)
   // An organization's level that the person went above is none that holds them.
-  assert.match((await line({ settings: { policy: { effortLevel: 'high' } } }))!, /a hard one at `xhigh`/)
+  assert.match((await line({ settings: { policy: { effortLevel: 'high' } } }))!, /`xhigh` on Opus/)
   // What stands over the option on this model comes before their choice, which `/effort auto` couldn't undo.
   assert.equal(await line({ model: 'claude-opus-5' }, s => s.types('xhigh')), nothing('this model can lose its prompt cache with each new one'))
   // Nobody chose an effort where the model changed and came back.

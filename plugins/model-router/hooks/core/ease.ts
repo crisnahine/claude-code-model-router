@@ -41,10 +41,10 @@ const SINCE = {
 /** How the option stands for this conversation, whose own effort is `effort`, in a line for the person. */
 export function easeText(setup: Setup, held: Held | null, effort: string | null): string {
   const is = 'Prompt effort is `on`'
-  if (held === 'theirs') return `${is}. You chose the effort of this conversation yourself, so no prompt changes it. The option acts again in your next session.`
+  if (held === 'theirs') return `${is}. You chose the effort of this conversation yourself, so the option leaves it alone until \`/effort auto\` or a new session.`
   if (held === 'low') return `${is}, which acts only above \`${EASED}\` effort.`
   const own = setup.reg.family(setup.input.sessionModel)
   const why = own && held ? SINCE[held] : unsortable(setup)
-  return why ? `${is}, but no prompt changes the effort here, since ${why}.`
-    : `${is}: an ordinary prompt runs at \`${EASED}\`, and a hard one at \`${effort}\`.`
+  return why ? `${is}, but it leaves the effort alone here, since ${why}.`
+    : `${is}: an ordinary prompt runs at \`${EASED}\` at most. Any other has the effort it would have without the option, which is \`${effort}\` on ${titled(own!)}.`
 }
