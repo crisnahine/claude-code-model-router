@@ -15,6 +15,7 @@ from pathlib import Path
 from support import ROOT
 
 sys.path.insert(0, str(ROOT / "tools"))
+import facts  # noqa: E402
 import live_probe  # noqa: E402
 import skill_probe  # noqa: E402
 from headless import VERSION_TIMEOUT  # noqa: E402
@@ -105,6 +106,7 @@ class PluginVersion(unittest.TestCase):
             self.assertEqual(self.run_check(), (0, f"Version {version} is new.\n"))
 
 
+PROBES = ["python tools/live_probe.py", "python tools/skill_probe.py", "python tools/live_check.py --scripted"]
 # Each gate as CI runs it, by job. The docs check and the benchmarks page's check run inside the unit tests.
 GATES = {
     "version": ['python3 tools/plugin_version.py "origin/$BASE"', 'python3 tools/won.py --release "origin/$BASE"'],
@@ -115,14 +117,15 @@ GATES = {
     "typecheck": ["sh tests/mod/typecheck.sh"],
     "validate": ["claude plugin validate --strict .", "claude plugin validate --strict plugins/model-router",
                  "claude plugin test plugins/model-router"],
-    "probe": ["python tools/live_probe.py", "python tools/skill_probe.py", "python tools/live_check.py --scripted"] * 2
-        + ["""node --experimental-strip-types --test --test-concurrency="$(node -p 'os.availableParallelism()')" "tests/mod/*.test.ts\""""],
+    "probe": [*PROBES, "python tools/facts.py planted-programs", *PROBES,
+        """node --experimental-strip-types --test --test-concurrency="$(node -p 'os.availableParallelism()')" "tests/mod/*.test.ts\""""],
     "facts": ["python3 tools/facts.py"],
     "live": ["python tools/live_check.py --shell powershell", "python tools/live_check.py --shell bash"],
 }
 # Every condition in the workflows, by job. A job or a step that is skipped counts as passed on GitHub.
 CONDITIONS = [
     ("ci.yml", "version", "github.event_name == 'pull_request'"),
+    ("ci.yml", "probe", "runner.os == 'macOS'"),  # the one case of the facts that finds more where `sh` is Bash
     *[("ci.yml", "probe", "success() || failure()")] * 4,  # the oldest version is probed also where the newest failed
     ("ci.yml", "probe", "(success() || failure()) && runner.os == 'macOS'"),  # the other two have a job of their own for the mod tests
     ("ci.yml", "live", "github.event_name == 'workflow_dispatch' && inputs.live"),
@@ -227,7 +230,7 @@ class Workflows(unittest.TestCase):
         for name in MATRICES:
             self.assertIn("    runs-on: ${{ matrix.os }}\n", jobs[name])
         systems = {name: re.findall(r"^    runs-on: (.*)$", text, re.M) for name, text in jobs.items() if name not in MATRICES}
-        self.assertEqual({name: found for name, found in systems.items() if found != ["ubuntu-latest"]}, {"facts": ["macos-latest"], "live": ["windows-latest"]})
+        self.assertEqual({name: found for name, found in systems.items() if found != ["ubuntu-latest"]}, {"live": ["windows-latest"]})
         self.assertEqual(re.findall(r"python-version: (.*)", jobs["test"]), ["${{ matrix.python }}"])
         self.assertEqual(re.findall(r"node-version: (.*)", jobs["mod"]), ["${{ matrix.node }}"])
         nodes = {(name, job): re.findall(r'node-version: "(.*)"', text) for name in self.workflows() for job, text in self.jobs(name).items()}
@@ -258,8 +261,8 @@ class Workflows(unittest.TestCase):
         self.assertIn("          EVENT: ${{ github.event_name }}\n", job)
         # Each version gets every check, and nothing changes it meanwhile.
         steps = re.findall(r"^        run: ((?:npm|python) .*)$", job, re.M)
-        checks = GATES["probe"][:3]
-        self.assertEqual(steps, ["npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}", *checks, "npm install -g @anthropic-ai/claude-code@${{ env.OLDEST }}", *checks])
+        self.assertEqual(steps, ["npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}", *PROBES, "python tools/facts.py planted-programs",
+                                 "npm install -g @anthropic-ai/claude-code@${{ env.OLDEST }}", *PROBES])
 
     def test_every_action_is_pinned_to_a_commit(self):
         used = [(path.name, line) for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
@@ -356,7 +359,8 @@ class Workflows(unittest.TestCase):
         skill = len(skill_probe.sessions("x")) * skill_probe.SESSION_TIMEOUT + VERSION_TIMEOUT
         # The live probe's five passes, with the version calls and the four that install the plugins of each crew pass, then the live check.
         live = 6 * live_probe.SESSION_TIMEOUT + 10 * VERSION_TIMEOUT
-        self.assertGreaterEqual(limit["probe"], 2 * (live + skill) + 900 + 300)  # one round for each version, then the mod tests
+        planted = 2 * 3 * facts.SESSION_TIMEOUT
+        self.assertGreaterEqual(limit["probe"], 2 * (live + skill) + planted + 900 + 300)  # one round for each version, a case of the facts, then the mod tests
         self.assertGreaterEqual(limit["node18"], skill + 300)
 
     def test_every_job_has_a_time_limit(self):
