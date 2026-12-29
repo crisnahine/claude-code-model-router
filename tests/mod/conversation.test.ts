@@ -1647,6 +1647,15 @@ test('/model-router says how the option stands for this conversation, and why wh
     await goes(freed)
     assert.equal(await line(freed), WENT)
   }
+  // In mid-turn the turn goes on where it was, so its prompt stays the reason.
+  const full = await talk({ answers })
+  await full.prompt('design it')
+  await full.fire('turn.start', { text: 'design it', turnId: 'x' })
+  await full.asks({ index: 0, turnId: 'x' })
+  await full.fire('session.compact', { trigger: 'auto', messages: [] }, async () => ({ messages: [] }))
+  await full.asks({ index: 1, turnId: 'x' })
+  await full.ends('x')
+  assert.equal(await line(full), HARD)
   // Only the session's own model fails here, and the fallback answers.
   const falls = await resumed({ answers })
   await falls.prompt('design it')
