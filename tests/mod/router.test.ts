@@ -3354,11 +3354,11 @@ test('the pane shows what a run came to, one that a message wakes at work again,
 const up = (s: Awaited<ReturnType<typeof play>>): boolean[] => s.engine.panes.map(({ isPlaced }) => isPlaced)
 
 /** The pane's button of that name, as it is drawn now. */
-async function buttonOf(s: Awaited<ReturnType<typeof play>>, key: string): Promise<any> {
+async function buttonOf(s: Awaited<ReturnType<typeof play>>, key: string, surface = 'terminal', bodyRows = 40): Promise<any> {
   const buttons = (node: any): any[] => (Array.isArray(node) ? node.flatMap(buttons) : node?.props ? [...(node.type === 'Button' ? [node.props] : []), ...buttons(node.props.children)] : [])
-  s.$.ui.resolve = () => Object.fromEntries(['Box', 'Text', 'Button', 'Client'].map(type => [type, (props: object) => ({ type, props })]))
-  const pane = await s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface: 'terminal', props: { placement: 'dock', bodyColumns: 80, scroll: { offset: 0, bodyRows: 40 }, view: {} } })
-  return buttons(pane).find(button => button.key.replace(/^(route)-.*/, '$1') === key)
+  s.$.ui.resolve = () => Object.fromEntries(['Box', 'Text', 'Button', 'Client', 'Svg'].map(type => [type, (props: object) => ({ type, props })]))
+  const pane = await s.fire('ui.render', { component: 'Pane', requestId: 'model-router', surface, props: { placement: 'dock', bodyColumns: 80, scroll: { offset: 0, bodyRows }, view: {} } })
+  return buttons(pane).find(button => button.key.replace(/^(route|hour)-.*/, '$1') === key)
 }
 const pressClose = async (s: Awaited<ReturnType<typeof play>>): Promise<void> => (await buttonOf(s, 'close')).onPress()
 
@@ -3377,6 +3377,21 @@ async function pressed(options: Record<string, string> = {}) {
   }
   return { s, press }
 }
+
+test('a press on an hour brings its agents into view, in the desktop app too, which first has to be moved to the end', async () => {
+  const s = await play({ isInteractive: true })
+  for (let count = 0; count < 14; count++) await s.agent({ model: 'haiku' })
+  await drawn(s)
+  const moves: unknown[] = []
+  s.$.ui.scroll = async ({ to }: { to: unknown }) => { moves.push(to === 'end' ? to : 'the hour') }
+  for (const [surface, taken] of [['terminal', ['the hour']], ['vscode', ['the hour']], ['desktop', ['end', 'the hour', 'the hour']]] as const) {
+    const press = async (): Promise<void> => (await buttonOf(s, 'hour', surface, 16)).onPress()
+    await press()
+    await new Promise(done => setTimeout(done, 500))
+    assert.deepEqual(moves.splice(0), taken, surface)
+    await press()
+  }
+})
 
 test('a button of the pane says so where it changed nothing or where something changes only later, and else the pane shows what it did', async () => {
   const { s, press } = await pressed({ max_tier: 'opus' })

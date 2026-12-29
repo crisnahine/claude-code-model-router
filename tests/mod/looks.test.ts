@@ -224,7 +224,7 @@ test('in the desktop app each picture stands in a box of its size, so that the p
       const drawn = (part: number): number => high * (isWhole ? (columns + part - 2) * WIDE / own : 1)
       const where = `${look.name}, ${count} agents, ${columns} columns: ${props.minHeight} for ${own}x${high}`
       assert.ok(type === 'Box' && props.minHeight * HIGH >= drawn(1) - 0.01 && props.minHeight * HIGH <= drawn(1) + 1, where)
-      if (!isWhole) assert.ok(props.minWidth * WIDE >= own - 0.01 && props.flexShrink === 0, where)
+      if (!isWhole) assert.ok(props.minWidth * WIDE >= own - 0.01 && props.flexShrink === 0 && props.justifyContent === 'center', where)
     }
     const inCode = appPane(kit(), given, 'vscode', columns) as any
     assert.ok(heldIn(inCode).every(([box]) => box === inCode || box.props.minHeight === undefined), look.name)
