@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawnSync } from 'node:child_process'
+import { readFileSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { afterEach } from 'node:test'
 import { host, moment, table, watched } from './host.ts'
 import type { EventName, EventOf } from 'claude-code'
@@ -130,7 +132,13 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const { detect } = $.vcs
   // However a path is spelled, it is one folder to Git. A worktree's file names its main copy as Git spells it.
   const isCopy = (path: string): boolean => [...engine.copies.values()].some(copy => slashed(disk(copy)) === slashed(disk(path)))
-  const branchOf = (path: string): string | null => { try { return git(disk(path), 'symbolic-ref', '-q', '--short', 'HEAD').trim() } catch { return null } }
+  /** Read from the file that Git keeps it in, since Claude Code asks for it all the time and a process for each would be most of what a test takes. */
+  const branchOf = (path: string): string | null => {
+    const [at, link] = [join(disk(path), '.git'), statSync(join(disk(path), '.git'), { throwIfNoEntry: false })]
+    if (!link) return null
+    const folder = link.isDirectory() ? at : resolve(disk(path), /^gitdir: (.*)/.exec(readFileSync(at, 'utf8'))![1]!)
+    return /^ref: refs\/heads\/(.*)/.exec(readFileSync(join(folder, 'HEAD'), 'utf8'))?.[1] ?? null
+  }
   // On a branch with any other sign in its name Claude Code tells neither that nor the commit.
   const isTold = (path: string): boolean => /^[\w./@+-]*$/.test(branchOf(path) ?? '')
   $.vcs.detect = async (how: Input) => (isCopy(how.path) ? { vcs: 'git', root: how.path, mainRoot: `${machine.windows?.git ?? top}/repo`, branch: isTold(how.path) ? branchOf(how.path) : null } : detect(how))

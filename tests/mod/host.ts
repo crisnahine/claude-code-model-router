@@ -1,9 +1,8 @@
 // What a mod reads this machine through, as Claude Code answers it: real files under a temporary folder, with settings, variables and
 // a store the test sets.
-import { execFileSync } from 'node:child_process'
 import { readdirSync, readFileSync, realpathSync, statSync, lstatSync } from 'node:fs'
 import { join, win32 } from 'node:path'
-import { disk as machine } from './disk.ts'
+import { disk as machine, gitInit } from './disk.ts'
 import { ROOT, SLOWDOWN } from './load.ts'
 
 const { slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
@@ -89,7 +88,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   }
   const place = (path: string): string => (windows ? win32 : { join }).join(top, path)
   const landed = (path: string): string => (!windows ? realpathSync(path) : windows.real ? win32.join(windows.real, realpathSync(disk(path)).slice(base.length)) : win32.resolve(path))
-  if (git) execFileSync('git', ['init', '-q', '-b', 'main', join(base, 'repo')])
+  if (git) gitInit(join(base, 'repo'))
   const reads: string[] = []
   const store = table()
   const info = (path: string, resolved = false) => {

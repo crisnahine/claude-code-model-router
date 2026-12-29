@@ -1,5 +1,6 @@
 // A machine's files in a temporary folder of their own, one for the tests of the mod's reader and those of the settings hooks'.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -35,6 +36,23 @@ export function disk(files: Readonly<Record<string, unknown>> = {}, folders: rea
 export function gitCopy(folder: string): void {
   for (const name of ['objects', 'refs']) mkdirSync(join(folder, '.git', name), { recursive: true })
   writeFileSync(join(folder, '.git/HEAD'), 'ref: refs/heads/main\n')
+}
+
+/** Fills `folder` with a copy of what `make` puts into an empty one, which it does once for each `kind`: on Windows every Git process takes its time. */
+export function copyOf(kind: string, folder: string, make: (folder: string) => void): void {
+  const first = join(top, `kind-${kind}`)
+  if (!existsSync(first)) {
+    mkdirSync(first)
+    make(first)
+  }
+  cpSync(first, folder, { recursive: true })
+}
+
+/** Makes the folder a repository as `git init` does, on the branch main, without the samples of hooks that Git puts there. */
+export function gitInit(folder: string): void {
+  const init = (at: string): void => { execFileSync('git', ['init', '-q', '--template=', '-b', 'main', at]) }
+  if (existsSync(join(folder, '.git'))) init(folder)
+  else copyOf('init', folder, init)
 }
 
 /** Has Git refuse each repository as another user's while `run` goes, by the switch of its own tests. No settings of the machine make an exception. */
