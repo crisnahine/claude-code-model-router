@@ -369,16 +369,17 @@ HELD = {"high": ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "cla
 
 @case
 def run_effort(h):
-    """From Fable 5.1, Mythos 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code sends each request of an agent's run at the effort of the first, whatever a mod returns for a later one. A message that reaches it at work changes nothing. A skill that it runs ends that, whether it names an effort or not, and so does a `SubagentStop` hook that sends it on. An older model gets the effort of each, and so does any with experimental betas off."""
+    """From Fable 5.1, Mythos 5.2, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code sends each request of an agent's run at the effort of the first, whatever a mod returns for a later one. A message that reaches it at work changes nothing, and one after it ended starts another run. A skill that it runs ends that, whether it names an effort or not, and so does a `SubagentStop` hook that sends it on. An older model gets the effort of each, and so does any with experimental betas off."""
     lowers = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId && e.index > 0 ? { ...e, effort: 'low' } : e) }) }"
     for model, later in ((model, later) for later, models in HELD.items() for model in models):
         ran = h.session(agent("A"), model=model, args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), shell("echo 2")]})
         yield f"{model} goes on at {later}", ran.efforts("A") == ["high", later, later]
     ran = h.session(agent("A"), args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), shell("echo 2")]}, env={"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"})
     yield "with experimental betas off each request has its own", ran.efforts("A") == ["high", "low", "low"]
-    h.put("work/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: d\n---\nGo on.\n")
-    ran = h.session(agent("A"), args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), skill("tidy"), shell("echo 2")]})
-    yield "a skill with no effort that the agent runs ends that", ran.efforts("A") == ["high", "high", "low", "low"]
+    for name, line in (("tidy", ""), ("medium", "effort: medium\n")):
+        h.put(f"work/.claude/skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: d\n{line}---\nGo on.\n")
+        ran = h.session(agent("A"), args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), skill(name), shell("echo 2")]})
+        yield f"a skill with {'an' if line else 'no'} effort that the agent runs ends that", ran.efforts("A") == ["high", "high", "low", "low"]
     once = "if [ -e ../stopped ]; then exit 0; fi; touch ../stopped; echo '{\"decision\": \"block\", \"reason\": \"Go on.\"}'"
     ran = h.session(agent("A"), args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1")]}, settings={"hooks": {"SubagentStop": [{"hooks": [{"type": "command", "command": once}]}]}})
     yield "so does a SubagentStop hook that sends it on", ran.efforts("A") == ["high", "high", "low"]
@@ -387,6 +388,9 @@ def run_effort(h):
                     agents={"A": [shell("echo 1"), shell("sleep 3"), shell("echo 2"), shell("echo 3")]})
     has = ["Go on." in said_in(row) for row in ran.of("A")]
     yield "a message that reaches it at work doesn't", ran.efforts("A") == ["high"] * 5 and has[0] is False and has[-1] is True
+    counts = "export const register = on => { let count = 0; on('turn.step', async function* ($, e, next) { return yield* next(e.agentId && count++ ? { ...e, effort: 'low' } : e) }) }"
+    ran = h.session(agent("A", name="worker"), told, shell("sleep 3"), args=["--effort", "high", "--allowedTools", "SendMessage", *h.mod("counts", counts)], agents={"A": [shell("echo 1")]})
+    yield "one to an agent that ended starts a run with an effort of its own", ran.efforts("A") == ["high", "high", "low"] and "Go on." in said_in(ran.of("A")[-1])
 
 
 @case
