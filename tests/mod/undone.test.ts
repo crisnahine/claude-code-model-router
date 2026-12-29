@@ -18,7 +18,8 @@ test('code that an agent puts back to a commit brings the ask, but not where it 
   const starts = (folder: string, onBranch = false): void => {
     const commit = (file: string, text: string, date: string, name: string): void => {
       writeFileSync(join(folder, 'src', file), text)
-      execFileSync('sh', ['-c', `git add -A; GIT_COMMITTER_DATE=${date}-01-01T00:00:00Z git ${me} commit -qm ${name}`], { cwd: folder })
+      // Git tidies up in the background after a commit, and a file that it takes away meanwhile ends the copy of this folder.
+      execFileSync('sh', ['-c', `git add -A; GIT_COMMITTER_DATE=${date}-01-01T00:00:00Z git ${me} -c maintenance.auto=false commit -qm ${name}`], { cwd: folder })
     }
     mkdirSync(join(folder, 'src'), { recursive: true })
     writeFileSync(join(folder, 'src/keep.ts'), 'keep')
