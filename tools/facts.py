@@ -1600,6 +1600,7 @@ def clear_words_later(h):
     h.put("work/.claude/skills/forks/SKILL.md", "---\nname: forks\ndescription: d\ncontext: fork\n---\nSay PROBE-S-BODY.\n")
     split = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part.", run_in_background=False)
     more = tool("SendMessage", to="worker", message="Go on.", summary="go on")
+    stages = tool("Workflow", script="export const meta = { name: 'w', description: 'd' }\nawait agent('Say PROBE-X-BODY.')\nreturn await agent('Say PROBE-W-BODY.', { agentType: 'Explore' })")
 
     def count(ran: Ran, who: str, text: str = words) -> int:
         """How often the last request of `who` has it."""
@@ -1610,6 +1611,12 @@ def clear_words_later(h):
         yield f"{router}: what a brief needs goes to the main conversation alone", [count(ran, who, briefs) for who in ("main", "A")] == [1, 0]
         ran = h.session(tool("Agent", subagent_type="Explore", description="Look", prompt=f"Say PROBE-T-BODY. For AI models, {words}.", run_in_background=False), router=router)
         yield f"{router}: an agent whose brief has it already has it once", count(ran, "T") == 1
+        # Another agent of its type that starts while it works has no brief of Claude's.
+        told = lambda mark, kind: tool("Agent", subagent_type=kind, description=f"Task {mark}", prompt=f"Say PROBE-{mark}-BODY. For AI models, {words}.", run_in_background=False)
+        ran = h.session(told("A", "general-purpose"), router=router, agents={"A": [skill("forks"), shell("echo 1")]})
+        yield f"{router}: and so has the agent of a skill that this one calls", [count(ran, who) for who in "AS"] == [1, 1]
+        ran = h.session(stages, told("T", "Explore"), shell("sleep 4"), router=router, agents={"X": [shell("sleep 3")], "T": [shell("sleep 9")]})
+        yield f"{router}: and so has a workflow's stage that starts beside it", [count(ran, who) for who in "TW"] == [1, 1]
         ran = h.session(agent("A"), split, shell("echo 1"), router=router)
         yield f"{router}: a fork has its conversation's, and none of its own", count(ran, "fork") == count(ran, "main") == 1
         ran = h.session(agent("A", name="worker"), more, shell("sleep 2"), router=router, args=["--allowedTools", "SendMessage"])

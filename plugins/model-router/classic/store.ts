@@ -30,6 +30,7 @@ export type Sent = Meant & {
   cap?: string // the max_tier it went out under
   note?: string // what Claude reads beside the result
   isTold?: true // its brief has the principle
+  takenBy?: string // the agent that has started and can be of this call
   agentId?: string // of a call in the background
   ranAs?: string // what that one said it would run on
 }

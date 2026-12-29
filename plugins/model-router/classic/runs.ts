@@ -60,6 +60,22 @@ async function isCalled({ input, agentId }: Hook, session: Session, name: string
   return calls.some(id => !failed.includes(id))
 }
 
+/** Whether the brief of the agent that starts has the principle. Where several calls wait nothing tells which is its own, so each has to have it.
+ *  One such call is then taken, or the next agent of the type, which can be a skill's or a workflow's, would pass for it. */
+async function isTold({ store, input, agentId }: Hook, session: Session, name: string): Promise<boolean> {
+  const waits = (was: Session): [string, Sent][] => callsOf(was, agentId, name).filter(([, one]) => !one.takenBy || one.takenBy === agentId)
+  if (!waits(session).some(([, one]) => one.isTold)) return false
+  const failed = failedIn(await logOf(input.transcript_path, 0, TAIL))
+  let all = false
+  await store.edit(was => {
+    const left = waits(was).filter(([id]) => !failed.includes(id))
+    const taken = left.find(([, one]) => one.isTold)
+    all = !!taken && left.every(([, one]) => one.isTold)
+    return taken ? { ...was, sent: { ...was.sent, [taken[0]]: { ...taken[1], takenBy: agentId! } } } : was
+  })
+  return all
+}
+
 export async function agentStarts(hook: Hook): Promise<Answer> {
   const { store, agentId } = hook
   const { world: { options: { mode, verifyGate } }, session } = await look(hook)
@@ -74,10 +90,8 @@ export async function agentStarts(hook: Hook): Promise<Answer> {
   // where nothing tells of its end, `Stop` looks for its work.
   const isSkills = session.forks && type === null && !isContinued && !await isCalled(hook, session, name)
   if (isSkills) await store.edit(was => ({ ...was, forks: false, book: { ...was.book, runs: started(was.book.runs, agentId!, { task: null }) } }))
-  // Where several wait, nothing tells which one this is.
-  const calls = callsOf(session, agentId, type ?? name)
-  const isTold = calls.length > 0 && calls.every(([, one]) => one.isTold)
-  const note = mode !== 'auto' || name === 'fork' || isContinued ? null : isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate, isTold)
+  if (mode !== 'auto' || name === 'fork' || isContinued) return null
+  const note = isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate, await isTold(hook, session, type ?? name))
   return note ? { said: [note] } : null
 }
 

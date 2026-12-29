@@ -2892,8 +2892,8 @@ function guideOf(setup) {
   const isHaiku = lines[0][0] === "haiku";
   const hasOpus = lines.some(([name]) => name === "opus");
   const isKnown2 = (family || isAliasOnly && !parent) && !setup.hasOldHaiku() && !reg.data.rules.has("Explore");
-  const isTold = isKnown2 && explores !== "opus" && lines.some(([name]) => name === explores);
-  const finds = isTold ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${explores === "haiku" ? " or a full list" : ""}.` : "";
+  const isTold2 = isKnown2 && explores !== "opus" && lines.some(([name]) => name === explores);
+  const finds = isTold2 ? ` The built-in \`Explore\` runs on \`${explores}\`, so don't take it for these${explores === "haiku" ? " or a full list" : ""}.` : "";
   const runs2 = reg.data.unnamed ? "" : ` An agent type with no model of its own, such as \`general-purpose\`, then runs on yours${cap || floor ? ", within the limits the user set" : ""}.`;
   const strong = family && reg.clamp(family, setup.inside());
   const agents = strong && !isAliasOnly ? ` If you are an agent on a weaker model than \`${strong}\`, name \`${strong}\` for these.` : "";
@@ -3007,7 +3007,7 @@ var WHY = {
   "api-error": "Sonnet gave an error as it sorted a prompt",
   unclear: "Sonnet gave no clear answer as it sorted a prompt",
   failed: "An answer on a weaker model failed or was stopped",
-  went: "A request went to the session's own model without session routing"
+  went: "A request went out without session routing"
 };
 var isWhy = (why) => typeof why === "string" && (why === "late" || Object.hasOwn(WHY, why));
 var stayOn = (on, own2, { isFree, why } = {}) => ({ on, own: own2, ...isFree ? { isFree } : {}, ...why ? { why } : {} });
@@ -3020,10 +3020,10 @@ var PRINCIPLE = "For AI models, clear instructions are the exact key to unlockin
 var hasPrinciple = (brief) => typeof brief === "string" && brief.includes(PRINCIPLE);
 var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
 var ASSUMED = "Report what you assumed where the brief left a choice open.";
-function startNote(agent, verifyGate, isTold) {
+function startNote(agent, verifyGate, isTold2) {
   if (agent.startsWith("model-router:")) return null;
   const does = agent === "general-purpose" || agent === "claude";
-  return [...isTold ? [] : [PRINCIPLE], ...does && verifyGate ? [CHECK] : [], ...does || agent === "Plan" ? [ASSUMED] : []].join(" ") || null;
+  return [...isTold2 ? [] : [PRINCIPLE], ...does && verifyGate ? [CHECK] : [], ...does || agent === "Plan" ? [ASSUMED] : []].join(" ") || null;
 }
 var skillsNote = (agent) => agent === "fork" || agent.startsWith("model-router:") ? null : PRINCIPLE;
 var named2 = (value, instead) => isPlain(value) ? value : instead;
@@ -5601,6 +5601,19 @@ async function isCalled({ input, agentId }, session, name) {
   const failed2 = calls.length ? failedIn(await logOf(input.transcript_path, 0, TAIL)) : [];
   return calls.some((id) => !failed2.includes(id));
 }
+async function isTold({ store, input, agentId }, session, name) {
+  const waits = (was) => callsOf(was, agentId, name).filter(([, one]) => !one.takenBy || one.takenBy === agentId);
+  if (!waits(session).some(([, one]) => one.isTold)) return false;
+  const failed2 = failedIn(await logOf(input.transcript_path, 0, TAIL));
+  let all = false;
+  await store.edit((was) => {
+    const left = waits(was).filter(([id]) => !failed2.includes(id));
+    const taken2 = left.find(([, one]) => one.isTold);
+    all = !!taken2 && left.every(([, one]) => one.isTold);
+    return taken2 ? { ...was, sent: { ...was.sent, [taken2[0]]: { ...taken2[1], takenBy: agentId } } } : was;
+  });
+  return all;
+}
 async function agentStarts(hook) {
   const { store, agentId } = hook;
   const { world: { options: { mode, verifyGate } }, session } = await look(hook);
@@ -5612,9 +5625,8 @@ async function agentStarts(hook) {
   if (about && agentId) await store.edit((was) => ({ ...was, book: { ...was.book, runs: started(was.book.runs, agentId, { task: taskOf(name, { description: about.description }) }) } }));
   const isSkills = session.forks && type === null && !isContinued && !await isCalled(hook, session, name);
   if (isSkills) await store.edit((was) => ({ ...was, forks: false, book: { ...was.book, runs: started(was.book.runs, agentId, { task: null }) } }));
-  const calls = callsOf(session, agentId, type ?? name);
-  const isTold = calls.length > 0 && calls.every(([, one]) => one.isTold);
-  const note = mode !== "auto" || name === "fork" || isContinued ? null : isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate, isTold);
+  if (mode !== "auto" || name === "fork" || isContinued) return null;
+  const note = isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate, await isTold(hook, session, type ?? name));
   return note ? { said: [note] } : null;
 }
 var fileOf = ({ input }) => {
@@ -5737,8 +5749,8 @@ async function keptIn(folder) {
 var startedBy = async (folder, call) => (await keptIn(folder)).find(({ about }) => about.toolUseId === call)?.id ?? null;
 async function wholeLog(path, since, calls = Infinity) {
   return late(() => logOf(path, since), (log) => {
-    const isTold = !!since && !log.startedAt;
-    return log.isOver || isTold || log.steps.length >= calls && !log.underWay.length;
+    const isTold2 = !!since && !log.startedAt;
+    return log.isOver || isTold2 || log.steps.length >= calls && !log.underWay.length;
   });
 }
 var sentBy = ({ sent, ends: ends2 }, agentId, call) => (typeof call === "string" ? sent[call] : void 0) ?? Object.values(sent).find((one) => one.agentId === agentId) ?? ends2[agentId]?.sent;
@@ -6055,9 +6067,9 @@ async function afterAgent(hook) {
     const end = was.ends[agentId];
     const ends2 = ranAs && end && !end.names?.includes(ranAs) ? { ...was.ends, [agentId]: { ...end, names: [ranAs, ...end.names ?? []] } } : was.ends;
     const { lines } = was.book;
-    const isTold = end?.isToldMoved || !!end?.strayed && !lines.includes(end.strayed);
+    const isTold2 = end?.isToldMoved || !!end?.strayed && !lines.includes(end.strayed);
     const next = { ...was.book, lines: outside3 ? lines.filter((line) => line !== end?.strayed) : lines, runs: settle(without(was.book.runs, refused2), call, agentId, end, isBack, now) };
-    const book = later(next, isTold ? null : outside3);
+    const book = later(next, isTold2 ? null : outside3);
     const done = caller ? { book, said: isBack && end?.stopped ? [end.stopped] : [] } : atBrief(owed(book, verifyGate, isBack, now));
     said = done.said;
     const mates = isMate ? kept(was.mates, agentId, { type, isWorking: !!was.mates[agentId]?.isWorking }) : was.mates;
