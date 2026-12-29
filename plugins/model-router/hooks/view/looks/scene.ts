@@ -6,6 +6,8 @@ import type { Agent, Bead, Rung } from '../ladder'
 import { stateOf } from '../marks'
 import type { Manner, State } from '../marks'
 
+export const RECENT_MS = 2_000 // for as long an app draws a change of a state or a count as new
+
 /** One model with what ran on it, also the agents that have no row any more. */
 export type Model = Rung
 /** An agent that has a row. `at` and `from` count `models`, and `from` is there where it was moved. */

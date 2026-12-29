@@ -7,11 +7,11 @@ import { LESS, modelIcon, svg } from '../svg'
 import { faceOf, PAIRS } from './board-lines'
 import { modelLines, SLIM } from './look'
 import type { AppKit, Line } from './look'
+import { RECENT_MS } from './scene'
 import type { Scene } from './scene'
 
 const [TILE, HINGE, INK, QUIET, FAILED, STOPPED] = ['#23262F', '#656C7C', '#F2EFE6', '#A3A6AE', '#FF7D8F', '#FFC94D'] // a tile has its own ground, so it reads on a light page and a dark one
 const TINTS = { haiku: '#5FC7B6', sonnet: '#B1B9F9', opus: '#F09070', fable: '#C3A2FF' }
-const RECENT_MS = 2_000 // for as long a change of a count is new
 const FACE = 'font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-weight="600" text-anchor="middle"'
 // Without motion each tile shows the new text at once: what turns is drawn over it, and is hidden until it moves.
 const TURN = '<style>.o{opacity:0}.a{animation:a .32s ease-in}.b{animation:b .32s linear}.c{animation:c .32s ease-out}'

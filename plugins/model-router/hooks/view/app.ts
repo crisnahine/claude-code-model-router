@@ -7,7 +7,7 @@ import type { Agent } from './ladder'
 import { listOf, mostOf, openedOf, whenOf } from './list'
 import type { Group } from './list'
 import type { Look } from './looks/look'
-import { sceneOf } from './looks/scene'
+import { RECENT_MS, sceneOf } from './looks/scene'
 import { dot, foldMark, held, joined, line, modelName, stateColor, stateOf, textOf } from './marks'
 import type { Part } from './marks'
 import { effortPart, whyParts } from './parts'
@@ -23,7 +23,6 @@ const [PADDING, NARROW, TINY] = [1, 40, 24]
 // Columns: the least for the words on the session, and the room of the look's button. That is the same for every label, so no press moves the button and
 // brings the one that turns routing off under the pointer.
 const [SESSION, LOOK] = [18, 12]
-const RECENT_MS = 2_000 // for as long a change of an agent's state is new
 const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents come before the map, with so many of those that are over
 // Rows: as high as the pane can be above VS Code's prompt. It stands on its lower edge there, so in a look with less to say the buttons would stand lower.
 const HIGH = 14.08
