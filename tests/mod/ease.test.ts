@@ -220,6 +220,16 @@ test('a level typed with /effort stands, at a terminal, in -p, after /clear and 
     assert.equal(await s.says('sonnet: list it'), 'medium', 'closed with no level')
     await s.types('', said('xhigh'))
     assert.equal(await s.says('sonnet: list it'), 'xhigh', 'picked')
+    // Of the menu of /model, which the guard hides too.
+    for (const model of [OPUS, FABLE]) for (const isCleared of [false, true]) {
+      const menu = await talk({ guard: true })
+      await menu.types('auto', null)
+      if (isCleared) { await menu.clear(); await menu.rest() }
+      assert.equal(await menu.says('sonnet: list it'), 'medium')
+      menu.engine.model = model
+      menu.row('<local-command-stdout>Set model to `It` for this session only with `xhigh` effort</local-command-stdout>')
+      assert.deepEqual([await menu.says('sonnet: list it'), await menu.says('sonnet: list it')], ['xhigh', 'xhigh'], `${model} ${isCleared}`)
+    }
   }
   // A new process has only the rows.
   const next = await talk()
@@ -349,6 +359,20 @@ test('a level that they chose stands through a /clear, a rewind, a resume and a 
   await cleared(after)
   await after.flags('max'); await after.flags('xhigh')
   assert.equal(await after.says(list), 'xhigh')
+  // After `auto` and a /clear nothing else tells that the session has begun.
+  const cleaned = await talk()
+  await cleaned.says(list)
+  await cleaned.types('auto', null)
+  await cleared(cleaned)
+  await cleaned.flags('xhigh')
+  assert.equal(await cleaned.says(list), 'xhigh')
+  // The control gives it back too, and leaves no row of that.
+  const gives = await talk()
+  await gives.flags('high')
+  await gives.says(list)
+  await gives.types('xhigh')
+  await gives.flags(undefined)
+  assert.equal(await gives.says(list), 'medium')
   // It can also be the one that turns this one on.
   const late = await talk({ options: { ...on, prompt_effort: 'off' }, effort: 'high' })
   await late.logo('Opus 5.6 with high effort')
