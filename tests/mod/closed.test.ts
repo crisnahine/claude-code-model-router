@@ -89,6 +89,31 @@ test("a list that leaves no model open inside max_tier lets no agent's search go
   assert.match(deny, /^Model Router: .* so this search didn't run\./)
 })
 
+test("where the variable can't be set, a search that would run above max_tier doesn't, and any other goes on", async () => {
+  const [denies, throws] = [async () => ({ deny: 'held' }), async () => { throw new Error('gone') }]
+  for (const set of [denies, throws]) for (const [model, given, options, goesOn] of [
+    [FABLE, {}, {}, false], [HAIKU, PROJECT, {}, false], [HAIKU, {}, {}, true], [HAIKU, {}, { min_tier: 'sonnet', max_tier: 'opus' }, true],
+  ] as const) {
+    const session = await play({ options: { max_tier: 'sonnet', ...options }, model: FABLE, ...given })
+    await session.step({ agentId: 'a1', model })
+    const { set: writes } = session.$.env
+    session.$.env.set = async (name: string, value?: string) => (name === NAME ? set() : writes(name, value))
+    let isRun = false
+    const answer = await session.tool('WebSearch', { query: 'q' }, { agentId: 'a1', run: async () => { isRun = true } })
+    const says = JSON.stringify([model, given, options])
+    assert.equal(isRun, goesOn, says)
+    if (!goesOn) assert.match(answer.deny, /^Model Router: max_tier is sonnet, .* so this search didn't run\./, says)
+    assert.equal((await session.state.get('model-router.search')) ?? null, null, `${says}: no value is kept to be put back`)
+  }
+  const session = await play({ options: { max_tier: 'sonnet' }, model: FABLE })
+  await session.step({ agentId: 'a1', model: FABLE })
+  const { set } = session.$.state
+  session.$.state.set = async (at: any, value: unknown) => { if (at.key === 'search') throw new Error('full'); return set(at, value) }
+  const { deny } = await session.tool('WebSearch', { query: 'q' }, { agentId: 'a1', run: async () => assert.fail('it would run on Fable') })
+  assert.match(deny, /so this search didn't run/, 'nor where what the variable said before has no place to be kept')
+  assert.equal(NAME in session.variables, false)
+})
+
 test('of two agents held to different models that search at once, each runs inside the limits and the last one to end puts the variable back', async () => {
   for (const isFirstOut of [true, false]) {
     for (const [given, was] of [[{}, undefined], [PROJECT, FABLE]] as const) {
@@ -710,9 +735,9 @@ test('where Claude Code refuses to set a variable, nothing says or notes that th
   const agents = await refuses({})
   await asks(agents, 'a1', FABLE)
   assert.deepEqual([agents.tried, left(agents)], [[`${QUIET}=1`], []])
-  const one = await search(agents, 'a1')
-  await one.ends()
-  assert.deepEqual([one.isRun, one.at, agents.tried.slice(1)], [true, undefined, [`${NAME}=sonnet`]], 'the search goes on, and nothing is put back')
+  const { deny } = await agents.tool('WebSearch', { query: 'q' }, { agentId: 'a1', run: async () => assert.fail('it would run on Fable') })
+  assert.match(deny, /CLAUDE_CODE_WEB_SEARCH_MODEL/)
+  assert.deepEqual(agents.tried.slice(1), [`${NAME}=sonnet`], 'nothing is put back')
   agents.$.env.get = async () => { throw new Error('gone') }
   assert.equal((await search(agents, 'a1')).isRun, true, 'as it does where the variable cannot be read')
 })

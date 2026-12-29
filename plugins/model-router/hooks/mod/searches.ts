@@ -2,7 +2,7 @@
 // one takes the agent's own, whatever the agent's requests are held to. So under `max_tier` the variable names a model inside while an agent searches.
 import type { EngineInterface, ToolCallResult } from 'claude-code'
 import { PRECEDENCE } from '../core/lists'
-import { noSearch } from '../core/steps'
+import { noSearch, unheldSearch } from '../core/steps'
 import type { Hold } from '../core/steps'
 import { isDict } from '../core/text'
 import { look } from './live'
@@ -46,8 +46,9 @@ async function without($: EngineInterface, kept: Kept | null): Promise<string | 
   return kept && kept.set === now ? kept.was : now ?? null
 }
 
-/** What becomes of the variable for an agent's search: it names this model, it stays as it is, or no model inside is open and the search is refused. */
-type Change = { to: string } | 'stays' | 'refused'
+/** What becomes of the variable for an agent's search: it names this model, since without that the search runs above the cap (`isOver`) or under the floor,
+ *  it stays as it is, or no model inside is open and the search is refused. */
+type Change = { to: string; isOver: boolean } | 'stays' | 'refused'
 
 /** What managed settings name stays. Where the lists close each model inside to what the variable names, the agent's own can still be one: `inherit`. */
 async function changeFor($: EngineInterface, live: Live, agentId: string | undefined, was: string | null): Promise<Change> {
@@ -57,12 +58,18 @@ async function changeFor($: EngineInterface, live: Live, agentId: string | undef
   const theirs = isNamed ? await holdOf(named) : null
   const policy = live.seen.settings.policy as { env?: Record<string, unknown> } | undefined
   if (isNamed && (!theirs || policy?.env?.CLAUDE_CODE_WEB_SEARCH_MODEL)) return 'stays'
-  if (theirs && 'model' in theirs) return { to: theirs.model }
+  if (theirs && 'model' in theirs) return { to: theirs.model, isOver: theirs.isOver }
   // No request of the agent was held yet where the one that asked for the search went out before the limit did. A model that nothing tells counts as the strongest.
   const { held: last, first } = heldBy(live, agentId)
   const own = last === undefined ? await holdOf(first ?? await modelOf($, agentId) ?? '') : last
-  if (!own) return theirs ? { to: 'inherit' } : 'stays'
-  return 'model' in own ? { to: own.model } : 'refused'
+  if (!own) return theirs ? { to: 'inherit', isOver: true } : 'stays'
+  return 'model' in own ? { to: own.model, isOver: own.isOver } : 'refused'
+}
+
+/** Sets the variable, once what it said before is kept, and says whether it is set. */
+async function write($: EngineInterface, kept: Kept): Promise<boolean> {
+  await $.state.set(KEPT, kept)
+  return !('deny' in await $.env.set('CLAUDE_CODE_WEB_SEARCH_MODEL', kept.set))
 }
 
 async function putBack($: EngineInterface, live: Live, kept: Kept | null): Promise<void> {
@@ -89,17 +96,20 @@ export async function heldSearch($: EngineInterface, live: Live, agentId: string
   const cap = capOf(live)
   if (!cap) return run()
   const { searches } = live
-  const outcome = await inLine(live, async (): Promise<'held' | 'stays' | 'refused'> => {
+  const outcome = await inLine(live, async (): Promise<'held' | 'stays' | 'refused' | 'unheld'> => {
     const was = await without($, searches.kept)
     const change = await changeFor($, live, agentId, was)
     if (typeof change === 'string') return change
     const kept = { was, set: change.to }
-    await $.state.set(KEPT, kept)
-    if ('deny' in await $.env.set('CLAUDE_CODE_WEB_SEARCH_MODEL', change.to)) return 'stays'
+    if (!await write($, kept).catch(() => false)) {
+      await $.state.set(KEPT, searches.kept).catch(() => {})
+      return change.isOver ? 'unheld' : 'stays'
+    }
     Object.assign(searches, { kept, open: searches.open + 1 })
     return 'held'
   }).catch(() => 'stays' as const)
   if (outcome === 'refused') return { deny: noSearch(cap) }
+  if (outcome === 'unheld') return { deny: unheldSearch(cap) }
   if (outcome === 'stays') return run()
   let isOver = false
   const over = async (): Promise<void> => {
