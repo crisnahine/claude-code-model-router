@@ -237,7 +237,9 @@ export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInp
   // An effort that changed since the last prompt is the person's. A command can set one and not say so, as /team-onboarding does (measured on 2.1.358).
   if (index === 0 && live.turn.chosen === 'no' && live.turn.args === undefined) {
     if (live.pick?.model === model && live.pick.effort !== effort) noteTheirs(live)
-    live.pick = { isTheirs: false, ...live.pick, model, effort }
+    // The rows count again on another model, since the guard can hide that its level was picked with it.
+    const isGiven = !!live.pick?.isGiven && (!live.pick.model || live.pick.model === model)
+    live.pick = { isTheirs: false, ...live.pick, isGiven, model, effort }
   }
   const isOther = live.isShown && effort !== live.effort
   if (live.turn.chosen === 'no') live.own = isOther ? undefined : effort

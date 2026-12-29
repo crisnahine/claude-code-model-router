@@ -221,6 +221,13 @@ test('a level typed with /effort stands, at a terminal, in -p, after /clear and 
     await s.types('', said('xhigh'))
     assert.equal(await s.says('sonnet: list it'), 'xhigh', 'picked')
     // Of the menu of /model, which the guard hides too.
+    const wound = await talk({ guard: true })
+    await wound.types('auto', null)
+    await wound.rewind({ rows: [...wound.engine.messages] }); await wound.rest()
+    assert.equal(await wound.says('sonnet: list it'), 'medium')
+    wound.engine.model = FABLE
+    wound.row('<local-command-stdout>Set model to `It` for this session only with `xhigh` effort</local-command-stdout>')
+    assert.deepEqual([await wound.says('sonnet: list it'), await wound.says('sonnet: list it')], ['xhigh', 'xhigh'], 'after a rewind')
     for (const model of [OPUS, FABLE]) for (const isCleared of [false, true]) {
       const menu = await talk({ guard: true })
       await menu.types('auto', null)
