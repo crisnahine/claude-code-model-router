@@ -109,6 +109,11 @@ test('a reload of the mod and a /clear leave what each fact outlives, and start 
   assert.deepEqual(known(next), known({ ...begin({}), ...ofSession, isTerminal: true, turn: { ...begin({}).turn, isFreed: true } }))
   assert.deepEqual(await state.get('session'), { ...ofSession, ids: { sonnet: 'claude-sonnet-5-6' }, isFreed: true, isMate: false })
 
+  const early = begin({})
+  early.ids.set('sonnet', 'claude-sonnet-5-7')
+  await takeSession($, early)
+  assert.deepEqual([...early.ids], [['sonnet', 'claude-sonnet-5-7']], 'an answer that came before the record was read says it better')
+
   forgetSession(live, true, () => false)
   assert.deepEqual(known(live), known({ ...begin({}), ...ofSession, ...ofLoad, turn: { steps: 0, chosen: 'no', isOver: true } } as typeof live))
 })

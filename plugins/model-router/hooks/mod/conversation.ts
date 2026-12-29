@@ -222,17 +222,16 @@ async function leave($: EngineInterface, live: Live, desk: Desk, setup: Setup, s
 }
 
 /** An answer tells which model a family's name runs on. */
-function noteId($: EngineInterface, live: Live, { reg }: Setup, id: string | undefined): void {
+function noteId(live: Live, { reg }: Setup, id: string | undefined): void {
   const family = reg.family(id)
   if (!id || !family || id === family || live.ids.get(family) === id) return
   live.ids.set(family, id)
-  keepSession($, live)
 }
 /** The same of a request that went out under such a name. Never throws. */
 async function noteAnswer($: EngineInterface, live: Live, id: string): Promise<void> {
   const to = live.turn.way?.to
   if (!to || to === id || live.ids.get(to) === id) return
-  await look($, live).then(({ setup }) => { if (setup.reg.family(id) === to) noteId($, live, setup, id) }, () => {})
+  await look($, live).then(({ setup }) => { if (setup.reg.family(id) === to) noteId(live, setup, id) }, () => {})
 }
 
 /** Adds a request to those that `countAsked` puts into the day's usage as the turn ends. */
@@ -254,7 +253,7 @@ async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, 
   const [choices, began] = [choicesOf(setup, least), Date.now()]
   const reply = await $.model.complete({ model: SORTER, system: sortingText(setup, choices, own, from), prompt: toSort(asks, last), maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
   if (reply?.isAnswered) {
-    noteId($, live, setup, reply.model)
+    noteId(live, setup, reply.model)
     noteAsked(live, 'sorts', reply.model ?? SORTER, reply.usage)
   }
   const name = reply?.isAnswered ? namedIn(setup, reply.text, own) : null

@@ -239,7 +239,19 @@ test('of two windows of an app new sessions get the look chosen last, whatever t
   await ask(s, `look ${FIRST}`)
   await s.store.set('look-unsaved', { on: after(FIRST, 2), over: [FIRST] })
   await s.reload()
+  await wait(SAVED)
   assert.equal(((await s.store.get('look-unsaved')) as { on: string } | undefined)?.on, after(FIRST, 2), 'one that went back to the option takes nothing away either')
+})
+
+test('a look that Claude Code refused to save is left to no new session, also where the mod loads again right after', async () => {
+  const { s, saves, options } = await opened()
+  saves.answer = async () => ({ deny: 'an administrator said no' })
+  await press(s)
+  await wait(SAVED)
+  assert.deepEqual(await waiting(s), ['look-unsaved'], 'the session could be ending')
+  await s.reload(options)
+  await wait(100)
+  assert.deepEqual([await onIn(s), await waiting(s)], [SECOND, []])
 })
 
 test('a look pressed right before the window closes is the one of the next session, which saves it', async () => {
