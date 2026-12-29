@@ -1623,7 +1623,7 @@ test('/model-router says how the option stands for this conversation, and why wh
   await above.says('list it')
   assert.deepEqual([await skill(above, 'fable'), await line(above)], [[FABLE], WENT], 'also where a skill took it to a model above the session\'s own')
   // After a compaction the next prompt would have chosen, so what stood before is no reason any more.
-  for (const goes of [(s: Session) => skill(s, 'opus'), async (s: Session) => {
+  for (const goes of [(s: Session) => s.says('<task-notification>one</task-notification>', { kind: 'task-notification' }), (s: Session) => skill(s, 'opus'), async (s: Session) => {
     await s.fire('command.run', { command: 'model-router', args: 'off' })
     await s.says('list it')
     await s.fire('command.run', { command: 'model-router', args: 'on' })

@@ -373,8 +373,10 @@ async function wayOf($: EngineInterface, live: Live, desk: Desk, { model, index 
     // Plan mode can begin in mid-turn.
     const on = stays !== own && await isPlanning($) ? judgeOf(choices, own) : stays
     // They can have given the choice back in this turn, which is for their next prompt.
-    const why = on !== own ? undefined : on === stay.on ? stay.why : stays === own ? undefined : 'plan'
-    await leave($, live, desk, setup, stayOn(on, sessionModel, { isFree: stay.isFree && turn.isFreed, why }))
+    const isFree = stay.isFree && turn.isFreed
+    const kept = stay.isFree && !isFree && index === 0 ? unfreed(stay) : stay
+    const why = on !== own ? undefined : on === stay.on ? kept.why : stays === own ? undefined : 'plan'
+    await leave($, live, desk, setup, stayOn(on, sessionModel, { isFree, why }))
     return goes(on)
   }
   const { from, least } = cacheOf(live.book, own, await hasAnswer($, live, rows))
