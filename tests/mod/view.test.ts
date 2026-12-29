@@ -1128,6 +1128,15 @@ test('where not all agents have room, a pane of fewer than 9 rows has no row of 
   assert.deepEqual([[76, 6], [60, 6], [40, 4], [24, 6]].map(([columns, rows]) => keys(rows!, WORKING, columns)), [['look-ladder'], ['look-ladder'], ['look-ladder'], []], 'in a terminal of 80 by 24 the pane has six rows')
 })
 
+test('a pane of 9 rows or more has the button that turns routing off, also where the list would take each row without it', () => {
+  const without: string[] = []
+  for (const columns of [57, 100]) for (const count of [12, 30, 45]) for (let rows = 9; rows <= 48; rows++) {
+    const agents = Array.from({ length: count }, (_, at) => agent(`h${at}`, { status: at % 9 ? 'completed' : 'failed', model: 'opus', usd: 0.2, started: NOW - (at + 1) * 1_800_000, ms: 60_000 }))
+    if (!said(terminalPane(kit(), shown({ board: { ...BOARD, agents } }), columns, rows)).includes('[turn routing off]')) without.push(`${count} agents in ${columns}x${rows}`)
+  }
+  assert.deepEqual(without, [])
+})
+
 test('in a narrow pane an agent\'s time and cost end its second line, so its name has the row and all four have their reasons', () => {
   const board = { ...BOARD, now: undefined, agents: FOUR }
   const drawn = inTerminal({ board }, 39, 38) // what a window of 110 columns leaves beside the chat

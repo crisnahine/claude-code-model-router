@@ -387,7 +387,7 @@ function tightPane(pane: Page, once: Once): RenderElement {
     ...(past?.length ? [card, agentRow].map(draw => [summed, apartBelow, draw, true] as const)
       : [...[card, agentRow].flatMap(draw => [[summed, apartBelow, draw, true], [over, apartBelow, draw, true]] as const), [over, below, agentRow, false] as const]),
     ...aboves.flatMap(above => [[above, apartBelow, cutRow, true], [above, below, cutRow, false]] as const),
-    [[low], [...said, lowTools], cutRow, false], [[low], [lowTools], cutRow, false], [[only ?? low], [], cutRow, false]]
+    [[low], [...said, lowTools], cutRow, false], [[low], [lowTools], cutRow, false], ...(rows < LEAST ? [[[only ?? low], [], cutRow, false] as const] : [])]
   const drawn = ([above, under, draw, isApart]: Tight): { isWhole: boolean; paint: () => RenderElement; free: number } => {
     const [first, last] = isApart ? [[...above, space], [space, ...under]] : [above, under]
     const free = rows - height([...first, ...last])
