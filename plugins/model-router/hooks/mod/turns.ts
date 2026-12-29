@@ -121,6 +121,7 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   if (isPersons && hasUltrathink(text)) live.isAsked = true
   if (!isPersons) noteOther(live, text)
   else live.others.delete(text)
+  if (isPersons && turnId !== undefined) live.turn.isKept = true
   // Its own skill loads after this. One that loaded before started an agent, or is in the file of one, and no turn here took it (measured on 2.1.358).
   if (command) Object.assign(live, { skills: undefined, loaded: null })
   await load($, live)

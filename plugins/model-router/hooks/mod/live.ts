@@ -145,7 +145,7 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   from?: string | undefined // the model that the prompt before it was sorted to, not there where that wasn't sorted
   isPicked?: boolean // the person chose the session's effort
   isOrdinary?: boolean // its prompt asks for ordinary work
-  isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer
+  isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer, or the person typed a message over it
   tells?: boolean // the person reads in it what `auto` does
   way?: Way | undefined
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out

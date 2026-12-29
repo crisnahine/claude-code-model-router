@@ -70,12 +70,17 @@ test('every request of the turn that has its starting effort is lowered, and non
   const s = await talk()
   await s.begins('sonnet: list it')
   assert.deepEqual([await s.goes({ index: 0 }), await s.goes({ index: 1 }), await s.goes({ index: 2 })].map(([, level]) => level), ['medium', 'medium', 'medium'])
-  // A message typed over it changes nothing.
+  // A message typed over it was never sorted, and from it on Claude Code takes a new effort in the same turn.
   await s.begins('sonnet: list it')
   await s.goes({ index: 0 })
   await s.prompt('and this', { kind: 'composer', turnId: 't2' })
-  assert.equal((await s.goes({ index: 1 }))[1], 'medium')
+  assert.equal((await s.goes({ index: 1 }))[1], 'xhigh')
   assert.equal(s.asked.length, 2)
+  await s.ends()
+  await s.begins('sonnet: list it')
+  await s.goes({ index: 0 }, { usage: null })
+  await s.prompt('<task-notification>done</task-notification>', { kind: 'task-notification', turnId: 't3' })
+  assert.equal((await s.goes({ index: 1 }))[1], 'medium', 'an agent\'s report asks for nothing new')
   const other = await talk()
   await other.begins('sonnet: list it')
   await other.goes({ index: 0 }, { stopReason: 'end_turn', usage: null }) // nothing holds the turn's effort yet
@@ -349,6 +354,7 @@ test('what the person does while a prompt is sorted counts for its request', asy
   }
   assert.equal(await early.says('sonnet: list it'), 'xhigh', 'while the rows are read')
   assert.equal(await during(s => s.fire('command.run', { command: 'model-router', args: 'off' })), 'xhigh')
+  assert.equal(await during(s => s.prompt('and design it', { turnId: 't1' })), 'xhigh')
 })
 
 test('a prompt that was stopped before it was sorted has the next one sorted by its own words', async () => {
