@@ -4340,7 +4340,7 @@ function commandsOf(text2, posix) {
     else if (c === ")") {
       const back = outer.at(-1);
       if (!back) {
-        if (command.words[0] === "case") endCommand();
+        if (command.words.includes("case")) endCommand();
         [command, word2] = [{ words: [], piped: false }, null];
       } else {
         endCommand(back.joined ? "$(" : void 0);

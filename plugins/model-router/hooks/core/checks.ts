@@ -225,7 +225,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
     else if (c === ')') {
       const back = outer.at(-1)
       if (!back) { // a pattern of a `case`
-        if (command.words[0] === 'case') endCommand()
+        if (command.words.includes('case')) endCommand()
         ;[command, word] = [{ words: [], piped: false }, null]
       } else {
         endCommand(back.joined ? '$(' : undefined) // `$(npm test)` hands on its output, and not its exit code
