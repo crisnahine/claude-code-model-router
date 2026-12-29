@@ -132,6 +132,9 @@ test('a prompt that names a stronger model, or that a stronger one than the ordi
   const haiku = await talk({ model: HAIKU })
   assert.deepEqual([await haiku.says('haiku: look'), haiku.asked.length], ['xhigh', 0], 'no weaker model, so the question has no choice')
   // A `haiku` older than 5.5 gets no prompt, and then nothing is ordinary in a Sonnet session.
+  // With Opus as the only weaker one, a Fable session has none for ordinary work.
+  const high = await talk({ model: FABLE, options: { ...on, min_tier: 'opus' } })
+  assert.deepEqual([await high.says('opus: look'), high.asked.length], ['xhigh', 0])
   const old = await talk({ model: SONNET, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5' } })
   assert.deepEqual([await old.says('haiku: look'), old.asked.length], ['xhigh', 0])
   const blocked = await talk({ settings: { policy: { deniedModels: ['sonnet'] } } })
@@ -266,9 +269,6 @@ test('a level that they chose stands through a /clear, a rewind, a resume and a 
   await cleared(key)
   await key.reload(); await key.rest()
   assert.equal(await key.says(list), 'xhigh', 'a reload')
-  // An app's control, set with the option still off, and right after a /clear.
-  const control = await talk({ options: { ...on, prompt_effort: 'off' } })
-  await control.flags('xhigh')
   for (const [first, second] of [[{ ...on, prompt_effort: 'off' }, undefined], [on, 'off']] as const) {
     const s = await talk({ options: first, effort: 'high' })
     if (second) await s.fire('command.run', { command: 'model-router', args: second })
@@ -286,6 +286,9 @@ test('a level that they chose stands through a /clear, a rewind, a resume and a 
   await given.types('auto', null)
   await given.rewind({ rows: before }); await given.rest()
   assert.equal(await given.says(list), 'medium')
+  // An app's control, set with the option still off, and right after a /clear.
+  const control = await talk({ options: { ...on, prompt_effort: 'off' } })
+  await control.flags('xhigh')
   await control.says(list)
   await control.flags('max'); await control.flags('xhigh')
   await control.reload(on); await control.rest()
@@ -483,7 +486,7 @@ test('/model-router says what the option does with the next prompt, and why wher
   for (const [how, why] of [
     [{ model: 'claude-opus-5' }, 'this model can lose its prompt cache with each new one'], [{ env: { CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1' } }, 'this model can lose its prompt cache with each new one'],
     [{ settings: { policy: { effortLevel: 'xhigh' } } }, 'your organization set it'], [{ settings: { policy: { deniedModels: ['sonnet'] } } }, 'Sonnet, which sorts them, is blocked'],
-    [{ model: HAIKU }, 'no model weaker than Haiku is open'], [{ model: 'my-own-model' }, "the name of this session's model doesn't tell which one it is"],
+    [{ model: HAIKU }, 'no model weaker than Haiku is open'], [{ model: FABLE, options: { ...on, min_tier: 'opus' } }, 'no model weaker than Opus is open'], [{ model: 'my-own-model' }, "the name of this session's model doesn't tell which one it is"],
   ] as [Dict, string][]) assert.equal(await line(how), nothing(why), JSON.stringify(how))
   const reminder = (s: Dict) => s.row('<system-reminder>\nUltracode is on: do it well.\n</system-reminder>', { isBeside: true })
   assert.equal(await line(saved, reminder), nothing('ultracode is on'))
@@ -500,6 +503,7 @@ test('/model-router says what the option does with the next prompt, and why wher
   assert.match((await line({ settings: { policy: { effortLevel: 'high' } } }))!, /`xhigh` on Opus/)
   // What stands over the option on this model comes before their choice, which `/effort auto` couldn't undo.
   assert.equal(await line({ model: 'claude-opus-5' }, s => s.types('xhigh')), nothing('this model can lose its prompt cache with each new one'))
+  assert.equal(await line({ model: HAIKU }, s => s.types('xhigh')), nothing('no model weaker than Haiku is open'))
   // Nobody chose an effort where the model changed and came back.
   const back = await talk()
   await list(back)

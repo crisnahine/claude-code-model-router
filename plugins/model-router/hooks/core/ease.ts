@@ -1,5 +1,5 @@
 // Whose the main conversation's effort is, by its rows, and what the person reads of the option prompt_effort. A level that they chose in this conversation stands over that.
-import { unsortable } from './conversation'
+import { choicesOf, judgeOf, unsortable } from './conversation'
 import type { Row } from './conversation'
 import { isEffort } from './levels'
 import { titled } from './session'
@@ -27,6 +27,14 @@ export function pickIn(rows: readonly Row[]): boolean | undefined {
 /** Whether Claude Code last told Claude that ultracode is on. */
 export const isUltra = (texts: readonly string[]): boolean => [...texts.join('\n').matchAll(/\bUltracode is (on|off)\b/g)].at(-1)?.[1] === 'on'
 
+/** Why no prompt of the session can be found ordinary, null where one can: that is work for a weaker model than the one the hardest prompts go to. */
+export function unordinary(setup: Setup): string | null {
+  const { reg, input: { sessionModel } } = setup
+  const [own, choices] = [reg.family(sessionModel), choicesOf(setup)]
+  const judge = own && judgeOf(choices, own)
+  return unsortable(setup) ?? (choices.some(([name]) => reg.stronger(judge, name)) ? null : `no model weaker than ${titled(judge!)} is open`)
+}
+
 /** What keeps the option from changing the effort of a conversation, beside prompts that can't be sorted. */
 export type Held = keyof typeof SINCE | 'theirs' | 'low'
 const SINCE = {
@@ -41,10 +49,9 @@ const SINCE = {
 /** How the option stands for this conversation, whose own effort is `effort`, in a line for the person. */
 export function easeText(setup: Setup, held: Held | null, effort: string | null): string {
   const is = 'Prompt effort is `on`'
+  const why = unordinary(setup) ?? (held && held in SINCE ? SINCE[held as keyof typeof SINCE] : null)
+  if (why) return `${is}, but it leaves the effort alone here, since ${why}.`
   if (held === 'theirs') return `${is}. You chose the effort of this conversation yourself, so the option leaves it alone until \`/effort auto\` or a new session.`
   if (held === 'low') return `${is}, which acts only above \`${EASED}\` effort.`
-  const own = setup.reg.family(setup.input.sessionModel)
-  const why = own && held ? SINCE[held] : unsortable(setup)
-  return why ? `${is}, but it leaves the effort alone here, since ${why}.`
-    : `${is}: an ordinary prompt runs at \`${EASED}\` at most. Any other has the effort it would have without the option, which is \`${effort}\` on ${titled(own!)}.`
+  return `${is}: an ordinary prompt runs at \`${EASED}\` at most. Any other has the effort it would have without the option, which is \`${effort}\` on ${titled(setup.reg.family(setup.input.sessionModel)!)}.`
 }

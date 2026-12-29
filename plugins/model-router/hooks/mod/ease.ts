@@ -1,8 +1,8 @@
 // The effort of the main conversation's prompts, where the option prompt_effort is on: an ordinary one goes out at medium. The answer that sorts prompts to a model
 // tells which one is ordinary. It only lowers, and where something here fails or is in doubt, the request goes out as it came.
 import type { EngineInterface, SessionMessage, TurnStepInput, TurnStepResult } from 'claude-code'
-import { choicesOf, goesTo, judgeOf, unsortable } from '../core/conversation'
-import { EASED, easeText, isUltra, pickIn } from '../core/ease'
+import { choicesOf, goesTo, judgeOf } from '../core/conversation'
+import { EASED, easeText, isUltra, pickIn, unordinary } from '../core/ease'
 import type { Held } from '../core/ease'
 import { hasOneEffort } from '../core/ids'
 import { above, isEffort } from '../core/levels'
@@ -41,7 +41,7 @@ async function isOrdinary($: EngineInterface, live: Live, setup: Setup, turn: Tu
   if (!own || !asks) return false
   const choices = choicesOf(setup)
   if (turn.sorted === undefined) {
-    if (unsortable(setup) || await isPlanning($)) return false
+    if (unordinary(setup) || await isPlanning($)) return false
     const read = await $.session.messages()
     const rows = Array.isArray(read) ? read : []
     const from = answersIn(rows).length ? turn.from ?? own : null
