@@ -371,6 +371,13 @@ test('the buttons of a pane with no agent yet stand at its end as they do under 
   }
 })
 
+test('a narrow pane with no agent keeps its three buttons where the sign, the name and what it is for leave them room', () => {
+  for (const [columns, rows] of [[24, 12], [25, 11], [26, 10], [28, 10], [30, 10], [31, 8], [33, 8]] as const) {
+    const pane = terminalPane(kit(), shown(LOOKS.cast!, { board: { model: 'claude-opus-5-6', routing: true, agents: [] } }), columns, rows)
+    assert.equal(all(pane, 'Button').length, 3, `${columns} by ${rows}`)
+  }
+})
+
 test('the button for the look comes right after the first one under each look, so a second click in its place puts no failure away', () => {
   for (const look of Object.values(LOOKS)) for (const [count, working] of [[5, 2], [45, 4], [200, 4]] as const) for (const columns of [44, 49, 80]) for (const rows of [24, 34, 50]) {
     const pane: any = terminalPane(kit(), shown(look, session(count, working)), columns, rows)

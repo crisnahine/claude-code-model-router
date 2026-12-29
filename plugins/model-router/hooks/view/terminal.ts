@@ -473,7 +473,8 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
   }
   const [low, only] = [seen.length ? headWith(seen) : undefined, headWith([...seen, turnOf(shown)], true)]
   const pictures = look.terminal(kit, scene, width)
-  const named = ends(kit, width, [...title, name], beside(width - size([...title, name]) - 2))
+  const room = width - size([...title, name]) - 2
+  const named = ends(kit, width, [...title, name], beside(room))
   const tallied = (on: Part[], some: Part[], price: Part[]): Block => ends(kit, width, [...title, ...joined([isUrgent ? [state] : [], on, some], manner)], price)
   const [each, open] = [countParts(agents, shown), countParts(agents, shown, ({ state }) => state !== 'done')]
   const bare = tallied([], each, cost)
@@ -483,7 +484,7 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
     top: column(kit, [ends(kit, width, [...title, name], [state]), words(kit, sessionParts(shown), width)]),
     pictures,
     sums: pictures[0]?.hasSums ? [] : [ends(kit, width, countParts(agents, shown), cost)],
-    head: agents.length ? ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []) : named,
+    head: agents.length ? ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []) : isUrgent || size(beside(room)) <= room ? named : words(kit, [...title, name], width),
     title: named,
     ...(spent && !pictures[0]?.hasSums ? { tally } : {}),
     ...(low ? { low } : {}), ...(only ? { only } : {}),
