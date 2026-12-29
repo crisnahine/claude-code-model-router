@@ -249,12 +249,15 @@ async function wholeLog(path: string, since: number, calls = Infinity): Promise<
 const sentBy = ({ sent, ends }: Session, agentId: string, call: unknown): End['sent'] =>
   (typeof call === 'string' ? sent[call] : undefined) ?? Object.values(sent).find(one => one.agentId === agentId) ?? ends[agentId]?.sent
 
-/** Where the model an agent runs on stands outside the limits, null where it may stay: also one that the person's own rule leaves alone, and one that
- *  the router itself let its call go out on. `about` reads what Claude Code keeps of it. The agents' files are searched last, and only where a rule of
- *  the person's may be for this one, since a repository can make that long. */
-export async function strayOf({ agentId }: Hook, { setup, world, session, nameOf, define }: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
+/** Where a model stands outside the limits, null for one that is inside. */
+const outsideOf = ({ setup, world, session }: Look, model: string): ReturnType<typeof toldOutside> => toldOutside(asOn(setup, setup.input.sessionModel), world, model, session.other)
+
+/** The same for the one an agent runs on, null also where the person's own rule leaves it alone or the router itself let its call go out on it. `about` reads
+ *  what Claude Code keeps of it. The agents' files are searched last, and only where such a rule may be for this one, since a repository can make that long. */
+async function strayOf({ agentId }: Hook, found: Look, name: string, model: string, about: () => Promise<Dict | null>): Promise<string | null> {
+  const { setup, world, session, nameOf, define } = found
   const { reg, input: { options: { cap } } } = setup
-  const where = world.options.mode === 'auto' ? toldOutside(asOn(setup, setup.input.sessionModel), world, model, session.other) : null
+  const where = world.options.mode === 'auto' ? outsideOf(found, model) : null
   if (!where) return null
   const sent = sentBy(session, agentId!, (await about())?.toolUseId)
   // Above a cap a call goes out only where a model that is forced is kept. Any other went out before the cap was set or lowered, or was a fork's, which takes no model.
@@ -306,9 +309,8 @@ export async function onStep(hook: Hook): Promise<Answer> {
   return { deny: line }
 }
 
-/** A message is about to go to an agent. One that was on no model inside the limits as they are now would wake outside them, so the message is refused,
- *  whether it was stopped or had ended. One that a fallback had moved wakes on its own model and goes on there, also where that was its first request
- *  (measured on 2.1.358). A request to a teammate, such as the one that ends it, is no text and always goes. */
+/** A message is about to go to an agent. One that was on no model inside the limits as they are now would wake outside them, so it is refused. One that a
+ *  fallback had moved wakes on its own model, also where that was its first request (measured on 2.1.358). A request, such as to end, is no text and goes. */
 export async function beforeMessage(hook: Hook): Promise<Answer> {
   const given = hook.input.tool_input
   if (!isDict(given) || typeof given.to !== 'string' || isDict(given.message)) return null
@@ -421,7 +423,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const on = model ?? log.models.filter(one => one.isAsked).at(-1)?.name
   const earlier = [...(last?.names ?? []), ...(startedAs ? [startedAs] : []), ...log.models.map(({ name }) => name)].filter(one => one !== on)
   const names = [...new Set([...earlier, ...(on ? [on] : [])])].slice(-NAMES)
-  const isLet = !!sent?.asked && !!toldOutside(asOn(setup, setup.input.sessionModel), seen.world, sent.asked, session.other)
+  const isSentOutside = !!sent?.asked && !!outsideOf(seen, sent.asked)
 
   const at = log.effort ?? effort
   const isOneModel = new Set(models).size <= 1
@@ -432,7 +434,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const isMoved = !isOneModel && !!by && !!setup.ranFamily(by) && asked.size === 1
   const family = isMoved ? setup.ranFamily(by) : reg.family(model ? ranOn(setup, model) : models.at(-1))
   const end: End = { at: now, ran: family ? { model: family, effort: at, level: reg.rung(family, at), ...(isMoved ? { isMoved } : {}) } : null, answered: isBack && (isOneModel || isMoved),
-    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(names.length ? { names } : {}), ...(by ? { by } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(isLet ? { sent: { asked: sent.asked, ...(sent.cap ? { cap: sent.cap } : {}) } } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
+    ...(isWritten || found ? {} : { isEmpty: true }), ...(last?.hasChanged || edits.length || shell.length ? { hasChanged: true } : {}), ...(outside ? { isToldMoved: true } : {}), ...(stopped ? { stopped } : {}), ...(names.length ? { names } : {}), ...(by ? { by } : {}), ...(ranOut || last?.strayed ? { strayed: ranOut || last!.strayed! } : {}), ...(isSentOutside ? { sent: { asked: sent.asked, ...(sent.cap ? { cap: sent.cap } : {}) } } : {}), ...(Object.keys(open).length ? { away: open } : {}) }
   await store.edit(was => {
     let work: Work = was.book.work
     for (const { path, at } of [...edits, ...changed]) work = wrote(work, path, at, at, false)

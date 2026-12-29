@@ -442,10 +442,7 @@ export async function unfold($: EngineInterface, id: string): Promise<void> {
   await $.state.set(UNFOLDED, { ...value, id: value?.id === id ? null : id })
 }
 
-/** Opens a group of earlier agents in the pane, or closes it again.
- *
- *  Claude Code scrolls no further than the height that the desktop app last told it, and the app tells a new one only once the pane has moved. So there the
- *  pane goes to its end first, as soon as the group is drawn, and then to the group. */
+/** Opens a group of earlier agents in the pane, or closes it again. */
 export async function openGroup($: EngineInterface, key: string, isDesktop = false): Promise<void> {
   const { value } = await $.state.get(UNFOLDED)
   const isOpen = value?.group !== key
@@ -453,6 +450,8 @@ export async function openGroup($: EngineInterface, key: string, isDesktop = fal
   if (!isOpen) return // else most of its agents would stand below the list's edge
   const toGroup = (): Promise<unknown> => $.ui.scroll({ in: PANE, to: { key }, block: 'start' }).catch(() => {})
   if (!isDesktop) return void await toGroup()
+  // Claude Code scrolls no further than the height the app last told it, and the app tells a new one only once the pane has moved.
+  // So the pane goes to its end as the group is drawn, then to the group, and there again where the first try came too soon.
   $.clock.after(100, () => { $.ui.scroll({ in: PANE, to: 'end' }).catch(() => {}) })
   for (const ms of [200, 400]) $.clock.after(ms, () => { void toGroup() })
 }

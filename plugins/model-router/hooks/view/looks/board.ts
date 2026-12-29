@@ -3,7 +3,7 @@ import { ladderLines } from '../ladder'
 import { cellsOf, clipped, cut, markOf, modelName } from '../marks'
 import type { Manner, Part } from '../marks'
 import { appBoard, appRow } from './board-app'
-import { boardLines, columnsOf, faceOf, SIZES, SLIM, tile } from './board-lines'
+import { BARE, boardLines, columnsOf, faceOf, SIZES, tile } from './board-lines'
 import { MARKS, NARROW } from './look'
 import type { Line, Look, TerminalKit } from './look'
 
@@ -13,9 +13,9 @@ const APART = 1
 function row(kit: TerminalKit, { name, state, model, time, cost, isQuiet }: Line, width: number, manner: Manner): ReturnType<TerminalKit['Box']> {
   const columns = columnsOf(width)
   const [loud, plain]: [Omit<Part, 'text'>, Omit<Part, 'text'>] = isQuiet ? [{ dim: true }, { dim: true }] : [{ strong: true }, {}]
-  const word = tile(kit, { text: state, ...loud }, columns.state - (width < SLIM ? 0 : 2))
+  const word = tile(kit, { text: state, ...loud }, columns.state - (width < BARE ? 0 : 2))
   return kit.Box({ width, columnGap: APART, children: [
-    width < SLIM ? word : kit.Box({ width: columns.state, flexShrink: 0, children: [tile(kit, markOf(state, model, manner), 2), word] }),
+    width < BARE ? word : kit.Box({ width: columns.state, flexShrink: 0, children: [tile(kit, markOf(state, model, manner), 2), word] }),
     tile(kit, { text: clipped(name, columns.name, manner), ...loud }, columns.name),
     tile(kit, { text: model ? cut(modelName(model), columns.model, manner) : ' ', ...plain }, columns.model),
     tile(kit, { text: cellsOf(time) > columns.time ? time.split(' ')[0]! : time || ' ', dim: true }, columns.time, true, true),

@@ -131,12 +131,12 @@ function modelsLine({ models }: Face, width: number, manner: Manner): Cell[] {
 }
 
 const [MARKED, WORD] = [9, 7]
-export const SLIM = 60 // with fewer cells than this a state has its word alone
+export const BARE = 60 // with fewer cells than this a state has its word alone
 const ROOMY = 75 // with as many, a model's name has the room of the pane's own lists
 const [TIME, COST] = [7, 9]
 /** The cells of each column of the table, with one between two of them. The name takes what the others leave. */
 export function columnsOf(width: number): { state: number; name: number; model: number; time: number; cost: number } {
-  const [state, model] = [width < SLIM ? WORD : MARKED, width < ROOMY ? 10 : 12]
+  const [state, model] = [width < BARE ? WORD : MARKED, width < ROOMY ? 10 : 12]
   return { state, name: width - state - model - TIME - COST - 4, model, time: TIME, cost: COST }
 }
 

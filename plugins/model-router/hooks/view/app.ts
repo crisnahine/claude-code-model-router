@@ -27,7 +27,7 @@ const [LOW, FEW] = [20, 3] // in a pane with fewer rows than this the agents com
 // Rows: as high as the pane can be above VS Code's prompt. It stands on its lower edge there, so in a look with less to say the buttons would stand lower.
 const HIGH = 14.08
 const TIGHT = 0.3 // of a row. VS Code draws no step this small under its name
-const LIVELY = 8 // with more agents at work than this the marks of their cards stand still: those that move take a quarter of a core in VS Code
+const LIVELY = 8 // with more agents at work than this the marks of their cards stand still: those that move can take a quarter of a core in VS Code
 
 /** The same elements, whose pictures don't move. */
 const still = (kit: Kit): Kit => Object.create(kit, { Svg: { value: (props: Parameters<Kit['Svg']>[0]) => kit.Svg({ ...props, source: stilled(props.source) }) } }) as Kit

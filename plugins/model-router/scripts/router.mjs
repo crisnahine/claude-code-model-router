@@ -5725,9 +5725,11 @@ async function wholeLog(path, since, calls = Infinity) {
   });
 }
 var sentBy = ({ sent, ends: ends2 }, agentId, call) => (typeof call === "string" ? sent[call] : void 0) ?? Object.values(sent).find((one) => one.agentId === agentId) ?? ends2[agentId]?.sent;
-async function strayOf({ agentId }, { setup, world, session, nameOf: nameOf3, define }, name, model, about) {
+var outsideOf = ({ setup, world, session }, model) => toldOutside(under2(setup, setup.input.sessionModel), world, model, session.other);
+async function strayOf({ agentId }, found, name, model, about) {
+  const { setup, world, session, nameOf: nameOf3, define } = found;
   const { reg, input: { options: { cap } } } = setup;
-  const where = world.options.mode === "auto" ? toldOutside(under2(setup, setup.input.sessionModel), world, model, session.other) : null;
+  const where = world.options.mode === "auto" ? outsideOf(found, model) : null;
   if (!where) return null;
   const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isLowered = !sent?.cap || reg.stronger(sent.cap, cap);
@@ -5850,7 +5852,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name;
   const earlier = [...last?.names ?? [], ...startedAs2 ? [startedAs2] : [], ...log.models.map(({ name: name2 }) => name2)].filter((one) => one !== on);
   const names = [.../* @__PURE__ */ new Set([...earlier, ...on ? [on] : []])].slice(-NAMES);
-  const isLet = !!sent?.asked && !!toldOutside(under2(setup, setup.input.sessionModel), seen2.world, sent.asked, session.other);
+  const isSentOutside = !!sent?.asked && !!outsideOf(seen2, sent.asked);
   const at = log.effort ?? effort;
   const isOneModel = new Set(models).size <= 1;
   const answers = log.models.filter((one) => !one.isAsked).map((one) => one.name);
@@ -5869,7 +5871,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
     ...names.length ? { names } : {},
     ...by ? { by } : {},
     ...ranOut || last?.strayed ? { strayed: ranOut || last.strayed } : {},
-    ...isLet ? { sent: { asked: sent.asked, ...sent.cap ? { cap: sent.cap } : {} } } : {},
+    ...isSentOutside ? { sent: { asked: sent.asked, ...sent.cap ? { cap: sent.cap } : {} } } : {},
     ...Object.keys(open3).length ? { away: open3 } : {}
   };
   await store.edit((was) => {

@@ -359,8 +359,8 @@ export function wake($: EngineInterface, live: Live): Promise<void> {
 /** Requests that are held to a limit from the next one on. */
 export const unheld = (): Held => ({ first: null, sent: null, count: null, held: undefined })
 
-/** Keeps what Claude Code tells of the session only once, and whether the person gave the choice of the model back, for the next load of the mod: nothing tells that
- *  one is about to begin. A /clear empties this, so it is written again after it. What comes before the record was read waits for that, since a resume can still put it back. Never throws. */
+/** Keeps for the next load of the mod what Claude Code tells only once, the version behind each model's name too, and whether the person gave the choice of the
+ *  model back. A /clear empties this, so it is written again after it. It waits for the record, since a resume can still put that back. Never throws. */
 export function keepSession($: EngineInterface, live: Live): void {
   void live.loading?.then(() => {
     const { resumed, own, logo, typed, flagged, mate, turn: { isFreed }, isTerminal, advisor, ids } = live
