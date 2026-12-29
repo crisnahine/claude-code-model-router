@@ -1425,6 +1425,49 @@ class Hook(Guarded):
                 self.assertNotIn(mine, self.marks())
                 (self.data / f"sessions/s-{number}.a2.guard").unlink()
 
+    def test_steps_that_fail_side_by_side_count_as_one_failure(self):
+        # Each call notes that Node.js has started for it, and fails only once the test lets it.
+        waits = f'[ "$1" = -e ] && exit; cat >/dev/null; : >"{self.top}/$CALL.began"; until [ -e "{self.top}/$CALL.ends" ]; do sleep 0.02; done; exit $CODE'
+        self.write(self.bin / "node", f"#!/bin/sh\n{waits}\n").chmod(0o755)
+        env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo), CAP: "sonnet"}
+        for number, shell in enumerate(SHELLS):
+            given, mine = json.dumps(self.step(session_id=f"s-{number}"), separators=(",", ":")), self.data / f"sessions/s-{number}.a1.guard"
+
+            def begin(name: str, code: int = 1) -> subprocess.Popen:
+                for old in ("began", "ends"):
+                    (self.top / f"{name}.{old}").unlink(missing_ok=True)
+                child = subprocess.Popen(shell_command(shell, str(self.scripts / "hook.sh"), "step"), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,  # noqa: B023
+                                         env={**env, "CALL": name, "CODE": str(code)}, encoding="utf-8")
+                self.addCleanup(child.communicate)
+                child.stdin.write(given)  # noqa: B023
+                child.stdin.close()
+                child.stdin = None
+                while not (self.top / f"{name}.began").exists():
+                    self.assertIsNone(child.poll())
+                return child
+
+            def end(name: str, child: subprocess.Popen) -> str:
+                """The reason it stops the agent for, or "" where that goes on."""
+                self.write(self.top / f"{name}.ends", "")
+                out = child.communicate(timeout=60 * SLOWDOWN)[0]
+                return json.loads(out)["stopReason"] if out else ""
+            calls = {name: begin(name) for name in "abcd"}
+            self.assertEqual([end(name, child) for name, child in calls.items()], [""] * 4, shell)
+            # One that begins once another has failed is the second in a row, also while a third is still under way.
+            mine.unlink()
+            first, long = begin("a"), begin("b")
+            self.assertEqual(end("a", first), "")
+            second = begin("c")
+            self.assertEqual(end("b", long), "", "it began before anything had failed")
+            self.assertIn("ran on opus, above", end("c", second), shell)
+            # The mark was there, but the router has answered a call beside this one since.
+            failing, answered = begin("a"), begin("b", 0)
+            self.assertEqual(end("b", answered), "")
+            self.assertFalse(mine.exists())
+            self.assertEqual(end("a", failing), "")
+            self.assertTrue(mine.exists(), "and so it is the first again")
+            self.assertIn("ran on opus, above", end("a", begin("a")), shell)
+
     def test_a_failed_step_that_can_leave_no_mark_is_the_guards_to_answer(self):
         kept = self.write(self.top / "kept", "x")
         for shell in SHELLS:
