@@ -2919,8 +2919,8 @@ test('a message finds its agent by a name or an ID as Claude Code reads them', a
   const m = machine({ options: { max_tier: 'sonnet' } })
   keeps(m, 'a39c0ec40de9bd590', { name: 'my-worker', model: 'opus' })
   // Each measured on 2.1.355 and 2.1.358.
-  for (const to of ['my-worker', 'My-Worker', ' my-worker ', 'my worker', 'MY WORKER', '\uff4d\uff59-worker', 'a39c0ec40de9bd590', 'A39C0EC40DE9BD590', ' a39c0ec40de9bd590 ']) assert.ok(await sends(m, to), to)
-  for (const to of ['my_worker', 'myworker', '@my-worker', 'a39c0ec4', 'agent-a39c0ec40de9bd590', '../subagents/agent-a39c0ec40de9bd590', '']) assert.equal(await sends(m, to), null, to)
+  for (const to of ['my-worker', 'My-Worker', ' my-worker ', 'my worker', 'MY WORKER', '\uff4d\uff59-worker', 'my\tworker', 'my \t worker', 'my\u00a0worker', 'my\ufeffworker', 'a39c0ec40de9bd590', 'A39C0EC40DE9BD590', ' a39c0ec40de9bd590 ']) assert.ok(await sends(m, to), to)
+  for (const to of ['my_worker', 'myworker', 'my--worker', 'my\u200bworker', '@my-worker', 'a39c0ec4', 'agent-a39c0ec40de9bd590', '../subagents/agent-a39c0ec40de9bd590', '']) assert.equal(await sends(m, to), null, to)
 })
 
 test('a teammate whose type the person left out of the routing goes on, under whatever name', async () => {

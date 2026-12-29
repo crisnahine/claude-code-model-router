@@ -310,7 +310,7 @@ export async function onStep(hook: Hook): Promise<Answer> {
 }
 
 /** An agent's name or ID as Claude Code compares it: case and width don't count, and a blank is a dash (measured on 2.1.355 and 2.1.358). */
-const address = (name: string): string => name.normalize('NFKC').trim().toLowerCase().replace(/ +/g, '-')
+const address = (name: string): string => name.normalize('NFKC').trim().toLowerCase().replace(/\s+/g, '-')
 
 /** The agent that a message to `to` reaches, null where none is known: the one with that ID, or the newest with that name, also after a message to an older
  *  one (measured on 2.1.355 and 2.1.358). */

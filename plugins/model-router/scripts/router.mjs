@@ -5765,7 +5765,7 @@ async function onStep(hook) {
   await agentStops({ ...hook, input: { ...hook.input, agent_transcript_path: (await files()).path, last_assistant_message: void 0 } }, false, { ...await log(), underWay: [] }, line, found);
   return { deny: line };
 }
-var address = (name) => name.normalize("NFKC").trim().toLowerCase().replace(/ +/g, "-");
+var address = (name) => name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, "-");
 async function reachedBy(folder, to, ends2) {
   const all = await keptIn(folder);
   const byId = all.find(({ id }) => address(id) === address(to));
