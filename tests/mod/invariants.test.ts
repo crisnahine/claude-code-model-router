@@ -22,6 +22,9 @@ const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts
 const NOW = 1_000_000
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max']
 const COUNT = Number(process.env.SWEEP ?? 6000)
+const SEED = Number(process.env.SEED ?? 0) // draws other calls than the usual ones
+/** The drawn calls. Some name what Claude Code's Agent tool refuses, which takes the four aliases alone: they hold in the usual draw, and another one leaves them out. */
+const callsOf = (count: number, seed: number): Case[] => cases(count, seed + SEED).filter(({ call }) => !SEED || [undefined, null, '', 'haiku', 'sonnet', 'opus', 'fable'].includes(call.toolInput.model as string))
 
 /** The effort Claude Code surely gives an agent that nobody chose one for, null where that isn't sure: its conversation's, on that one's own version
  *  (model-config.md, Adjust effort level, and sub-agents.md, Choose a model). An alias in the call or the agent's file runs that version where it is
@@ -64,7 +67,7 @@ function ranOn(setup: InstanceType<typeof Setup>, facts: ReturnType<typeof route
 test('no answer sends a call outside the limits, the lists, the session\'s bound or the effort caps', () => {
   const broken: unknown[] = []
   const seen = { sent: 0, denied: 0, ran: 0, bound: 0, held: 0 }
-  for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, switched, health, call }] of cases(COUNT, 21).entries()) {
+  for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, switched, health, call }] of callsOf(COUNT, 21).entries()) {
     const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched, now: NOW, marks: Object.fromEntries(health.down.map(name => [name, { until: NOW + 1 }])) })
     const setup = new Setup(world.from({ parent, nested, sessionModel }))
     const { reg, input: { options: { cap, floor, subagentModel, force, mode } } } = setup
@@ -122,13 +125,13 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
   }
   console.log(`# ${JSON.stringify(seen)}`)
   assert.deepEqual(broken.slice(0, 5), [])
-  assert.ok(seen.sent > COUNT / 5.5 && seen.denied > COUNT / 40 && seen.ran > COUNT / 40 && seen.bound > COUNT / 50 && seen.held > COUNT / 400)
+  assert.ok(SEED || (seen.sent > COUNT / 5.5 && seen.denied > COUNT / 40 && seen.ran > COUNT / 40 && seen.bound > COUNT / 50 && seen.held > COUNT / 400))
 })
 
 test('without the mod, no call under a limit rests on a project\'s settings, which Claude Code may not have loaded', () => {
   const broken: unknown[] = []
   const seen = { calls: 0, denied: 0 }
-  for (const [n, { user, options, env, sources, parent, nested, sessionModel, call: drawn }] of cases(COUNT * 2, 77).entries()) {
+  for (const [n, { user, options, env, sources, parent, nested, sessionModel, call: drawn }] of callsOf(COUNT * 2, 77).entries()) {
     const at = (settings: object) => {
       const world = worldOf({ files: { shipped, user, project: null }, options, env: new Map(env), settings: settings as Case['sources'], switched: null, now: NOW, marks: {} })
       const setup = new Setup({ ...world.from({ parent, nested, sessionModel }), isAliasOnly: true })
@@ -155,7 +158,7 @@ test('without the mod, no call under a limit rests on a project\'s settings, whi
   }
   console.log(`# ${JSON.stringify(seen)}`)
   assert.deepEqual(broken.slice(0, 5), [])
-  assert.ok(seen.calls > COUNT / 3 && seen.denied < seen.calls / 2)
+  assert.ok(SEED || (seen.calls > COUNT / 3 && seen.denied < seen.calls / 2))
 })
 
 // What nobody has a value for, an empty list or name, and what is left around one: "null", "()", "****", "runs on , the", two spaces.
@@ -196,7 +199,7 @@ test('no refusal, nor a word beside a call, carries what a project wrote beyond 
     return Object.fromEntries(Object.entries(value).map(([name, one]) => [next() < 0.2 ? `${name} ${WORDS}` : name, worded(one, name)]))
   }
   const [told, seen] = [new Set<string>(), { denied: 0, noted: 0 }]
-  for (const { user, project, options, env, sources, parent, nested, sessionModel, call } of cases(COUNT, 5)) {
+  for (const { user, project, options, env, sources, parent, nested, sessionModel, call } of callsOf(COUNT, 5)) {
     const variables = env.map(([name, value]) => [name, worded(value)] as [string, string])
     const settings = { ...sources, project: { ...worded(sources.project ?? {}) as object, env: Object.fromEntries(variables) }, local: worded(sources.local ?? {}) }
     const world = worldOf({ files: { shipped, user, project: worded(project) }, options: { max_tier: 'sonnet', ...options }, env: new Map(variables), settings, switched: null, now: NOW, marks: {} })
@@ -211,7 +214,7 @@ test('no refusal, nor a word beside a call, carries what a project wrote beyond 
   }
   console.log(`# ${JSON.stringify(seen)}`)
   assert.deepEqual([...told].slice(0, 5), [])
-  assert.ok(seen.denied > COUNT / 10 && seen.noted)
+  assert.ok(SEED || (seen.denied > COUNT / 10 && seen.noted))
 })
 
 test('a redo always runs at more than the run it redoes really had, or says that it can\'t', () => {
@@ -220,7 +223,7 @@ test('a redo always runs at more than the run it redoes really had, or says that
   const bareId = (id: string) => id.trim().toLowerCase().replace(/\[1m\]$/, '')
   const stuck: unknown[] = []
   const seen = { redos: 0, noted: 0, stronger: 0 }
-  const drawnFrom = [34, 1034, 2034, 3034, 4034, 5034].flatMap(seed => cases(Math.ceil(COUNT / 4), seed).map((one, n) => [`${seed}:${n}`, one] as const))
+  const drawnFrom = [34, 1034, 2034, 3034, 4034, 5034].flatMap(seed => callsOf(Math.ceil(COUNT / 4), seed).map((one, n) => [`${seed}:${n}`, one] as const))
   for (const [n, { user, project, options, env, sources, parent, nested, sessionModel, call: drawn }] of drawnFrom) {
     const world = worldOf({ files: { shipped, user, project }, options, env: new Map(env), settings: sources, switched: null, now: NOW, marks: {} })
     // What no hook tells: which version an alias in a variable runs, and the effort saved for each model or version beside the session's own.
@@ -268,7 +271,7 @@ test('a redo always runs at more than the run it redoes really had, or says that
   }
   console.log(`# ${JSON.stringify({ ...seen, stuck: stuck.length })}`)
   assert.deepEqual(stuck.slice(0, 3), [])
-  assert.ok(seen.redos > COUNT && seen.noted > COUNT / 20 && seen.stronger > COUNT / 5)
+  assert.ok(SEED || (seen.redos > COUNT && seen.noted > COUNT / 20 && seen.stronger > COUNT / 5))
 })
 
 test('under a level of the person\'s rule every agent runs at that level\'s effort or more, and at no less than it would take over', () => {
@@ -280,7 +283,7 @@ test('under a level of the person\'s rule every agent runs at that level\'s effo
   const bareId = (id: unknown) => String(id).trim().toLowerCase().replace(/\[1m\]$/, '')
   const broken = new Map<string, unknown>()
   const seen = { calls: 0, nested: 0, saved: 0, over: 0 }
-  for (const [n, drawn] of cases(COUNT, 55).entries()) {
+  for (const [n, drawn] of callsOf(COUNT, 55).entries()) {
     const { project, options, env, parent, nested, sessionModel, call } = drawn
     const [level, spec] = [one(['lookup', 'standard', 'complex', 'hardest', 'frontier']), () => ({ needs: one([1, 2, 3, 4]), effort: one(EFFORTS) })]
     const user = { agents: { [call.agent]: { level } }, ...(chance(0.2) ? { levels: { [level]: spec() } } : {}), ...(chance(0.2) ? { unnamed: spec() } : {}) }
@@ -344,7 +347,7 @@ test('under a level of the person\'s rule every agent runs at that level\'s effo
   }
   console.log(`# ${JSON.stringify({ ...seen, broken: broken.size })}`)
   assert.deepEqual([...broken].slice(0, 8), [])
-  assert.ok(seen.calls > COUNT / 3 && seen.nested > COUNT / 10 && seen.saved > COUNT / 8 && seen.over > COUNT / 20)
+  assert.ok(SEED || (seen.calls > COUNT / 3 && seen.nested > COUNT / 10 && seen.saved > COUNT / 8 && seen.over > COUNT / 20))
 })
 
 // What other seeds than the usual ones found, each cut down to the settings it takes.
