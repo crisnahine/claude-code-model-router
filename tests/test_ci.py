@@ -256,10 +256,10 @@ class Workflows(unittest.TestCase):
                 out.unlink()
         job = self.jobs()["probe"]
         self.assertIn("          EVENT: ${{ github.event_name }}\n", job)
-        # Each version is there before the first check on it.
-        order = [job.index(part) for part in ("id: claude", "claude-code@${{ steps.claude.outputs.version }}", "run: python tools/live_probe.py", "claude-code@${{ env.OLDEST }}")]
-        self.assertEqual(order, sorted(order))
-        self.assertLess(order[-1], job.rindex("run: python tools/live_probe.py"))
+        # Each version gets every check, and nothing changes it meanwhile.
+        steps = re.findall(r"^        run: ((?:npm|python) .*)$", job, re.M)
+        checks = GATES["probe"][:3]
+        self.assertEqual(steps, ["npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}", *checks, "npm install -g @anthropic-ai/claude-code@${{ env.OLDEST }}", *checks])
 
     def test_every_action_is_pinned_to_a_commit(self):
         used = [(path.name, line) for path in sorted((ROOT / ".github/workflows").glob("*.yml"))

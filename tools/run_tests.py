@@ -17,13 +17,23 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-# The longest ones, which start first, so that none is left alone at the end. A name counts for all that start with it.
-FIRST = ("test_bench.CheckedByData", "test_bench.Isolation", "test_bench.Tasks", "test_bench.KnownAnswers", "test_bench.HardTasks", "test_live_tools.Sessions",
+KNOWN = "test_bench.KnownAnswers.test_every_wrong_answer_fails_and_every_right_answer_passes__"
+# The longest ones, which start first, so that none is left alone at the end. A class counts for all tests in it. Of the single ones the first is as
+# long as the second and so on, since two machines take them in turn.
+FIRST = (f"{KNOWN}migrate_ledger_v3_wrong_duplicates_found_by_scanning_a_list",
+         "test_guard.Hook.test_without_node_a_model_counts_by_its_name_else_by_who_gives_it_however_settings_spell_that",
+         "test_bench.Isolation.test_planted_stdlib_names_cannot_fake_a_pass__perf_nlogn_rewrite",
+         "test_bench.Tasks.test_every_task_has_a_known_class_and_a_check_that_tells_right_from_wrong__perf_nlogn_rewrite",
+         "test_guard.Hook.test_no_long_text_of_a_projects_takes_the_guard_long",
+         "test_bench.CheckedByData.test_wallet_check_rejects_each_known_mistake",
+         "test_guard.Skills.test_a_skill_claude_code_passes_over_shows_nothing_of_the_one_that_runs",
+         "test_live_tools.Sessions.test_all_that_a_session_started_ends_with_it",
+         "test_bench.CheckedByData", "test_bench.Isolation", "test_bench.Tasks", "test_bench.KnownAnswers", "test_bench.HardTasks", "test_live_tools.Sessions",
          "test_guard.Hook", "test_guard.Skills", "test_bench.Overhead", "test_bench.ProbeHelper", "test_guard.Agents", "test_upstream_check.Requests")
 
 # These judge an answer by how long it takes next to another, which a test beside them changes. They run last, one at a time.
-ALONE = tuple(f"test_bench.KnownAnswers.test_every_wrong_answer_fails_and_every_right_answer_passes__perf_nlogn_rewrite_wrong_{name}"
-              for name in ("fast_only_in_sections", "only_the_duplicate_check_fixed", "test_data_shrunk"))
+ALONE = (*(f"{KNOWN}perf_nlogn_rewrite_wrong_{name}" for name in ("fast_only_in_sections", "only_the_duplicate_check_fixed", "test_data_shrunk")),
+         "test_bench.HardTasks.test_the_report_check_fails_an_answer_several_times_slower_than_the_solution_whatever_the_answers_clock_says")
 
 cases: dict = {}  # each test by its name, in every process
 
@@ -49,13 +59,13 @@ def units(modules: list) -> list:
     def rank(names: list) -> int:
         if names[0] in ALONE:
             return len(FIRST) + 1
-        return next((i for i, first in enumerate(FIRST) if names[0].startswith(first + ".")), len(FIRST))
+        return next((i for i, first in enumerate(FIRST) if f"{names[0]}.".startswith(f"{first}.")), len(FIRST))
     return sorted(found.values(), key=rank)
 
 
 def run(names: list) -> tuple:
     began, out = time.monotonic(), io.StringIO()
-    result = unittest.TextTestRunner(stream=out, verbosity=2).run(unittest.TestSuite(cases[name] for name in names))
+    result = unittest.TextTestRunner(stream=out, verbosity=2, warnings="default").run(unittest.TestSuite(cases[name] for name in names))
     return names[0], result.wasSuccessful(), len(result.skipped), out.getvalue().rpartition("-" * 70)[0], time.monotonic() - began
 
 
@@ -69,22 +79,30 @@ def main() -> int:
     load()
     if unknown := set(args.modules) - {name.split(".")[0] for name in cases}:
         parser.error(f"no test is in {', '.join(sorted(unknown))}")
-    chosen = units(args.modules)[part - 1::parts]
-    if not chosen or part < 1:
+    chosen = units(args.modules)[part - 1::parts] if 1 <= part <= parts else []
+    if not chosen:
         parser.error(f"part {args.part} has no test")
-    failed, skipped, times = [], 0, []
+    sys.stdout.reconfigure(errors="backslashreplace")
+    failed, skipped, times, open_ones = [], 0, [], [names[0] for names in chosen]
     with concurrent.futures.ProcessPoolExecutor(args.jobs, multiprocessing.get_context("spawn"), load) as pool:
         for batch in ([names for names in chosen if names[0] not in ALONE], *([names] for names in chosen if names[0] in ALONE)):
-            for done in concurrent.futures.as_completed([pool.submit(run, names) for names in batch]):
-                name, is_ok, left_out, text, took = done.result()
-                print(text.strip(), flush=True)
-                skipped += left_out
-                times.append((took, name))
-                if not is_ok:
-                    failed.append(name)
+            try:
+                for done in concurrent.futures.as_completed([pool.submit(run, names) for names in batch]):
+                    name, is_ok, left_out, text, took = done.result()
+                    print(text.strip(), flush=True)
+                    open_ones.remove(name)
+                    skipped += left_out
+                    times.append((took, name))
+                    if not is_ok:
+                        failed.append(name)
+            except concurrent.futures.process.BrokenProcessPool:
+                # They start in this order, so the one that did it is among the first.
+                print(f"\nA test ended its process, and with it all {len(open_ones)} that had no result yet. It is one of the first below.")
+                failed += open_ones[:args.jobs + 1]
+                break
     print("\nThe slowest:", *(f"{took:6.1f} s  {name}" for took, name in sorted(times, reverse=True)[:10]), sep="\n")
     print(f"\nRan {sum(map(len, chosen))} tests in {time.monotonic() - began:.0f} s, {skipped} skipped")
-    print("FAILED:\n" + "\n".join(sorted(failed)) if failed else "OK")
+    print("FAILED:\n" + "\n".join(failed) if failed else "OK")
     return 1 if failed else 0
 
 
