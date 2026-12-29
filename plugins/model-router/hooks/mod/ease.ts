@@ -57,7 +57,7 @@ async function isOrdinary($: EngineInterface, live: Live, setup: Setup, turn: Tu
 /** Whether ultracode is on. */
 async function hasUltra($: EngineInterface): Promise<boolean> {
   const told = await $.session.messages({ as: 'api' })
-  return isUltra(told.flatMap(({ content }) => content.map(({ text }) => (typeof text === 'string' ? text : ''))))
+  return isUltra(told.filter(({ role }) => role === 'user').flatMap(({ content }) => content.map(({ text }) => (typeof text === 'string' ? text : ''))))
 }
 
 const isLeft = ({ chosen, isNamed, isPicked, isKept }: Turn): boolean => chosen !== 'no' || !!isNamed || !!isPicked || !!isKept

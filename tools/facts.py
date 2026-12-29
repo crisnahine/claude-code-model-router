@@ -1167,6 +1167,8 @@ def prompt_effort(h):
     first, _, chosen = asks("list", "/effort xhigh", "list more")
     yield "a level typed with /effort stands from then on", [went(first), went(chosen)] == [[sorter, *main("medium")], main("xhigh")]
     yield "also once the conversation is resumed", [went(turn) for turn in asks("list", args=["--continue", *xhigh])] == [main("xhigh")]
+    ultra = asks("/effort ultracode", "list", "/compact", "list more")
+    yield "with ultracode on nothing is sorted or lowered, also after a compaction", [went(ultra[1]), went(ultra[3])] == [main("xhigh")] * 2
     given = asks("/effort xhigh", "/effort auto", "design")[-1]
     yield "`/effort auto` puts the session at the model's default, medium, where nothing is sorted", went(given) == main("medium")
     if os.name == "nt":

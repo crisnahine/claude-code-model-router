@@ -24,8 +24,8 @@ export function pickIn(rows: readonly Row[]): boolean | undefined {
   return undefined
 }
 
-/** Whether Claude Code last told Claude that ultracode is on. */
-export const isUltra = (texts: readonly string[]): boolean => [...texts.join('\n').matchAll(/\bUltracode is (on|off)\b/g)].at(-1)?.[1] === 'on'
+/** Whether Claude Code last told Claude that ultracode is on, in a line of its own (measured on 2.1.358). */
+export const isUltra = (texts: readonly string[]): boolean => [...texts.join('\n').matchAll(/^Ultracode is (on|off)(?::| —)/gm)].at(-1)?.[1] === 'on'
 
 /** Why no prompt of the session can be found ordinary, null where one can: that is work for a weaker model than the one the hardest prompts go to. */
 export function unordinary(setup: Setup): string | null {
