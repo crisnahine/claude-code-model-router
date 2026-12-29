@@ -16,7 +16,7 @@ In a terminal, if you paste it, press `y`, then Enter on **Install for you**. VS
 
 **3. See it work.** Type `/clear`, since a conversation that already had an answer keeps your model. Then ask for something ordinary, such as "List every TODO in this project." A line in the chat says: "This conversation runs on Sonnet: ordinary work." If none comes, `/model-router` says why.
 
-No setting goes above the model of your session, which is your current run of Claude Code. With `session_routing` at `off` your own conversations stay as they are.
+Your conversation never runs on a stronger model than your session's own. A session is one run of Claude Code. With `session_routing` at `off` your own conversations stay as they are.
 
 **It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` (one request, no chat) in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 
@@ -86,7 +86,7 @@ By a rule fixed before the first paid run that is a win: it cost less in the Fab
 What speaks against it:
 
 - **The tasks don't show that you need Fable.** Plain Opus 5.6 solved them too, for <!--f agents_plain_opus_bill-->$45.89<!--/f-->.
-- **The plugin had met these tasks.** We had widened a line of the text by which Claude picks models, after reading sessions on them. So the round doesn't tell what it saves on other work.
+- **The plugin had met these tasks.** Before it we had read sessions on these tasks, and then changed the plugin's guide for Claude in one line. So the round doesn't tell what it saves on other work.
 - **`xhigh` with the plugin is no saving against plain `medium`.** In [the earlier round on Fable](docs/BENCHMARK_FABLE_5.2.md), with an earlier version, a task cost <!--f fable_medium-->44% less<!--/f--> at `medium` and <!--f fable_xhigh-->70% less<!--/f--> at `xhigh`, each against the same effort without the plugin. But with it at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->).
 
 [Read this before you quote it](docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md#before-you-quote-this).
@@ -95,10 +95,10 @@ What speaks against it:
 
 - **You type as before.** No command, no model to pick.
 - **You see when it leaves your model.** A line in the chat says so, and the status line then names the new one. Until such a line comes, your session's own model answers. `/model-router` says which one it is now.
-- **You have the last word.** Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with `/model`. Your pick stands for that session, until you type `/model-router on`. In an app, choosing the model that your session already has [is no pick](docs/GUIDE.md#what-comes-before-session-routing). With `always`, a new session sorts your prompts again. In a terminal, `Enter` in the `/model` list and `/model <name>` also save your pick for new sessions, and `auto` leaves those alone until you choose the default there. Press `s` in that list to switch for this session only.
+- **You have the last word.** Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with `/model`. Your pick stands for that session, until you type `/model-router on`. In an app, choosing the model that your session already has [is no pick](docs/GUIDE.md#what-comes-before-session-routing). With `always`, a new session sorts your prompts again. In a terminal, `Enter` in the `/model` list and `/model <name>` also save your pick for new sessions. `auto` leaves such sessions alone, until you choose **Default** in that list. Press `s` in that list to switch for this session only.
 - **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model, and not in `claude -p`. `always` acts in [nearly every session](docs/GUIDE.md#session-routing), unless you pick a model for it. In a Sonnet session hard work then stays on Sonnet, and in a Fable session it goes to Opus.
 - **A higher effort stays with your own model.** In a session at `xhigh`, ordinary work runs on Sonnet at Sonnet's own effort: `medium`, or the level you saved for it.
-- **In the desktop app** a model that you chose before the first prompt is no pick, since the app doesn't tell the plugin of it. Name it in that prompt: "Use fable for this."
+- **In the desktop app** a model that you chose before the first prompt doesn't count as picked, since the app doesn't tell the plugin of it. Name it in that prompt: "Use fable for this."
 - **If the sorting fails,** your session's own model does the work.
 
 ## Why not just use Sonnet?
@@ -164,7 +164,7 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | Turn all of it off until the next `/clear` or session | `/model-router off` |
 | Leave your own conversations alone | Set `session_routing` to `off` |
 | Turn all of it off for good | Set `routing_mode` to `off` |
-| Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router` |
+| Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router`. If you turned it on for single projects, [one more command](docs/GUIDE.md#install-update-and-uninstall) |
 
 The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
 
