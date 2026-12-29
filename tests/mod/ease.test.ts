@@ -343,6 +343,15 @@ test('a level that they chose and took back to the one before stands too, and so
   await key.says(list)
   for (const effort of ['max', 'xhigh']) { key.engine.effort = effort; assert.equal(await key.says(list), effort) }
   assert.equal(await key.says(list), 'xhigh')
+  // Before commands alone, whose first can have set it itself.
+  const commands = await talk({ effort: 'high', sorts: async () => ({ isAnswered: true, text: 'sonnet', model: SONNET, usage: {} }) })
+  await commands.says(list)
+  commands.engine.effort = 'xhigh'
+  for (const nth of [1, 2]) {
+    await commands.loads('fix')
+    assert.equal(await commands.says(list, {}, { start: commands.typed('fix') }), 'xhigh', `command ${nth}`)
+  }
+  assert.equal(await commands.says(list), 'xhigh')
   // Of an app's control, between two prompts.
   const app = await talk()
   await app.flags('xhigh') // as the session began with

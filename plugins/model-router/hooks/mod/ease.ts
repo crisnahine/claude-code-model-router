@@ -64,6 +64,7 @@ const isLeft = ({ chosen, isNamed, isPicked, isKept }: Turn): boolean => chosen 
 /** Whether the request that is to go out as `at` goes out at medium. */
 async function isEased($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, at: TurnStepInput, signal: AbortSignal): Promise<boolean> {
   if (isLeft(turn) || e.effort !== turn.began) return false
+  if (live.pick?.model === e.model && live.pick.effort !== e.effort) return false // changed since the last prompt that no command began
   if (turn.isPicked === undefined) {
     const rows = await $.session.messages({ last: ROWS })
     if (!Array.isArray(rows)) return false // another mod keeps them
