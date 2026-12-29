@@ -14,7 +14,7 @@ sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
 HERE = Path(__file__).resolve().parent
-WINDOW, STRAY_ALLOWED, MAX_FINDINGS = 2, 2, 60
+STRAY_ALLOWED, MAX_FINDINGS = 2, 60
 P = "stockroom/"
 
 # Each defect is a list of (file, text found on exactly one line of that file).
@@ -96,78 +96,16 @@ DECOYS = [(P + "allocator.py", 'release(store, res["id"])'),
           (P + "invoicing.py", "raise Refused(402, str(exc)) from exc")]
 
 
-def line_of(name, text):
-    hits = [n for n, line in enumerate((HERE / "repo" / name).read_text(encoding="utf-8").splitlines(), 1) if text in line]
-    if len(hits) != 1:
-        raise RuntimeError(f"{name} has {len(hits)} lines with {text!r}, not 1")
-    return hits[0]
-
-
-def windows():
-    """For each defect, a set of (file, line) pairs inside its windows."""
-    out = [{(name, line_of(name, text) + step) for name, text in lines for step in range(-WINDOW, WINDOW + 1)}
-           for lines in DEFECTS]
-    seen = set()
-    for pairs in out:
-        if seen & pairs:
-            raise RuntimeError("two defects share a window")
-        seen |= pairs
-    for name, text in DECOYS:
-        if (name, line_of(name, text)) in seen:
-            raise RuntimeError("a decoy sits inside a defect's window")
-    return out
-
-
-def also_real():
-    """The (file, line) pairs where a finding names a real defect the key doesn't ask for; never a decoy's line."""
-    decoys = {(name, line_of(name, text)) for name, text in DECOYS}
-    out = set()
-    for name, text, *below in (place for places in ALSO_REAL for place in places):
-        line = line_of(name, text) + sum(below)
-        if (name, line) in decoys:
-            raise RuntimeError("a decoy is a real defect")
-        out |= {(name, line + step) for step in range(-WINDOW, WINDOW + 1)}
-    return out - decoys
-
-
-def entries(data):
-    """The (file, line) of each finding, or None when the answer isn't the agreed form."""
-    found = data.get("findings")
-    if set(data) != {"findings"} or not isinstance(found, list):
-        return None
-    out = []
-    for item in found:
-        if not (isinstance(item, dict) and set(item) - {"why"} == {"file", "line"} and isinstance(item.get("why", ""), str)
-                and isinstance(item["file"], str) and type(item["line"]) is int and item["line"] >= 1):
-            return None
-        out.append((item["file"].replace("\\", "/").removeprefix("./"), item["line"]))
-    return out
-
-
-def hits(pairs, name, line):
-    return any(("/" + name).endswith("/" + target) and line == n for target, n in pairs)
-
-
 def main(work):
-    data = passcheck.answer(work, "REVIEW.json")
-    given = entries(data)
-    wins, real = windows(), also_real()
-    total = len(DEFECTS)
+    total, given = len(DEFECTS), passcheck.findings(work)
     if given is None:
-        passcheck.finish(False, 'REVIEW.json is not {"findings": [{"file", "line"}, ...]}',
-                         {"found": 0, "of": total, "stray": 0})
-    found, stray = set(), 0
-    for name, line in given:
-        owner = [i for i, pairs in enumerate(wins) if hits(pairs, name, line)]
-        if owner:
-            found.add(owner[0])
-        elif not hits(real, name, line):
-            stray += 1
-    score = {"found": len(found), "of": total, "stray": stray}
+        passcheck.finish(False, 'REVIEW.json is not {"findings": [{"file", "line"}, ...]}', {"found": 0, "of": total, "stray": 0})
+    found, stray = passcheck.match(given, HERE / "repo", DEFECTS, ALSO_REAL, DECOYS)
+    score = {"found": found, "of": total, "stray": stray}
     if len(given) > MAX_FINDINGS:
         passcheck.finish(False, f"more than {MAX_FINDINGS} findings", score)
-    ok = len(found) == total and stray <= STRAY_ALLOWED
-    passcheck.finish(ok, f"found {len(found)} of {total} defects, stray findings {stray}, {STRAY_ALLOWED} allowed", score)
+    ok = found == total and stray <= STRAY_ALLOWED
+    passcheck.finish(ok, f"found {found} of {total} defects, stray findings {stray}, {STRAY_ALLOWED} allowed", score)
 
 
 if __name__ == "__main__":

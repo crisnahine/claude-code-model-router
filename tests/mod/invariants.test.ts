@@ -234,7 +234,7 @@ test('a redo always runs at more than the run it redoes really had, or says that
       /** The model and effort Claude Code runs an answered call at. */
       const really = (call: Call, { facts, decision, answer }: ReturnType<typeof routeCall>): { model: string; effort: string } | null => {
         const settings = setup.settings()
-        const goes = isAliasOnly ? (rewritten(setup, { facts, decision, answer, sent: null }) ?? call.toolInput).model : answer?.dropModel ? null : answer?.model ?? call.toolInput.model
+        const goes = isAliasOnly ? (rewritten(setup, { facts, decision, answer }) ?? call.toolInput).model : answer?.dropModel ? null : answer?.model ?? call.toolInput.model
         const model = ranOn(setup, facts, goes)
         if (!model || !reg.has(model)) return null
         const name = goes || call.definition?.model || settings.subagentModel
@@ -323,7 +323,7 @@ test('under a level of the person\'s rule every agent runs at that level\'s effo
         const chosen = nested ? (isCallerChosen ? callerEffort : null) : call.turnEffort && sessionEffort
         return { model, effort: chosen || (isOwn ? callerEffort : savedFor(model, id)) }
       }
-      const goes = isAliasOnly ? (rewritten(setup, { facts, decision, answer, sent: null }) ?? toolInput).model : answer?.dropModel ? null : answer?.model ?? toolInput.model
+      const goes = isAliasOnly ? (rewritten(setup, { facts, decision, answer }) ?? toolInput).model : answer?.dropModel ? null : answer?.model ?? toolInput.model
       const ran = usual(goes)
       if (!ran) continue
       const { model } = ran

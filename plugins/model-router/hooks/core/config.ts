@@ -5,13 +5,30 @@ import { bare } from './ids'
 import { DEFAULT_EFFORT, EFFORTS, isEffort, LEVELS, parseLevel, step } from './levels'
 import type { Level, LevelSpec } from './levels'
 import { Registry } from './registry'
-import { dicts, isDict, isPlain, listed, OPTIONS, plain } from './text'
+import { asText, dicts, isDict, isPlain, listed, OPTIONS, plain } from './text'
 import type { Levels, Model, Rule } from './types'
 
 const SCHEMA = 1 // the shape of models.json and model-router.json
 const ADDED = 100 // models a project's file may add: each call looks at them all
 export const USER_FILE = 'your model-router.json'
 export const PROJECT_FILE = "the project's model-router.json"
+
+/** An option of the plugin. `takes`: its values, the default first, but for one that names a family or is on or off. `wrong`: what any other value counts as, where
+ *  that isn't the default. `modOnly`: no settings hook can do what it asks for. */
+type Option = { takes?: readonly string[]; wrong?: string; modOnly?: true }
+/** Every option that `plugin.json` declares. Where mods are blocked, each counts that isn't `modOnly`. */
+export const CHOICES = {
+  routing_mode: { takes: ['auto', 'off'] },
+  max_tier: {}, min_tier: {}, verify_gate: {},
+  session_routing: { takes: ['auto', 'always', 'off'], wrong: 'off', modOnly: true },
+  look: { takes: ['cast', 'night', 'board', 'tide', 'ladder'], modOnly: true },
+} as const
+/** The looks of the pane, in the order that its button goes through. `hooks/view/looks` draws them. */
+export type LookName = (typeof CHOICES.look.takes)[number]
+const byName: Readonly<Record<string, Option>> = CHOICES
+/** What only the person's own file sets, since the second bears on a limit. A value that somebody saved while these were options counts where that file has none:
+ *  Claude Code goes on giving it (measured on 2.1.358). */
+export const OWN_KEYS = { agent_effort: { takes: ['high', 'medium', 'session'] }, session_family: {} } as const
 
 /** Something a project's file asked for that the registry does not apply, and why. */
 export type Dropped = { kind: 'level' | 'model' | 'rule'; name: string; reason: string }
@@ -20,6 +37,7 @@ export type Config = {
   problems: string[] // keys an override file had wrong, dropped
   held: Dropped[]
   session: Map<string, string> // family: its lowest effort for a recommended main session
+  own: { [key in keyof typeof OWN_KEYS]?: string } // what the person's file gives these, where it is a value they take
 }
 
 // A Map, since a file's own keys can be `__proto__` or `constructor`.
@@ -69,9 +87,10 @@ function clean(file: unknown, source: string, problems: string[], project = fals
   }
   const named = (key: string): string | null => (project && !isPlain(key) ? 'a plain name' : null)
   if (override.has('routing_mode')) bad('routing_mode', `is set only in ${OPTIONS}`)
-  if (project && override.has('unnamed')) bad('unnamed', 'counts only in your own file')
-  else known('unnamed', dict(override.get('unnamed')), 'needs effort')
-  known('', new Map([...override].filter(([key]) => key !== 'routing_mode' && !(project && key === 'unnamed'))), `models levels agents ${project ? '' : 'unnamed '}schema`)
+  const mine = ['unnamed', ...Object.keys(OWN_KEYS)]
+  if (project) for (const key of mine.filter(key => override.has(key))) bad(key, 'counts only in your own file')
+  if (!project) known('unnamed', dict(override.get('unnamed')), 'needs effort')
+  known('', new Map([...override].filter(([key]) => key !== 'routing_mode' && !(project && mine.includes(key)))), `models levels agents ${project ? '' : `${mine.join(' ')} `}schema`)
   for (const [name, spec] of section('models', named, 'is not an object')) {
     const kept: ModelEntry = {}
     known(`models.${name}`, spec, 'strength cost')
@@ -170,6 +189,19 @@ function unnamedOf(raw: unknown, standard: LevelEntry | undefined, shipped: Leve
   return { needs, effort }
 }
 
+/** What the person's file gives the keys that only it can set. A wrong value counts as none, so that a limit which holds by a saved one stays. */
+function ownKeys(user: Dict, registry: Registry, problems: string[]): Config['own'] {
+  const { takes } = OWN_KEYS.agent_effort
+  const wrong = (key: string, value: string): string | null => (key === 'agent_effort' ? ((takes as readonly string[]).includes(value) ? null : `takes only ${listed(takes)}`)
+    : value === 'none' || registry.trusted(value) ? null : 'names no model')
+  return Object.fromEntries(Object.keys(OWN_KEYS).filter(key => user.has(key)).flatMap(key => {
+    const value = asText(user.get(key))?.trim().toLowerCase() ?? ''
+    const why = wrong(key, value)
+    if (why) problems.push(`${USER_FILE}: ${key} ${why}, dropped`)
+    return why ? [] : [[key, value]]
+  }))
+}
+
 /** An override file written for a newer release, still read as far as `clean` understands it. */
 export const isNewer = (file: unknown): boolean => {
   const schema = dict(file).get('schema')
@@ -233,7 +265,7 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
       problems.push(`${USER_FILE}: agents.${name}.model ${isPlain(model) ? model : 'a value'} names no model, ignored`)
     }
   }
-  return { registry, problems, held, session: new Map(Object.entries(base.session).filter(([, effort]) => isEffort(effort))) }
+  return { registry, problems, held, own: ownKeys(dict(user), registry, problems), session: new Map(Object.entries(base.session).filter(([, effort]) => isEffort(effort))) }
 }
 
 /** What the first of these settings that has the option gives it: one value for each marketplace the plugin stands under there, none where no settings have it. */
@@ -244,7 +276,7 @@ const writtenAs = (sources: readonly unknown[], name: string): unknown[] => sour
  *  would have it. `options` is what Claude Code made of them. */
 export function isMistyped(sources: readonly unknown[], { session_routing: now = 'auto' }: Readonly<Record<string, unknown>>): boolean {
   const written = writtenAs(sources, 'session_routing')
-  return now === 'auto' && written.length > 0 && !written.some(value => ['auto', 'off', 'always'].includes(value as string))
+  return now === 'auto' && written.length > 0 && !written.some(value => (CHOICES.session_routing.takes as readonly unknown[]).includes(value))
 }
 
 /** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. That is so of each
@@ -254,6 +286,6 @@ export function optionsWrong(declared: unknown, sources: readonly unknown[], opt
   return Object.entries(dicts(declared)).flatMap(([name, { options: takes, default: usual }]) => {
     const written = writtenAs(sources, name)
     if (!written.length || !Array.isArray(takes) || written.some(set => takes.includes(set)) || (options[name] ?? usual) !== usual) return []
-    return [`${name} is ${isPlain(written[0]) || written[0] === '' ? `"${written[0]}"` : plain(written[0])} and takes only ${listed(takes)}, so it counts as ${name === 'session_routing' ? 'off' : usual}`]
+    return [`${name} is ${isPlain(written[0]) || written[0] === '' ? `"${written[0]}"` : plain(written[0])} and takes only ${listed(takes)}, so it counts as ${byName[name]?.wrong ?? usual}`]
   })
 }

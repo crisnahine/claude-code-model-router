@@ -9,6 +9,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 import unittest.mock
@@ -77,6 +78,39 @@ class Throwaway(unittest.TestCase):
             self.assertTrue(headless.versions("claude").endswith("Claude Code unknown"))
 
 
+class Running(unittest.TestCase):
+    def test_all_that_a_process_started_ends_with_the_block_however_that_ends(self):
+        code = ("import subprocess, sys, time; subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)']); "
+                "print('up', flush=True); time.sleep({})")
+        for sleeps, raises in ((60, None), (60, KeyboardInterrupt), *(((0, None),) if os.name != "nt" else ())):  # taskkill finds no tree once the child has exited
+            with self.subTest(sleeps=sleeps, raises=raises):
+                with self.assertRaises(raises) if raises else contextlib.nullcontext(), \
+                        headless.running([sys.executable, "-c", code.format(sleeps)], stdout=subprocess.PIPE) as proc:
+                    out, proc.stdout = proc.stdout, None  # else the block closes it
+                    self.assertEqual(out.readline().strip(), b"up")
+                    if not sleeps:
+                        proc.wait(timeout=30 * SLOWDOWN)
+                    if raises:
+                        raise raises
+                start = time.monotonic()
+                with out:
+                    self.assertEqual(out.read(), b"")  # it ends once nobody holds the pipe
+                self.assertLess(time.monotonic() - start, 10)
+
+
+    def test_a_block_runs_in_a_thread_beside_the_main_one(self):
+        def run():
+            with headless.running([sys.executable, "-c", "pass"]) as proc:
+                proc.wait(timeout=60 * SLOWDOWN)
+            ended.append(proc.returncode)
+
+        ended = []
+        thread = threading.Thread(target=run)
+        thread.start()
+        thread.join()
+        self.assertEqual(ended, [0])
+
+
 class RunLimited(unittest.TestCase):
     def test_a_quick_command_returns_its_output(self):
         done, timed_out = headless.run_limited([sys.executable, "-c", "print('ok')"], 30)
@@ -114,7 +148,8 @@ class RunLimited(unittest.TestCase):
     def test_a_signal_that_lands_while_the_child_is_being_started_ends_it_too(self):
         # A shell starts a background job with Ctrl-C ignored, and the tests may be one.
         self.addCleanup(signal.signal, signal.SIGINT, signal.signal(signal.SIGINT, signal.default_int_handler))
-        for sent, ends in ((signal.SIGTERM, SystemExit), (signal.SIGINT, KeyboardInterrupt)):
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.signal(signal.SIGHUP, signal.SIG_DFL))
+        for sent, ends in ((signal.SIGTERM, SystemExit), (signal.SIGHUP, SystemExit), (signal.SIGINT, KeyboardInterrupt)):
             started = []
 
             class Starting(_REAL_POPEN):
@@ -181,7 +216,7 @@ class RunLimited(unittest.TestCase):
             self.assertEqual(popen.call_args.kwargs["start_new_session"], not windows)
 
     def test_a_tree_that_keeps_the_pipes_after_the_kill_gives_up_with_what_was_read(self):
-        with unittest.mock.patch.object(headless.subprocess, "Popen") as popen, unittest.mock.patch.object(headless, "kill_tree"):
+        with unittest.mock.patch.object(headless.subprocess, "Popen") as popen, unittest.mock.patch.multiple(headless, kill_tree=unittest.mock.DEFAULT, end_group=unittest.mock.DEFAULT):
             popen.return_value.communicate.side_effect = subprocess.TimeoutExpired("claude", 5, output=b"partial")
             done, timed_out = headless.run_limited(["claude"], 5)
         self.assertEqual((timed_out, done.returncode, done.stdout), (True, -1, "partial"))
@@ -232,6 +267,18 @@ class SigtermExits(unittest.TestCase):
                         headless._exit(signal.SIGTERM, None)
                     self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
                 self.assertIs(signal.getsignal(signal.SIGTERM), signal.SIG_DFL if before is None else before)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no SIGHUP")
+    def test_a_closed_terminal_ends_it_like_sigterm_but_not_under_nohup(self):
+        self.addCleanup(signal.signal, signal.SIGHUP, signal.getsignal(signal.SIGHUP) or signal.SIG_DFL)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        with self.assertRaises(SystemExit) as caught, headless.sigterm_exits():
+            os.kill(os.getpid(), signal.SIGHUP)
+        self.assertEqual((caught.exception.code, signal.getsignal(signal.SIGHUP)), (128 + signal.SIGHUP, signal.SIG_DFL))
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        with headless.sigterm_exits():
+            os.kill(os.getpid(), signal.SIGHUP)
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
 
     def test_on_windows_the_handler_is_left_as_it_was(self):
         before = signal.getsignal(signal.SIGTERM)

@@ -38,17 +38,18 @@ export type Definition = {
   isLost?: boolean // nothing tells for sure whose file it is: `source` is the likely one, or with no file found the one that is trusted least
 }
 
-/** Where settings run a name on another family's model than its own: that family, the setting that does it, and for the names a project's settings
- *  move, the family without them. `unranked`: those that run as a name nobody can place, with that name, for which the family only stands in. */
+/** Where settings run a name on another family's model than its own. */
 export type Moves = {
-  runs: ReadonlyMap<string, string>
-  movedBy: ReadonlyMap<string, string>
-  unranked: ReadonlyMap<string, string>
-  projectMoves: ReadonlyMap<string, string>
+  runs: ReadonlyMap<string, string> // that family
+  movedBy: ReadonlyMap<string, string> // the setting that does it
+  unranked: ReadonlyMap<string, string> // the name nobody can place that it runs as, for which the family only stands in
+  projectMoves: ReadonlyMap<string, string> // for one that a project's settings move, the family without them
+  unsure: ReadonlyMap<string, string> // the weakest family that an alias may run on, where entries of modelOverrides leave more than one
 }
 
-/** The run a marked redo climbs from. */
-export type Earlier = { level?: string | null; model?: string | null; effort?: string | null; noEffort?: boolean; inherited?: boolean; isRedo?: boolean }
+/** The run a marked redo climbs from. `as` is the alias that its call or file named, where another model answered: empty for
+ *  any other name, which tells nothing of an alias. `isMoved`: something unseen here sent every request for `as` on to `model`. */
+export type Earlier = { level?: string | null; model?: string | null; as?: string; isMoved?: boolean; effort?: string | null; noEffort?: boolean; inherited?: boolean; isRedo?: boolean }
 
 export type Facts = Moves & {
   byVariable: Moves // the same for a name in a variable, which goes by its pin in a conversation of its own family too
@@ -62,6 +63,7 @@ export type Facts = Moves & {
   listed: ReadonlySet<string> // a closed family whose exact ID a project's rule names and the lists permit
   definition: Definition | null
   parent: string | null // the model an agent without one inherits
+  parentId: string | null // the ID of that model, where one tells its family
   isOwnName: boolean // that model has a name that tells no family, as at a gateway, where Claude's own names may not work
   earlier: Earlier | null
   onRecord: boolean // false when `earlier` is what a marked redo would run at unmarked, not a finished run
@@ -75,7 +77,7 @@ export type Facts = Moves & {
   effortCaps: ReadonlyMap<string, string> // maxEffortLevel per registry model
   takes: ReadonlyMap<string, string> // the most effort the agent takes over on each model, and as '' on one nobody can place; empty where it takes all, as where somebody chose its effort or may have
   saved: ReadonlyMap<string, string | null> | null // the most effort the settings may save for the version of each model that runs; null with the mod, whose least leaves a request that has more
-  isOtherVersion: boolean // the call or its agent's file names another version of the model that `parent` is of
+  isOtherVersion: boolean // the call runs another version of the model that `parent` is of, by an exact ID
   isSame: boolean // where the agent runs on `parent`, that is for sure its conversation's own version
   isGuessed: boolean // nothing tells for sure that the conversation runs on `parent`
   effortLock: string | null // lockedEffortLevel

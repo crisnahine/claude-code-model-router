@@ -16,26 +16,43 @@ if [ "$stands" ]; then
   case $input in *'"agent_id":"hook-agent-'*) ;; *) exit 0 ;; esac
 fi
 dir=${0%/*}
+# The key of the call's own parameters. What stands before it says who calls. An agent can be named `tool_input` too, but no value has a colon behind it.
+call='"tool_input":'
 stop() { printf '%s\n' '{"continue":false,"stopReason":"'"$1"'","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; }
 # A shell that the system lets start no more processes ends with an error, which would let an agent go on that nothing was asked about. It can still
-# read and write by itself.
+# read and write by itself. There bash can give the next command the status of an earlier child, so this asks none for it before it has answered.
 ended() {
-  [ "$?" != 0 ] || return 0
+  case $?-$BASHPID in 0-*) return 0 ;; *-"$self") ;; *) return 0 ;; esac
   kill -9 "$job" 2>/dev/null || :
-  [ -n "$input" ] || read -r input || :
-  case ${input%%'"tool_input"'*} in *'"agent_type":""'*) ;; *'"agent_id"'*'"agent_type":"'*)
+  case $input in '') read -r input || : ;; esac
+  case ${input%%"$call"*} in *'"agent_type":""'*) ;; *'"agent_id"'*'"agent_type":"'*)
     stop "Model Router: its check ended early, as it does where the system starts no more processes, so nothing shows that this agent runs inside the max_tier the user set. It was stopped before its next tool call and its work isn't done. Try once more." ;;
   esac
   exit 0
 }
-case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-*) trap ended EXIT ;; esac
+case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-*)
+  # In bash a child that is ended before it begins runs this too, and BASHPID tells it. In any other shell it stays as it is.
+  self=$BASHPID
+  trap ended EXIT ;;
+esac
 [ -n "$input" ] || input=$(cat)
+# Sets `main` to the main copy of the linked worktree $1 by the text $2 of its `.git` file, and to nothing for any other. Answers 1 for a text that Git
+# writes for none: Claude Code trims it and tidies its path (measured on 2.1.358), and this can't. guard.sh and hook.sh have the same lines.
+main_of() {
+  main='' link=${2#'gitdir: '} from=$1/
+  [ "$link" != "$2" ] && [ "${#link}" -lt 1000 ] || return 1
+  case $link in *//*|[!A-Za-z0-9/._]*) return 1 ;; /*) from='' ;; [A-Za-z]:/*) [ ! -e "$1/${link%%/*}" ] || return 1; from='' ;; esac
+  while case $link in ../*) ;; *) false ;; esac; do link=${link#../} from=$from../; done
+  tree=/$link tree=${tree##*/worktrees/}
+  case $link in *\\*|*/|*/.|*/.[!A-Za-z0-9_-]*) return 1 ;; */*) ;; *) case $1/ in */worktrees[/\\]*) return 1 ;; esac ;; esac
+  case $tree in "/$link") ;; */[!A-Za-z0-9_.-]*) return 1 ;; */*) ;; *) main=$from${link%"worktrees/$tree"} main=${main%/} main=${main%/.git} ;; esac
+}
 # `step` comes before each tool call where the person set a limit, which the hook's own command looks at first. Most need no more than this: they
 # are the main conversation's, or of an agent whose model shows by its name that it is inside. The input names the model of the agent's last
 # request ahead of the call. A quote inside a text has a backslash before it there.
 if [ "$1" = step ]; then
   # The call's own parameters can have any name. Claude Code's own side runs have an empty type, and a hook of type `agent` has none.
-  head=${input%%'"tool_input"'*}
+  head=${input%%"$call"*}
   case $head in *'"agent_type":""'*) exit 0 ;; *'"agent_id"'*'"agent_type":"'*) ;; *) exit 0 ;; esac
   # Sets `at` to the place of the model $1, to $2 for none and to 9 for a name that doesn't show it.
   place() { case $1 in haiku|haiku-*) at=1 ;; sonnet|sonnet-*) at=2 ;; opus|opus-*) at=3 ;; fable|fable-*) at=4 ;; ''|none) at=$2 ;; *) at=9 ;; esac; }
@@ -51,26 +68,21 @@ if [ "$1" = step ]; then
   version=${version%[-@]20[0-9][0-9][0-9][0-9][0-9][0-9]}
   case ${version#[a-z]*-} in [0-9]|[0-9][0-9]|[0-9]-[0-9]|[0-9]-[0-9][0-9]|[0-9][0-9]-[0-9]|[0-9][0-9]-[0-9][0-9]) ;; *) version= ;; esac
   place "$version" 9
-  # An agent that was given an exact ID runs on what `modelOverrides` gives for that, and the input names the ID all the same (measured on 2.1.358).
-  # So the name shows nothing where a settings file may hold any, in which an escape can spell each letter. They are searched together, once, without
-  # the zeros of UTF-16, and as one line, since `grep` takes long over many. Claude Code reads none over 2 MB (measured on 2.1.357), and a hook that
-  # takes 10 seconds lets the call through.
+  # An agent that was given an exact ID runs on what `modelOverrides` gives for that, though the input names the ID (measured on 2.1.358). So the name shows
+  # nothing where a settings file may hold any, whose letters an escape can spell, or where the person's model-router.json ranks a model.
   moved() {
     d=${CLAUDE_PROJECT_DIR:-$PWD}
     set --
     while :; do
       set -- "$@" "$d/.claude/settings.json" "$d/.claude/settings.local.json"
-      link=
-      if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then link=$(head -c 4096 <"$d/.git"); fi
-      case $link in 'gitdir: '*/worktrees/*) # a linked worktree, which takes the local settings of its main copy too
-        link=${link#'gitdir: '} link=${link%/worktrees/*} link=${link%/.git}
-        case $link in /*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
-        set -- "$@" "$link/.claude/settings.local.json" ;;
-      esac
+      if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then
+        main_of "$d" "$(head -c 4096 <"$d/.git")" || return 0
+        [ -z "$main" ] || set -- "$@" "$main/.claude/settings.local.json" # which a linked worktree takes from its main copy too
+      fi
       case $d in *[/\\]*) d=${d%[/\\]*} ;; *) break ;; esac
     done
     # The person's folder, by each name it can go by here, since a project's settings can set the second for a hook.
-    for d in "$HOME/.claude" "$CLAUDE_CONFIG_DIR" "${CLAUDE_PLUGIN_DATA%[/\\]plugins[/\\]data[/\\]*}"; do set -- "$@" "$d/settings.json" "$d/remote-settings.json"; done
+    for d in "$HOME/.claude" "$CLAUDE_CONFIG_DIR" "${CLAUDE_PLUGIN_DATA%[/\\]plugins[/\\]data[/\\]*}"; do set -- "$@" "$d/settings.json" "$d/remote-settings.json" "$d/model-router.json"; done
     for d in '/Library/Application Support/ClaudeCode' /etc/claude-code 'C:/Program Files/ClaudeCode'; do set -- "$@" "$d/managed-settings.json" "$d/managed-settings.d"/*.json; done
     set -- "$@" '/Library/Managed Preferences/com.anthropic.claudecode.plist' '/Library/Managed Preferences'/*/com.anthropic.claudecode.plist
     for d in "$@"; do
@@ -79,7 +91,8 @@ if [ "$1" = step ]; then
     done
     [ "$#" != 0 ] || return 1
     command -v head >/dev/null && command -v tr >/dev/null || return 0
-    head -c 2097152 -- "$@" 2>/dev/null | LC_ALL=C tr -d '\000\n' | LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '\\u00[4-7]' 2>/dev/null
+    # On one line, since `grep` takes long over many. Claude Code reads no file over 2 MB.
+    head -c 2097152 -- "$@" 2>/dev/null | LC_ALL=C tr -d '\000\n' | LC_ALL=C GREP_OPTIONS='' grep -q -e modelOverrides -e '"strength"' -e '\\u00[4-7]' 2>/dev/null
     [ "$?" != 1 ]
   }
   [ "$at" -gt "$most" ] || [ "$at" -lt "$least" ] || moved || exit 0

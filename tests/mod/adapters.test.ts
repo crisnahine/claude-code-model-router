@@ -43,11 +43,6 @@ test('no more of a file is read than counts, whatever size Claude Code tells for
   assert.deepEqual(asked.filter(length => length === undefined).length, 1, 'only of its own list of models, which comes with the mod')
 })
 
-test('a session started in the home folder has the user\'s file alone', async () => {
-  const { $ } = host({ files: { 'home/.claude/model-router.json': { agents: {} } }, at: 'home' })
-  assert.deepEqual(Object.keys((await readMachine($, nothingSeen(), {})).files), ['shipped', 'user'])
-})
-
 test('a settings source that fails counts as unread, and a file is read again only once it changed', async () => {
   const { $, settings, reads, write } = host({ files: { 'home/.claude/model-router.json': { agents: {} } }, settings: { user: { model: 'opus' }, local: new Error('no') } })
   const seen = nothingSeen()
@@ -150,6 +145,10 @@ test('what is damaged in a record counts for nothing and is written over, and th
     await count($, NOW, day => ({ ...day, errors: day.errors + 1 }))
     assert.deepEqual(await store.get(key), { ...whole, errors: errors + 1 })
   }
+  // Kept before a sum said which part of it was worked out at another model's rates.
+  const { guessed: _none, ...old } = { ...row, usd: 3 }
+  await store.set(key, { ...whole, noPrice: ['Explore'], agents: { Explore: old, Plan: old } })
+  assert.deepEqual(Object.values((await usageOf($, NOW, 1))[0]![1].agents).map(({ usd, guessed }) => [usd, guessed]), [[3, 3], [3, 0]])
   await store.set('health', 5)
   assert.deepEqual(await marksIn($), {})
 })
@@ -463,12 +462,6 @@ test('a plugin\'s agents come from its own folder and the files its manifest nam
   assert.equal((await definitionFor($, nothingSeen(), 'kit:kin', offer('plugin', 'kin', 'kit@other'))).unread, true)
   write('home/.claude/plugins/installed_plugins.json', { plugins: null })
   assert.deepEqual(await definitionFor($, nothingSeen(), 'kit:kin', offer('plugin', 'kin', 'kit@market')), { source: 'plugin', name: 'kit:kin', unread: true })
-})
-
-test('a linked worktree also has the agents of its main copy', async () => {
-  const { $, top } = host({ at: 'tree', files: { 'repo/.claude/agents/one.md': agent('one', 'model: haiku\n') } })
-  $.vcs.detect = async () => ({ root: join(top, 'tree'), mainRoot: join(top, 'repo') })
-  assert.equal((await definitionFor($, nothingSeen(), 'one', offer('projectSettings', 'one'))).model, 'haiku')
 })
 
 test('a folder added to the session has agents too', async () => {

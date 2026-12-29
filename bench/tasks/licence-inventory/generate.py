@@ -338,8 +338,7 @@ def main():
     variant("wrong/gpl-given-as-only", changed(only_version), "spdx is GPL-3.0-only")
     variant("wrong/a-package-left-out", dict(answer, packages=packages[:12] + packages[13:]), f"missing {packages[12]['package']}")
 
-    (HERE / "task.json").write_text(json.dumps({"class": "research", "revision": 1, "brief": BRIEF}, indent=2) + "\n",
-                                     encoding="utf-8")
+    write(HERE / "task.json", json.dumps({"class": "research", "revision": 1, "brief": BRIEF}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

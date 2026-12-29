@@ -1,21 +1,17 @@
 // What a mod reads this machine through, as Claude Code answers it: real files under a temporary folder, with settings, variables and
 // a store the test sets.
-import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, lstatSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join, win32 } from 'node:path'
+import { readdirSync, readFileSync, realpathSync, statSync, lstatSync } from 'node:fs'
+import { join, win32 } from 'node:path'
+import { disk as machine, gitInit } from './disk.ts'
 import { ROOT, SLOWDOWN } from './load.ts'
 
 const { slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
 
 const PLUGIN = join(ROOT, 'plugins/model-router')
 
-const made: string[] = []
-process.on('exit', () => { for (const folder of made) rmSync(folder, { recursive: true, force: true }) })
-
 /** A versioned table, as `$.store` and `$.state` keep one. */
 export function table() {
-  const held = new Map<string, { value: unknown; version: number }>()
+  const held = new Map<string, { value: unknown; version: number; lasts?: string }>()
   const plain = (value: unknown): unknown => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)))
   return {
     held,
@@ -23,10 +19,10 @@ export function table() {
       const { value, version } = held.get(key) ?? { value: undefined, version: 0 }
       return how?.isVersioned ? { value: plain(value), version } : plain(value)
     },
-    set: async (key: string, value: unknown, how?: { ifVersion?: number }) => {
+    set: async (key: string, value: unknown, how?: { ifVersion?: number; lasts?: string }) => {
       const version = held.get(key)?.version ?? 0
       if (how?.ifVersion !== undefined && how.ifVersion !== version) return { isSet: false, version }
-      held.set(key, { value: plain(value), version: version + 1 })
+      held.set(key, { value: plain(value), version: version + 1, lasts: how?.lasts })
       return { isSet: true, version: version + 1 }
     },
     delete: async (key: string) => { held.delete(key) },
@@ -81,8 +77,8 @@ const SPELLED = /^c:\/users\/(?:runner~1|runneradmin)\/w(?=\/|$)/i
 
 export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = true, theirs = false, windows }:
   { files?: Record<string, string | object>; at?: string; env?: Record<string, string>; settings?: Record<string, unknown>; git?: boolean; theirs?: boolean; windows?: Windows } = {}) {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), 'mr-host-')))
-  made.push(base)
+  const { base, write: put } = machine(files, [at])
+  const write = (path: string, text: string | object): void => void put(path, text)
   const top = windows?.session ?? base
   /** Where a path that the mod or Claude Code names lies on this machine. */
   const disk = (path: string): string => {
@@ -92,14 +88,7 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   }
   const place = (path: string): string => (windows ? win32 : { join }).join(top, path)
   const landed = (path: string): string => (!windows ? realpathSync(path) : windows.real ? win32.join(windows.real, realpathSync(disk(path)).slice(base.length)) : win32.resolve(path))
-  const write = (path: string, text: string | object): void => {
-    mkdirSync(dirname(join(base, path)), { recursive: true })
-    writeFileSync(join(base, path), typeof text === 'string' ? text : JSON.stringify(text))
-  }
-  mkdirSync(join(base, 'home/.claude'), { recursive: true })
-  mkdirSync(join(base, at), { recursive: true })
-  if (git) execFileSync('git', ['init', '-q', '-b', 'main', join(base, 'repo')])
-  for (const [path, text] of Object.entries(files)) write(path, text)
+  if (git) gitInit(join(base, 'repo'))
   const reads: string[] = []
   const store = table()
   const info = (path: string, resolved = false) => {
@@ -110,7 +99,12 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   const variables: Record<string, string> = { [windows ? 'USERPROFILE' : 'HOME']: place('home'), ...env }
   const $: any = {
     plugin: { root: PLUGIN },
-    clock: { after: (ms: number, run: () => void) => { const id = setTimeout(run, ms); return { cancel: () => clearTimeout(id) } }, sleep: (ms: number) => new Promise<void>(done => setTimeout(done, ms)) },
+    clock: { after: (ms: number, run: () => void) => {
+      const id = setTimeout(run, ms)
+      // The look at the model goes on as long as the pane is open, and must not keep the tests from ending.
+      if (ms >= 1_000) id.unref()
+      return { cancel: () => clearTimeout(id) }
+    }, sleep: (ms: number) => new Promise<void>(done => setTimeout(done, ms)) },
     env: { get: async (name: string) => variables[name] },
     settings: { read: async ({ source }: { source: string }) => {
       if (settings[source] instanceof Error) throw settings[source]
@@ -135,12 +129,9 @@ export function host({ files = {}, at = 'repo', env = {}, settings = {}, git = t
   return { $, top, base, disk, write, reads, store, variables, settings }
 }
 
-/** A person at the prompt of a `host` session on `model`: what the mod can show, ask and run there, and all it did. `answers` are the
- *  labels picked, one for each question; `switches` are the models a /model lands on where that isn't the one it names. */
-export function person($: any, { model = 'claude-opus-5-6', answers = [], switches = {} }: { model?: string | null; answers?: string[]; switches?: Record<string, string> } = {}) {
-  const row = { key: 'model-router.session_check', value: 'ask', isLocked: false }
-  const did = { model, row, asked: [] as { question: string; options: string[] }[], ran: [] as string[], set: [] as unknown[], toasts: [] as string[],
-    lines: [] as string[], logged: [] as string[], box: '', fails: null as string | null }
+/** A person at the prompt of a `host` session on `model`: what the mod can show there, and all it did. */
+export function person($: any, { model = 'claude-opus-5-6' }: { model?: string | null } = {}) {
+  const did = { model, toasts: [] as string[], lines: [] as string[], logged: [] as string[] }
   const state = table()
   Object.assign($.session, {
     surfaces: async () => ['terminal'], model: async () => { if (did.model === null) throw new Error('no model'); return did.model }, id: async () => 's1', turns: async () => 0, cwd: async () => $.session.root(),
@@ -151,35 +142,10 @@ export function person($: any, { model = 'claude-opus-5-6', answers = [], switch
       set: async ({ key }: { key: string }, value: unknown, how?: { ifVersion?: number }) => state.set(key, value, how),
     },
     agent: { list: async () => [] },
-    prompt: {
-      read: async () => ({ text: did.box, cursor: did.box.length }),
-      fill: async ({ text, mode }: { text: string; mode?: string }) => {
-        did.box = mode === 'append' ? did.box + text : text
-        return { isFilled: true, text: did.box, cursor: did.box.length }
-      },
-    },
-    config: {
-      list: async () => [row],
-      set: async ({ value }: { value: string }) => {
-        if (row.isLocked) return { deny: 'managed settings own it' }
-        did.set.push(value)
-        return { value }
-      },
-    },
-    command: { run: async ({ command, args }: { command: string; args: string }) => {
-      if (did.fails === command) throw new Error('refused')
-      did.ran.push(`/${command} ${args}`)
-      if (command === 'model') did.model = switches[args] ?? `claude-${args}-5-6`
-    } },
+    config: { list: async () => [{ key: 'model-router.routing_mode' }] },
     ui: {
       status: (line: string) => { did.lines.push(line) }, toast: (text: string) => { did.toasts.push(text) }, log: (line: string) => { did.logged.push(line) }, invalidate: () => {}, panes: async () => [],
       open: async () => ({ isPlaced: true }), close: async () => {},
-      ask: async (question: string, { options }: { options: string[] }) => {
-        did.asked.push({ question, options })
-        const picked = answers.shift()
-        if (picked === undefined) throw new Error('dismissed')
-        return options.find(label => label.startsWith(picked)) ?? picked
-      },
     },
   })
   return did

@@ -6,14 +6,17 @@ import { NO_AGENT, NO_DAY } from '../core/usage'
 import type { Day } from '../core/usage'
 import { markedAt, newest } from '../core/records'
 import type { Marks, Servers } from '../core/records'
+import { stayIn } from '../core/conversation'
+import type { Stay } from '../core/conversation'
 
 const TRIES = 8
 const PAUSE = 25 // ms at most before the second try, and as much more before each later one
-const DAYS = 180 // how long a day's usage and a session's open work are kept
-const SESSIONS = 50 // with open work
+export const KEPT_DAYS = 180 // how long a day's usage and a session's open work are kept
+const SESSIONS = 50 // with open work, and as many whose conversation was moved
 const HEALTH = 'health'
 const USAGE = 'usage:'
 const OPEN = 'open'
+const MOVED = 'moved'
 
 /** The person's own date at `at`, or `back` days before it, as in 2026-03-29. */
 export function dayOf(at: number, back = 0): string {
@@ -30,9 +33,11 @@ const kept = <T extends object>(value: unknown, none: T): T =>
 /** `row` with nothing but numbers in its tables of counts. */
 const counted = <T extends object>(row: T, ...tables: (keyof T)[]): T =>
   ({ ...row, ...Object.fromEntries(tables.map(name => [name, Object.fromEntries(Object.entries(row[name] as object).filter(([, count]) => typeof count === 'number'))])) })
+/** What a row lacks. One from before a sum said which part was worked out at another model's rates counts as all of that, where a part was. */
+const guessedOf = ({ usd }: Partial<typeof NO_AGENT>, isUnpriced: boolean): typeof NO_AGENT => ({ ...NO_AGENT, guessed: isUnpriced && typeof usd === 'number' ? usd : 0 })
 /** A day whose rows of agents are whole: a damaged one, as an edit by hand can leave, loses what is wrong in it, or goes. */
 const whole = (day: Day): Day => counted({ ...day, agents: Object.fromEntries(Object.entries(day.agents).flatMap(([name, row]) =>
-  (isDict(row) ? [[name, counted(kept(row, NO_AGENT), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos', 'main', 'mainTokens', 'sorts', 'sortTokens')
+  (isDict(row) ? [[name, counted(kept(row, guessedOf(row, day.noPrice.includes(name))), 'levels', 'efforts', 'ranOn')]] : []))) }, 'runs', 'tokens', 'redos', 'main', 'mainTokens', 'sorts', 'sortTokens')
 
 let underWay = 0 // writes, before which Claude Code answers no read of the store
 let refused: string | null = null // why the last write failed, where that wasn't since other sessions were writing
@@ -157,6 +162,15 @@ export async function keepOpen($: EngineInterface, id: string, at: number | null
   await change<Open>($, OPEN, {}, ({ [id]: _, ...others }) => (at === null ? others : newest(others, id, at, SESSIONS)))
 }
 
+/** Where the session's conversation was moved first, for one that was killed in that turn. */
+export async function movedIn($: EngineInterface, id: string): Promise<Stay | undefined> {
+  return stayIn((await read<Record<string, unknown>>($, MOVED, {}))[id]).stay
+}
+
+export async function keepMoved($: EngineInterface, id: string, stay: Stay): Promise<void> {
+  await change<Readonly<Record<string, Stay>>>($, MOVED, {}, all => newest(all, id, stay, SESSIONS))
+}
+
 /** Why the store keeps nothing, as Claude Code says it, or null where it does. A write that changes nothing tells, since this session may have made none. */
 export async function whyUnkept($: EngineInterface): Promise<string | null> {
   await change<Open>($, OPEN, {}, all => ({ ...all }))
@@ -166,9 +180,9 @@ export async function whyUnkept($: EngineInterface): Promise<string | null> {
 /** Drops the days past what is kept, and the sessions that had open work before those. */
 export async function sweep($: EngineInterface, now: number): Promise<void> {
   await change<Open>($, OPEN, {}, all => {
-    const left = Object.entries(all).filter(([, at]) => at >= now - DAYS * 86_400_000)
+    const left = Object.entries(all).filter(([, at]) => at >= now - KEPT_DAYS * 86_400_000)
     return left.length === Object.keys(all).length ? all : Object.fromEntries(left)
   })
-  const oldest = USAGE + dayOf(now, DAYS)
+  const oldest = USAGE + dayOf(now, KEPT_DAYS)
   for (const key of await $.store.keys().catch(() => [])) if (key.startsWith(USAGE) && key < oldest && !await saves(() => $.store.delete(key))) return
 }

@@ -2,7 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 import { FREE } from '../core/conversation'
 import { whyOut } from '../core/records'
-import { switchedText, toSet } from '../core/report'
+import { switchedText, toSwitch } from '../core/report'
 import { switchesOf } from '../core/setup'
 import { isDict, listed, plain } from '../core/text'
 import type { Desk } from './board'
@@ -29,7 +29,7 @@ async function takeBack($: EngineInterface, live: Live, desk: Desk): Promise<boo
   return true
 }
 
-/** Turns the routing on or off for this session, and says so. On, it also chooses the conversation's model again where the person had picked one. */
+/** Turns the routing on or off for this conversation, and says so. On, it also chooses the conversation's model again where the person had picked one. */
 export async function switchTo($: EngineInterface, live: Live, desk: Desk, mode: 'auto' | 'off'): Promise<Outcome> {
   const isBack = mode === 'auto' && await takeBack($, live, desk).catch(() => false)
   await edit($, live, book => ({ ...book, switched: switchesOf(live.options).savedMode === mode ? null : mode }))
@@ -42,7 +42,7 @@ export async function switchTo($: EngineInterface, live: Live, desk: Desk, mode:
   const more = [...lateNow(live, mode === 'auto'), ...(isBack && isRouted(live, found.setup) ? [FREE] : [])].join(' ')
   if (options.mode === 'auto') await notice($, live, theirNotices(live, found, off)) // what a session that opened with the routing off told nothing of
   if (options.mode === mode) return { text: [switchedText(options, place), more].filter(part => part).join(' '), unseen: more }
-  return unseen(`Routing is still ${options.mode === 'auto' ? 'on' : 'off'}, since Claude Code couldn't save the switch. Try again, or ${toSet('Routing mode', place)}.`)
+  return unseen(`Routing is still ${options.mode === 'auto' ? 'on' : 'off'}, since Claude Code couldn't save the switch. Try again, or ${toSwitch(mode === 'auto' ? 'on' : 'off', place)}.`)
 }
 
 /** Clears what earlier runs showed of the models, on whatever server, and says what that changes. */

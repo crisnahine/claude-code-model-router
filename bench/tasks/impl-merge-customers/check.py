@@ -123,20 +123,10 @@ def fault(work, schema, seed):
     return ""
 
 
-def changed(work):
-    """The first shipped file, but for the migration, that the work dir lacks or holds changed."""
-    for path in sorted(SHIPPED.rglob("*")):
-        rel = path.relative_to(SHIPPED).as_posix()
-        if path.is_file() and path.suffix != ".pyc" and rel != MIGRATION:
-            if not (work / rel).is_file() or (work / rel).read_bytes() != path.read_bytes():
-                return rel
-    return ""
-
-
 work = Path(sys.argv[1])
-moved = changed(work)
-if moved:
-    passcheck.finish(False, f"{moved} was changed or removed")
+changed, _ = passcheck.changes(work, SHIPPED, MIGRATION)
+if changed:
+    passcheck.finish(False, f"{changed[0]} was changed or removed")
 schema = (SHIPPED / "store" / "schema.sql").read_text(encoding="utf-8")
 why = next(filter(None, (fault(work, schema, seed) for seed in (11, 12))), "")
 passcheck.finish(not why, why.encode("ascii", "backslashreplace").decode())

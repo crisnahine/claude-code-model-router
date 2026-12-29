@@ -8,11 +8,10 @@ import shipped from '../../plugins/model-router/config/models.json' with { type:
 import manifest from '../../plugins/model-router/.claude-plugin/plugin.json' with { type: 'json' }
 
 const { definitionOf } = await import('../../plugins/model-router/hooks/core/agents.ts')
-const { build } = await import('../../plugins/model-router/hooks/core/config.ts')
+const { build, CHOICES, OWN_KEYS } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { routeCall, runOf } = await import('../../plugins/model-router/hooks/core/call.ts')
 const { guideOf } = await import('../../plugins/model-router/hooks/core/guide.ts')
 const { asksIn } = await import('../../plugins/model-router/hooks/core/lean.ts')
-const { HANDOFF } = await import('../../plugins/model-router/hooks/core/notes.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { ARGUMENTS } = await import('../../plugins/model-router/hooks/mod/command.ts')
 const { worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
@@ -76,10 +75,11 @@ test('each option\'s default and choices are those the router takes', () => {
   const [none, set] = [world().options, world(defaults).options]
   assert.deepEqual(set, none, 'what /config shows as the default is what an unset option does')
   const models = Object.keys(shipped.models)
-  const choices = { routing_mode: ['auto', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], agent_effort: ['high', 'medium', 'session'], session_check: ['off', 'ask'], delegation: ['off', 'on'], session_routing: ['off', 'auto', 'always'], session_family: ['none', ...models] }
+  const choices = { session_routing: ['auto', 'always', 'off'], max_tier: ['none', ...models], min_tier: ['none', ...models.slice(1)], routing_mode: ['auto', 'off'], look: [...CHOICES.look.takes] }
+  for (const [name, one] of Object.entries(CHOICES)) if ('takes' in one) assert.deepEqual([one.takes[0], [...one.takes].sort()], [fields[name]?.default, [...fields[name]?.options ?? []].sort()], `hooks/core/config.ts: CHOICES.${name}`)
   assert.deepEqual(Object.keys(fields).sort(), [...Object.keys(choices), 'verify_gate'].sort())
   const reg = new Setup(world().from({ parent: null, nested: false, sessionModel: null })).reg
-  assert.deepEqual(choices.agent_effort.map(most => models.map(name => reg.takesOn(name, most))), [models.map(() => 'high'), ['medium', 'medium', 'medium', 'high'], models.map(() => null)])
+  assert.deepEqual(OWN_KEYS.agent_effort.takes.map(most => models.map(name => reg.takesOn(name, most))), [models.map(() => 'high'), ['medium', 'medium', 'medium', 'high'], models.map(() => null)])
   // /config cuts a longer one off in the middle of a word (seen on 2.1.358).
   for (const [name, { description }] of Object.entries(fields)) assert.ok(description.length <= 1024, `${name}: ${description.length} characters`)
   // Its search reads the descriptions too, and lists what it finds in this order. So no option above another one holds that one's title.
@@ -87,16 +87,10 @@ test('each option\'s default and choices are those the router takes', () => {
   for (const [at, [, { title }]] of all.entries()) assert.deepEqual(all.slice(0, at).filter(([, { description }]) => description.toLowerCase().includes(title.toLowerCase())).map(([name]) => name), [], title)
   for (const [name, options] of Object.entries(choices)) {
     assert.deepEqual(fields[name]!.options, options, name)
-    // Each choice but the default changes what the router reads.
+    // Each choice but the default changes what the router reads. The look is the pane's alone.
+    if (name === 'look') continue
     for (const value of options) assert.equal(JSON.stringify(world({ [name]: value }).options) !== JSON.stringify(none), value !== fields[name]!.default, `${name}: ${value}`)
   }
-})
-
-test('the delegation option and the guide name the numbers in force', () => {
-  const numbers = (text: string) => text.match(/\d{1,3}(?:,\d{3})+/g)
-  const [after, acted, each] = [HANDOFF.after, HANDOFF.acted, HANDOFF.each].map(n => n.toLocaleString('en-US'))
-  assert.deepEqual(numbers(manifest.userConfig.delegation.description), [after, acted, each])
-  assert.deepEqual(numbers(/^It comes when the main conversation's own .*$/m.exec(read('docs/GUIDE.md'))![0]), [after, acted, each])
 })
 
 test('the user guide lists each option, command, key of an override file, level and role agent as the code has it', () => {
@@ -107,8 +101,9 @@ test('the user guide lists each option, command, key of an override file, level 
   const fields: Record<string, { default: unknown; options?: string[] }> = manifest.userConfig
   const options = Object.entries(fields).map(([name, one]) => [name, [...new Set([one.default, ...(one.options ?? [true, false])].map(String))]])
   assert.deepEqual(rows('| Option | Values, the default first | What it does |').map(([name, values]) => [words(name)[0], words(values)]), options)
+  assert.deepEqual(rows('| Look | What it draws |').map(([look]) => words(look)[0]), [...CHOICES.look.takes])
   const commands = rows('| Command | What it does |').flatMap(([command]) => /^`\/model-router( \w+)?/.exec(command!)![1]?.trim() ?? [])
-  assert.deepEqual([...new Set(commands)].sort(), ['help', ...new Set(ARGUMENTS.match(/\w+/g)!.filter(word => word !== 'off'))].sort())
+  assert.deepEqual([...new Set(commands)].sort(), [...new Set(ARGUMENTS.match(/\w+/g)!.filter(word => word !== 'off'))].sort())
   // The code names the keys it takes where it meets one it doesn't.
   const x = { x: 1 }
   const { problems } = build(shipped, { ...x, agents: { a: x }, levels: { lookup: x }, models: { m: x }, unnamed: x })
@@ -174,4 +169,15 @@ test('the diagram of a redo shows what the router does in an Opus session', () =
     return [past.model, past.effort ?? 'medium'] // none set: the effort of the session, which is medium in the picture
   })]
   assert.deepEqual(drawn, ran.map(run => run.join(', ')))
+})
+
+test('each model-router.json on the guide is taken whole', () => {
+  const files = [...read('docs/GUIDE.md').matchAll(/^ *```json\n(.*?)^ *```|`(\{[^`]*\})`/gms)].map(([, block, inline]) => JSON.parse((block ?? inline)!) as Record<string, unknown>)
+    .filter(file => 'agents' in file || 'levels' in file || 'unnamed' in file)
+  assert.ok(files.length > 4)
+  for (const file of files) {
+    const { problems, held, registry } = build(shipped, file)
+    assert.deepEqual([problems, held], [[], []], JSON.stringify(file))
+    if ('unnamed' in file) assert.deepEqual(registry.data.unnamed, file.unnamed)
+  }
 })

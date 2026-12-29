@@ -188,6 +188,23 @@ class Command(unittest.TestCase):
             code = up.main(["--baseline", str(self.baseline), *argv])
         return code, out.getvalue(), err.getvalue()
 
+    def test_a_wrong_path_is_said_in_one_line_before_any_page_is_loaded(self):
+        def loaded(url):
+            raise AssertionError(f"{url} was loaded")
+
+        missing = str(Path(self.tmp.name) / "none" / "changes.json")
+        code, out, err = self.failed_check("--json-out", missing, get=loaded)
+        self.assertEqual((code, out, err.count("\n")), (1, "", 1), err)
+        self.assertIn("is not a folder", err)
+        for text in ("{", None):
+            if text is None:
+                self.baseline.unlink()
+            else:
+                self.baseline.write_text(text, encoding="utf-8")
+            with self.subTest(text=text):
+                code, out, err = self.failed_check("--json-out", str(self.changes), get=loaded)
+                self.assertEqual((code, out, err.count("\n")), (1, "", 1), err)
+
     def test_an_empty_feed_is_an_error_not_data(self):
         for feed in (up.CHANGELOG_PAGE, up.DOCS_INDEX, up.MODEL_CONFIG_PAGE, up.DEPRECATIONS_PAGE, up.NPM_PACKAGE):
             def down(url, feed=feed):

@@ -99,11 +99,13 @@ class Sandbox:
                 "CLAUDE_PROJECT_DIR": str(self.root / "project"), "CLAUDE_PLUGIN_OPTION_MAX_TIER": "opus", **more}
 
     def hook_input(self, event: str, run: int = 0) -> str:
-        """`run` tells one agent's stop from another's: of an agent that stopped before, only the later rows are read."""
+        """`run` tells one agent's stop from another's: of an agent that stopped before, only the later rows are read.
+
+        With no space after a colon or a comma, as Claude Code writes it: hook.sh reads a `step` as text."""
         return json.dumps({"session_id": "bench", "cwd": str(self.root / "project"), "prompt_id": "p1", "tool_use_id": "u1",
                            "model": MODEL, "effort": {"level": "high"}, "transcript_path": str(self.transcript),
                            "agent_transcript_path": str(self.transcript), **INPUTS[event],
-                           **({"agent_id": f"b{run}"} if event == "stopped" else {})})
+                           **({"agent_id": f"b{run}"} if event == "stopped" else {})}, separators=(",", ":"))
 
 
 def timed(argv: list[str], given: str = "", env: dict | None = None) -> float:
@@ -201,6 +203,8 @@ def main() -> int:
     args = parser.parse_args()
     if args.runs < 1 or args.calls < 1:
         parser.error("--runs and --calls must be at least 1")
+    if not shutil.which("node"):
+        parser.error("no node on PATH: the timings need Node.js 22.15 or later")
     with tempfile.TemporaryDirectory(prefix="model-router-bench-") as tmp:
         base = Path(tmp)
         report = {"machine": machine(), "runs": args.runs, "calls": args.calls, "floors": floors(base, args.runs),

@@ -349,7 +349,7 @@ The rule, the records, the scripts and the tasks are in [`bench/everyday/`](../b
 python3 bench/everyday/recount.py
 ```
 
-As long as this is the newest round, `python3 tools/headline.py --check` counts the charts and the other tables again, and changes nothing.
+The charts and the other tables stay as `tools/headline.py` drew them while this was the newest round. It no longer counts them.
 
 - `RULES.md` is the rule, word for word. It was first published with the result, so that it came first rests on our own records. Each line of `runs.csv` has its hash, `10b97b68209d7437`. A plain `shasum` gives another, since the hash takes in the file's name. This prints it:
 

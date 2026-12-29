@@ -1,33 +1,36 @@
 // The main conversation's prompts and turns, and each agent's requests.
 import type { ApiMessage, ClassicResultOf, EngineInterface, HookStream, PromptSubmitInput, SessionStartInput, SkillPromptInput, TurnStartInput, TurnStepInput, TurnStepResult } from 'claude-code'
-import { asking, atRule, atStop, delegates, heldEffort, limitsIn, owed, unread } from '../core/book'
+import { isOfOne, isSentOn } from '../core/after'
+import { asking, atGuide, atStop, heldEffort, limitsIn, owed, unread } from '../core/book'
 import type { Book, Want } from '../core/book'
+import { isId } from '../core/ids'
 import { isEffort } from '../core/levels'
 import { hookNotice, moverText, notices } from '../core/notes'
 import { isHandBack } from '../core/records'
 import { hasUltrathink, modelsIn } from '../core/request'
+import type { Setup } from '../core/setup'
 import { given, isPlain, truthy } from '../core/text'
 import { ASK, atEnd, isUnchecked } from '../core/work'
 import { hookModels } from '../core/world'
 import type { Desk } from './board'
 import { beforeShell } from './changes'
-import type { Counter } from './delegation'
 import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
-import { hasNewRule } from './guide'
-import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, optionsAt, switches, tell, unheld, wantFor } from './live'
+import { hasNewGuide } from './guide'
+import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, newRun, optionsAt, switches, tell, unheld, wantFor } from './live'
 import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { commandLine } from './machine'
 import { holdProgress } from './progress'
 import { answered, capOf, closedRequest, hasLimits, holdRequest, requestDone } from './requests'
 import { afterReport } from './results'
-import { firstRun } from './spawns'
+import { firstRun, noteHeld } from './spawns'
 import { giveBackLast } from './searches'
 import { holdTheirs, theirNotices } from './settings'
 import { notice, policyOf, refresh } from './status'
 import { sweep } from './storage'
 
 const ROUTE = 'model-router:route'
+const PAST = 3 // the runs of an agent whose ends can still be on their way
 const PERSONS: readonly string[] = ['composer', 'bridge', 'sdk']
 
 /** Holds a child open that Claude Code ends with this mod, however that goes: hook.sh works again once it is gone. */
@@ -128,14 +131,14 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   if (isOn && isPersons && modelsIn(setup.reg, text).length) void edit($, live, book => asking(book, setup.reg, text))
   const isReport = isOn && (origin.kind === 'task-notification' || (origin.kind === 'peer' && isHandBack(text)))
   const offers = isReport ? await afterReport($, live, text) : []
-  const isMoved = await hasNewRule($, live, setup)
+  const isMoved = await hasNewGuide($, live, setup)
   if (!isReport && !live.book.lines.length && !isMoved) return { said: policy }
   let before: Book | undefined
   const said = await tell($, live, book => {
     before = book
-    const rule = atRule(book, setup)
-    const due = owed(rule.book, verifyGate, isReport, Date.now())
-    return { book: due.book, said: [...rule.said, ...due.said] }
+    const guide = atGuide(book, setup)
+    const due = owed(guide.book, verifyGate, isReport, Date.now())
+    return { book: due.book, said: [...guide.said, ...due.said] }
   })
   if (before && said.length && isPersons && turnId !== undefined) live.queued = { said: said.at(-1)!, before, from: (await messagesNow($)).length || Infinity }
   return { said: [...policy, ...offers, ...said], before }
@@ -168,9 +171,7 @@ export function turnOver(live: Live): void {
 }
 
 /** The main conversation's turn begins. The text of one that skills start opens with the name of the last, and each was loaded just before. */
-export async function mainTurn($: EngineInterface, live: Live, counter: Counter, { text }: TurnStartInput): Promise<void> {
-  counter.restart()
-  live.hasPrompt = true
+export async function mainTurn($: EngineInterface, live: Live, { text }: TurnStartInput): Promise<void> {
   live.heardStop = false
   const chosen = /^\s*<command-message>/.test(text) ? live.loaded ?? 'unknown' : 'no'
   const asked = askedBy(live, text)
@@ -182,13 +183,18 @@ export async function mainTurn($: EngineInterface, live: Live, counter: Counter,
   await load($, live)
   void dropGone($, live)
   if (live.isQuiet) void holdProgress($, live) // in case nothing told of an agent's end
-  counter.isOn = delegates((await look($, live)).world.options, live.runsAsAgent)
 }
 
 export function agentTurn($: EngineInterface, live: Live, agentId: string, { text, turnId }: TurnStartInput): void {
   const loop = loopOf(live, agentId)
-  if (!loop.startedAt) firstRun($, live, agentId, text)
-  Object.assign(loop, { turnId, models: [], startedAt: Date.now(), hasRead: false, isStopped: false, isToldMoved: false })
+  const { run } = loop
+  if (!run.startedAt) firstRun($, live, agentId, text)
+  if (run.startedAt || run.models.length) {
+    run.effort = effortNow(loop)
+    loop.past = [...loop.past, run].slice(-PAST)
+  }
+  loop.run = { ...newRun(), turnId, startedAt: Date.now() }
+  loop.held = loop.ownHeld // a chain's model was for the last run alone
   void beforeShell($, live, agentId)
 }
 
@@ -269,8 +275,10 @@ async function askList($: EngineInterface, live: Live, agentId: string, loop: Lo
 async function wantNow($: EngineInterface, live: Live, { want, first }: Loop, model: string): Promise<Want | undefined> {
   if (!want?.most) return want
   const { most, ...set } = want
-  const { mode, agentEffort } = switches(live)
-  if (mode !== 'auto' || agentEffort === 'session') return set
+  if (switches(live).mode !== 'auto') return set
+  const agentEffort = live.agentEffort ?? await look($, live).then(({ world }) => world.options.agentEffort, () => null)
+  if (!agentEffort) return want
+  if (agentEffort === 'session') return set
   if (agentEffort === most && first === model) return want
   const reg = await look($, live).then(({ setup }) => setup.reg, () => null)
   return { ...want, most: reg?.takesOn(reg.family(model), agentEffort) ?? most }
@@ -282,15 +290,22 @@ async function tellMover($: EngineInterface, live: Live, sent: string, trace: Se
   if (at > 0 && closedRequest(live, trace.at(-1)!.received.model ?? sent)) await notice($, live, [moverText(trace[at - 1]!.plugin, !live.merged.isAsked)])
 }
 
+/** What this machine's settings say of the models of a run; no where they can't be read. */
+function isSo($: EngineInterface, live: Live, asks: (setup: Setup) => boolean): Promise<boolean> {
+  return look($, live).then(({ setup }) => asks(setup), () => false)
+}
+
 /** A request of an agent, held to the limits and to the effort its call was given. */
 export async function* agentStep($: EngineInterface, live: Live, desk: Desk, asked: AgentStep, next: Sends): AsyncGenerator<any, TurnStepResult, unknown> {
   const e = { ...asked, model: await forkedOn($, live, desk, asked) }
   const held = await holdRequest($, live, e)
   const loop = loopOf(live, e.agentId)
+  const { run } = loop
   if (held && 'answer' in held) {
-    loop.isStopped = true
+    run.isStopped = true
     return yield* answered(e, held.answer)
   }
+  if (held && !loop.startedOn) await noteHeld($, live, desk, e.agentId, e.model, held)
   const current = isEffort(e.effort) ? e.effort : null
   loop.isWorking = true
   if (loop.isOver || live.isQuiet) await holdProgress($, live)
@@ -309,16 +324,24 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
   const isLater = e.index > 0
   const isSure = (model === e.model || !!effort) && (!isLater || (effort ?? current) === shown)
   const isLike = was?.like === asks
-  const picked = isSure ? undefined : { like: isLater && !isLike ? '' : asks, at: Date.now(), effort: isLater ? (loop.models.includes(model) ? shown : null) : isLike ? was.effort : null }
+  const picked = isSure ? undefined : { like: isLater && !isLike ? '' : asks, at: Date.now(), effort: isLater ? (run.models.includes(model) ? shown : null) : isLike ? was.effort : null }
   Object.assign(loop, { effort: effort ?? current, own: current, picked })
-  if (loop.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
-  loop.models.push(model)
+  if (run.models.at(-1) !== model || effortNow(loop) !== shown) refresh($, live, desk)
+  const before = run.unanswered
+  if (before && before !== model && await isSo($, live, setup => isOfOne(setup, before, model))) run.went.pop()
+  run.models.push(model)
+  run.went.push(model)
+  run.unanswered = model
   loop.heard = (loop.heard ?? new Set()).add(model)
   const reply = next({ ...e, model, ...(effort ? { effort } : {}) } as TurnStepInput)
   const done = yield* picked ? streamed(reply, () => { void notePick($, live, desk, e.agentId, picked) }) : reply
   const ran = done.usage?.model // another one where Claude Code fell back
   if (ran) {
-    loop.models.push(ran)
+    const isOn = ran !== model && (isId(model) || !ran.includes(model)) && await isSo($, live, setup => isSentOn(setup, model, ran))
+    run.unanswered = undefined
+    run.models.push(ran)
+    if (isOn) run.went.pop()
+    run.went.push(ran)
     loop.heard.add(ran)
     if (ran !== model) refresh($, live, desk)
   }

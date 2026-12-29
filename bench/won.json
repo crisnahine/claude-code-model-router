@@ -22,9 +22,9 @@
       "build": "246b21d8"
     },
     "option defaults": {
-      "fingerprint": "4ce629afe5ca7359",
+      "fingerprint": "cf42704f07cc8705",
       "round": "decided",
-      "why": "by the maintainer on 2026-12-28: session_routing at auto, which sorts as the build that won did, on the model it was measured on"
+      "why": "by the maintainer on 2026-12-28: session_routing at auto, which sorts as the build that won did, on the model it was measured on. session_check and delegation are gone, agent_effort and session_family stand in the person's own model-router.json with the same defaults, and look is at cast"
     },
     "guide text": {
       "fingerprint": "419b0174d873cf64",

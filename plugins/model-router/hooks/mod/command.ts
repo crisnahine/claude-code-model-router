@@ -10,35 +10,35 @@ import { tidy } from '../view/marks'
 import { reset, switchTo } from './actions'
 import { toggle } from './board'
 import type { Desk } from './board'
-import { setCheck } from './check'
 import { noteWords, routingOf } from './conversation'
 import { aroundOf, look, optionsAt, saidOf, sceneOf, switches } from './live'
 import type { Live } from './live'
+import { setLook } from './looks'
 import { readMachine } from './machine'
 import { dryCall, policyOf, standingOf } from './status'
-import { dayOf, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
+import { dayOf, KEPT_DAYS, usageOf, whyUnkept, whyUnread, wordsOf } from './storage'
 
 export const COMMAND = 'model-router'
-export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this session"
-export const ARGUMENTS = '[on | off | view | models | usage | explain | policy | check on | check off]'
+export const DESCRIPTION = "Shows Model Router's state, models and usage, or switches routing for this conversation"
+export const ARGUMENTS = '[on | off | view | look | models | usage | explain | policy | help]'
 const HELP = `\`/model-router\` alone says how the routing stands. With one of these it does more:
 
 | | |
 | :- | :- |
-| \`on\`, \`off\` | routing for this session. With the option Session routing at auto or always, \`on\` also lets your prompts choose its model again after you picked one |
-| \`view\` | opens or closes the view |
+| \`on\`, \`off\` | routing for this conversation, until \`/clear\`. With \`session_routing\` at \`auto\` or \`always\`, \`on\` also lets your prompts choose its model again after you picked one |
+| \`view\` | opens or closes the pane |
+| \`look [name]\` | the next look of the pane, or the one you name |
 | \`usage [days]\` | what the agents did and cost, over 7 days or the number given |
 | \`models [reset]\` | the models in use; reset clears what earlier runs showed of them |
 | \`explain\` | what one agent call would run on, and why: \`--agent NAME\`, \`--model MODEL\` and \`--effort EFFORT\` say which call |
 | \`policy\` | the limits, what each agent runs on, and the guide Claude chooses a model by |
-| \`check on\`, \`check off\` | the question a new session asks below the recommended setups |
+| \`help\` | this list |
 
 usage, models and explain also take \`--json\`.`
 
 const DAYS = 7
-const MOST_DAYS = 36_500
 
-export type Answer = { text: string; isSwitched: boolean } // `isSwitched`: the pane or what it shows changed with it
+type Answer = { text: string; isSwitched: boolean } // `isSwitched`: the pane or what it shows changed with it
 
 /** The person's own words as they typed them, whatever letters they have: no name out of a file. */
 const typed = (words: readonly string[]): string => `\`${tidy(words.join(' ').replaceAll('`', "'"))}\``
@@ -66,12 +66,12 @@ async function models($: EngineInterface, live: Live, words: readonly string[], 
 
 async function usage($: EngineInterface, words: readonly string[], isJson: boolean): Promise<string> {
   const number = words.find(word => /^\d+$/.test(word) && Number(word) > 0)
-  const days = Math.min(Number(number ?? DAYS), MOST_DAYS)
+  const days = Math.min(Number(number ?? DAYS), KEPT_DAYS)
   const now = Date.now()
   const from = dayOf(now, days - 1)
   const unused = words.filter(word => word !== number)
   const others = ignored(unused, 'usage', 'a number of days, 1 or more, and --json')
-  const all = await usageOf($, now, MOST_DAYS).catch(wordsOf)
+  const all = await usageOf($, now, KEPT_DAYS).catch(wordsOf)
   if (typeof all === 'string') return isJson ? json({ schema: USAGE_SCHEMA, days, error: all }, unused) : `The usage record can't be read, and nothing is counted while that lasts: ${all}${others}`
   const [first] = all[0] ?? []
   const day = together(all.filter(([date]) => date >= from).map(([, one]) => one))
@@ -130,11 +130,7 @@ export async function runCommand($: EngineInterface, live: Live, desk: Desk, arg
   if (word === 'usage') return says(await usage($, rest, isJson))
   if (word === 'explain') return says(await explain($, live, rest, isJson))
   const noSuch = `There is no ${typed([`/${COMMAND}`, first, ...more])}.\n\n${HELP}`
-  const [to = ''] = rest.map(other => other.toLowerCase())
-  if (word === 'check') {
-    return says(rest.length === 1 && (to === 'on' || to === 'off') ? await setCheck($, to === 'on' ? 'ask' : 'off', switches(live).savedMode)
-      : '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
-  }
+  if (word === 'look' && more.length < 2 && !isJson) return says(await setLook($, live, rest[0]?.toLowerCase()))
   if (more.length) return says(noSuch)
   if (word === 'on' || word === 'off') return says((await switchTo($, live, desk, word === 'on' ? 'auto' : 'off')).text, true)
   if (word === 'policy') return says(await policyOf($, live))

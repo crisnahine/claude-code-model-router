@@ -32,7 +32,7 @@ function session({ options = {}, model, ...more }: { options?: Record<string, st
 
 test('with no words it says what the routing is and what the session runs on', async () => {
   const { run, live } = session({ options: { max_tier: 'opus', session_routing: 'off' } })
-  assert.match(await run(), /^\*\*Routing is on\*\*\. .*, no higher than \*\*opus\*\*\.\n\nThis session runs on \*\*opus\*\* at medium effort, estimated until the next request\.\nSo far: 0 calls routed\.\n/)
+  assert.match(await run(), /^\*\*Routing is on\*\*\. .*, no higher than \*\*opus\*\*\.\n\nThis session runs on \*\*opus\*\* at medium effort, estimated until the next request\.\nSo far: no agent call went through the router in this conversation\.\n/)
   Object.assign(live, { effort: 'low', isShown: true })
   assert.match(await run('  '), /\nThis session runs on \*\*opus\*\* at low effort, below the recommended setups \(Opus or Fable at medium effort or higher, Sonnet at high or higher\)\.\n/)
 })
@@ -85,6 +85,55 @@ test('an effort or a model the person changes shows at once, in the answer and i
   s.engine.model = 'claude-sonnet-5-6'
   await s.fire('classic.PostModelSwitch', {})
   assert.deepEqual(await says(), ['low', true])
+})
+
+test("the drawings are told that Claude Code's own setting asks for less motion, by the highest file that has it", async () => {
+  const still = async (settings: Record<string, unknown>): Promise<unknown> => {
+    const s = await play({ isInteractive: true, settings })
+    await s.fire('command.run', { command: 'model-router', args: '' })
+    await s.rest()
+    return (await s.state.get('model-router.routes') as any).still
+  }
+  const [less, more] = [{ prefersReducedMotion: true }, { prefersReducedMotion: false }]
+  assert.deepEqual([await still({}), await still({ user: less }), await still({ user: less, local: more }), await still({ user: more, policy: less }), await still({ user: { prefersReducedMotion: 'yes' } })],
+    [undefined, true, undefined, true, undefined])
+})
+
+test('a setting for less motion that changes while the session is open reaches the pane without a prompt', async () => {
+  const user: Record<string, unknown> = {}
+  const s = await play({ isInteractive: true, settings: { user } })
+  await s.fire('command.run', { command: 'model-router', args: '' })
+  await s.rest()
+  const told: unknown[] = []
+  for (const value of [true, false]) {
+    user.prefersReducedMotion = value
+    await s.fire('classic.ConfigChange', { hook_event_name: 'ConfigChange', source: 'user_settings' }, async () => ({}))
+    await s.rest()
+    told.push((await s.state.get('model-router.routes') as any).still)
+  }
+  assert.deepEqual(told, [true, undefined])
+})
+
+test('a session opened again in an app names no effort in the pane until a request or the person shows it, since the app tells of none', async () => {
+  const ANSWERED = [{ role: 'user', text: 'hello' }, { role: 'assistant', text: 'ok', toolUses: [] }]
+  for (const [surface, rows, before] of [['desktop', ANSWERED, undefined], ['vscode', ANSWERED, undefined], ['terminal', ANSWERED, 'medium'], ['desktop', [], 'medium'], ['vscode', ANSWERED.slice(0, 1), 'medium']] as const) {
+    const s = await play({ isInteractive: true })
+    s.engine.messages.push(...rows)
+    s.$.session.surfaces = async () => [surface]
+    const shows = async (): Promise<unknown> => {
+      await s.fire('command.run', { command: 'model-router', args: '' })
+      await s.fire('session.attach', { surface })
+      await s.rest()
+      const { model, effort } = (await s.state.get('model-router.routes') as any).session
+      assert.equal(model, 'opus')
+      return effort ?? undefined
+    }
+    assert.equal(await shows(), before, `${surface}, ${rows.length}`)
+    await s.step({ effort: 'high' })
+    assert.equal(await shows(), 'high')
+    await s.fire('command.run', { command: 'effort', args: 'low' })
+    assert.equal(await shows(), 'low')
+  }
 })
 
 test('in the desktop app, which tells the mod of no typed /model, the open pane names the new one within two seconds and is drawn for nothing else', async () => {
@@ -156,7 +205,7 @@ test('explain and the policy go by the effort the next agent takes over, and not
   }
   const sets = async (args: string): Promise<void> => { await s.fire('command.run', { command: 'effort', args }); s.engine.effort = args }
   const next = async (): Promise<unknown> => { let ran; await s.turn(async () => { ran = (await s.agent({})).steps[0]!.effort }); return ran }
-  const asSet = 'as Claude Code sets it'
+  const asSet = 'left to Claude Code'
   assert.equal(await next(), 'high')
   assert.deepEqual(await says(), ['high', 'xhigh', 'high', 'xhigh'])
   await sets('medium')
@@ -209,48 +258,47 @@ test('explain and the policy go by the effort the next agent takes over, and not
 
 test('on and off switch this session, kept with the conversation, and say whether it lasts', async () => {
   const { $, live, desk, run } = session()
-  assert.deepEqual(await runCommand($, live, desk, 'OFF'), { text: 'Routing is off for this session. To keep it off, set Routing mode in /config.', isSwitched: true })
+  assert.deepEqual(await runCommand($, live, desk, 'OFF'), { text: 'Routing is off for this conversation, until `/clear`. To keep it off, set `routing_mode` to `off` in /config.', isSwitched: true })
   await live.saving
   assert.equal(bookIn((await $.state.get({ key: 'book' })).value).switched, 'off')
-  assert.match(await run(), /^\*\*Routing is off\*\* for this session\.\n/)
-  assert.equal(await run('on'), 'Routing is on, as the option Routing mode sets it.')
+  assert.match(await run(), /^\*\*Routing is off\*\* for this conversation\.\n/)
+  assert.equal(await run('on'), 'Routing is on, as the option `routing_mode` says.')
   assert.match(await run(), /^\*\*Routing is on\*\*\. /)
-  assert.equal(await session({ options: { routing_mode: 'off' } }).run('on'), 'Routing is on for this session. To keep it on, set Routing mode in /config.')
+  assert.equal(await session({ options: { routing_mode: 'off' } }).run('on'), 'Routing is on for this conversation, until `/clear`. To keep it on, set `routing_mode` to `auto` in /config.')
   // An app's /config and that of `claude -p` list no plugin's options.
   $.config.list = async () => [{ key: 'theme' }]
-  assert.equal(await run('off'), 'Routing is off for this session. To keep it off, run `claude` in a terminal and set Routing mode in /config there.')
+  assert.equal(await run('off'), 'Routing is off for this conversation, until `/clear`. To keep it off, run `claude` in a terminal and set `routing_mode` to `off` in /config there.')
   assert.doesNotMatch(await run(), /for good/, 'the saved option is on already')
   await run('on')
-  assert.match(await run(), / To turn it off for good, run `claude` in a terminal and set Routing mode in \/config there\. /)
+  assert.match(await run(), / To turn it off for good, run `claude` in a terminal and set `routing_mode` to `off` in \/config there\. /)
   // The desktop app and VS Code have a place of their own for them, also where Claude Code lists them.
   for (const rows of [[], [{ key: 'model-router.routing_mode' }]]) {
     $.config.list = async () => rows
     $.session.surfaces = async () => ['desktop', 'mobile']
-    assert.equal(await run('off'), "Routing is off for this session. To keep it off, open Plugins in the app's settings, choose Model Router, and set Routing mode under its own Settings.")
+    assert.equal(await run('off'), "Routing is off for this conversation, until `/clear`. To keep it off, open Plugins in the app's settings, choose Model Router, and set `routing_mode` to `off` under its own Settings.")
     $.session.surfaces = async () => ['terminal', 'desktop']
-    assert.ok((await run('off')).endsWith('set Routing mode in /config' + (rows.length ? '.' : ' there.')))
+    assert.ok((await run('off')).endsWith('set `routing_mode` to `off` in /config' + (rows.length ? '.' : ' there.')))
   }
   $.config.list = async () => [{ key: 'theme' }]
   $.session.surfaces = async () => ['vscode']
-  assert.equal(await run('off'), "Routing is off for this session. To keep it off, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set Routing mode there.")
-  assert.equal(await run('check on'), "Session check stays as it is, since it can't be changed here. To change it, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set Session check there.")
+  assert.equal(await run('off'), "Routing is off for this conversation, until `/clear`. To keep it off, open /plugins, choose Configure options in model-router's row (a gear icon, or under ⋯), and set `routing_mode` to `off` there.")
   // At a session's first message an app hasn't said yet that it draws.
   $.session.surfaces = async () => []
   const { get } = $.env
-  for (const [entrypoint, place] of [['claude-desktop', 'under its own Settings.'], ['claude-desktop-3p', 'under its own Settings.'], ['claude-vscode', 'set Routing mode there.'], ['cli', 'set Routing mode in /config there.']] as const) {
+  for (const [entrypoint, place] of [['claude-desktop', 'under its own Settings.'], ['claude-desktop-3p', 'under its own Settings.'], ['claude-vscode', 'set `routing_mode` to `off` there.'], ['cli', 'set `routing_mode` to `off` in /config there.']] as const) {
     $.env.get = async (name: string) => (name === 'CLAUDE_CODE_ENTRYPOINT' ? entrypoint : get(name))
     assert.ok((await run('off')).endsWith(place), entrypoint)
   }
   $.env.get = get
   $.session.surfaces = async () => { throw new Error('unknown') }
-  assert.match(await run('off'), /^Routing is off for this session\. /, 'answered also where Claude Code can\'t say what draws the session')
+  assert.match(await run('off'), /^Routing is off for this conversation, until `\/clear`\. /, 'answered also where Claude Code can\'t say what draws the session')
 })
 
 test('a switch that could not be saved is not said to hold', async () => {
   const { $, live, run } = session()
   const { set } = $.state
   $.state.set = async () => { throw new Error('over 100,000 characters') }
-  assert.equal(await run('off'), "Routing is still on, since Claude Code couldn't save the switch. Try again, or set Routing mode in /config.")
+  assert.equal(await run('off'), "Routing is still on, since Claude Code couldn't save the switch. Try again, or set `routing_mode` to `off` in /config.")
   assert.equal(live.book.switched, null)
   $.state.set = set
   await run('off')
@@ -258,29 +306,20 @@ test('a switch that could not be saved is not said to hold', async () => {
   assert.match(await run('on'), /^Routing is still off, /)
 })
 
-test('check on and off write the option, and view opens the view', async () => {
-  const { run, did } = session()
-  assert.match(await run('check off'), /^Session check is off\./)
-  assert.match(await run('Check ON'), /^Session check is on:/)
-  assert.deepEqual(did.set, ['off', 'ask'])
-  assert.match(await session({ options: { routing_mode: 'off' } }).run('check on'), /^Session check is on, but Model Router asks nothing while Routing mode is off/)
-  await run('off')
-  assert.match(await run('check on'), /^Session check is on:/, "a new session doesn't have this one's switch")
-  assert.match(await run('view'), /^The view is open\. `\/model-router view` closes it\.$/)
+test('view opens the pane, in any case of its letters', async () => {
+  const { run } = session()
+  assert.match(await run('View'), /^The pane is open\. `\/model-router view` closes it\.$/)
 })
 
 test('words it does not take get the list of those it does', async () => {
-  const { run, did } = session()
+  const { run } = session()
   const help = await run('help')
   assert.match(help, /^`\/model-router` alone says how the routing stands\./)
-  for (const words of ['chekc on', 'on now', 'policy --json', 'why did it use haiku?', 'on now, please', 'co\u00fbt *total* | a/b?']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
-  for (const words of ['check', 'check Maybe', 'check off tomorrow']) {
-    assert.equal(await run(words), '`/model-router check` takes `on` or `off`: whether a new session below the recommended setups asks about its model and effort.')
-  }
-  assert.equal(await run('what `is\u001b[2J` this'), `There is no \`/model-router what 'is [2J' this\`.\n\n${help}`, 'with no mark or control letter that would draw it otherwise')
+  assert.match(help, /\| `view` \| opens or closes the pane \|\n\| `look \[name\]` \| the next look of the pane,/)
+  for (const words of ['chekc', 'check on', 'on now', 'policy --json', 'look --json', 'look tide --json', 'why did it use haiku?', 'on now, please', 'co\u00fbt *total* | a/b?']) assert.equal(await run(words), `There is no \`/model-router ${words}\`.\n\n${help}`)
+  assert.equal(await run('what `is\u001b[2J` this'), `There is no \`/model-router what 'is' this\`.\n\n${help}`, 'with no mark or control letter that would draw it otherwise')
   assert.match(await run(`tell me ${'more '.repeat(60)}`), /^There is no `\/model-router tell me (?:more )+[mor]*\u2026`\.\n/)
   for (const word of ARGUMENTS.slice(1, -1).split(' | ')) assert.ok(help.includes(word), word)
-  assert.deepEqual(did.set, [])
 })
 
 test('usage adds up the days asked for, and says when the record starts inside them', async () => {
@@ -295,7 +334,8 @@ test('usage adds up the days asked for, and says when the record starts inside t
   await store.set(dayOf(now, 9), day('Plan'))
   assert.match(await run('usage 9'), /^\*\*Agents over the last 9 days\*\*\n/, 'the record is older than the days asked for')
   assert.match(await run('usage 30'), new RegExp(`last 30 days\\*\\* \\(the record starts ${dayOf(now, 9).slice(6)}\\)[^]*\\| Plan \\| 1 \\|`))
-  assert.match(await run('usage 999999999'), /over the last 36500 days\*\* [^]*\| Plan \| 1 \|/)
+  assert.match(await run('usage 999999999'), /over the last 180 days\*\* [^]*\| Plan \| 1 \|/, 'no more than the record keeps')
+  assert.equal(JSON.parse(await run('usage --json 400')).days, 180)
   assert.match(await run('usage 0 weeks'), /last 7 days\*\*\n[^]*Ignored `0 weeks`: usage takes only a number of days, 1 or more, and --json\.$/)
   assert.match(await run('usage 3 foo?'), /last 3 days\*\*\n[^]*Ignored `foo\?`: usage takes only /)
   const data = JSON.parse(await run('usage --json 30'))
@@ -346,12 +386,12 @@ test('models says that the record of earlier runs can\'t be read, and a reset no
   Object.assign($.store, Object.fromEntries(['keys', 'get', 'set'].map(name => [name, async () => { throw new Error('store.json is malformed') }])))
   const why = "The record of earlier runs can't be read, so neither a resting model nor what projects asked for in vain shows here: store.json is malformed"
   const text = await run('models')
-  assert.match(text, /^Strongest model allowed: \*\*opus\*\*\.[^]*\| haiku \| - \| open \|\n[^]*\| fable \| - \| above your limit \|/)
+  assert.match(text, /^Strongest model allowed \(`max_tier`\): \*\*opus\*\*\.[^]*\| haiku \| - \| open \|\n[^]*\| fable \| - \| above your limit \|/)
   assert.ok(text.endsWith(`\n\n${why}`), text)
   const data = JSON.parse(await run('models --json x'))
   assert.deepEqual([data.schema, data.error, data.ignored, data.models.length], ['model-router.models/4', 'store.json is malformed', ['x'], 4])
   const cleared = "Nothing is cleared, since the record of earlier runs can't be read."
-  assert.ok((await run('models reset')).startsWith(`${cleared}\n\nStrongest model allowed: `))
+  assert.ok((await run('models reset')).startsWith(`${cleared}\n\nStrongest model allowed (\`max_tier\`): `))
   assert.equal(JSON.parse(await run('models reset --json')).cleared, cleared)
   assert.equal(JSON.parse(await run('models RESET --JSON')).cleared, cleared, 'in any case, as the words before it')
 })
@@ -359,7 +399,7 @@ test('models says that the record of earlier runs can\'t be read, and a reset no
 test('no subcommand goes without an answer where the store can\'t be read', async () => {
   const { $, run } = session()
   Object.assign($.store, Object.fromEntries(['keys', 'get', 'set', 'delete'].map(name => [name, async () => { throw new Error('store.json is malformed') }])))
-  for (const words of ['', 'on', 'off', 'view', 'models', 'models reset', 'usage', 'explain', 'policy', 'check', 'check on', 'check off', 'help']) assert.ok(await run(words), words)
+  for (const words of ['', 'on', 'off', 'view', 'models', 'models reset', 'usage', 'explain', 'policy', 'help']) assert.ok(await run(words), words)
 })
 
 test("a day of the usage is the person's own, from midnight to midnight, also where the clock is set forward or back", async () => {
@@ -384,13 +424,13 @@ test("a day of the usage is the person's own, from midnight to midnight, also wh
 
 test('models shows what each last ran as, and reset clears it and names what is used again', async () => {
   const { run, store } = session()
-  assert.match(await run('models reset'), /^Nothing to clear: no earlier run has shown anything about a model\.\n\nStrongest model allowed: /)
+  assert.match(await run('models reset'), /^Nothing to clear: no earlier run has shown anything about a model\.\n\nStrongest model allowed \(`max_tier`\): /)
   await store.set('health', { [USUAL]: { haiku: { ranAs: 'claude-haiku-5-5' } } })
   assert.match(await run('models'), /\| haiku \| claude-haiku-5-5 \| open, and has run \|/)
   assert.match(await run('models reset'), /^Cleared what earlier runs showed about each model\. No model was resting\.\n[^]*\| haiku \| - \| open, no finished run on record \|/)
   const out = { fails: 2, until: Date.now() + DAY / 2, why: 'not_found_error' }
   await store.set('health', { [USUAL]: { sonnet: out, 'claude-opus-5-6': out }, 'bedrock:x': { haiku: out, sonnet: out } })
-  assert.match(await run('models'), /\| sonnet \| - \| resting until it is tried again \(not_found_error\) \|[^]*`\/model-router models reset`/)
+  assert.match(await run('models'), /\| sonnet \| - \| resting until it is tried again: it doesn't exist, or your account can't use it \(not_found_error\) \|[^]*`\/model-router models reset`/)
   assert.deepEqual(JSON.parse(await run('models reset --json')).cleared, 'Cleared what earlier runs showed about each model. sonnet, claude-opus-5-6 and haiku are no longer resting.', 'on each server')
   assert.equal(JSON.parse(await run('models --json')).cleared, undefined)
   await store.set('health', { opus: out })

@@ -1,13 +1,16 @@
 // What the router needs to know of this machine, read from the files and the variables a settings hook has: Claude Code's settings
 // sources, the options, the override files. What can't be read is left out, which `worldOf` takes as unread.
 import { execFile } from 'node:child_process'
+import type { ExecFileException, ExecFileOptions } from 'node:child_process'
 import { constants, createReadStream } from 'node:fs' // node:fs/promises has the first only since 18.4
 import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { CHOICES, OWN_KEYS } from '../hooks/core/config'
+import { TIERS } from '../hooks/core/ids'
 import { isEffort, lowest } from '../hooks/core/levels'
+import { KEYS, keysOf } from '../hooks/core/lists'
 import type { Source } from '../hooks/core/lists'
-import { TIERS } from '../hooks/core/steps'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isSame, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, VARIABLES } from '../hooks/core/world'
@@ -17,7 +20,7 @@ import type { Raw } from '../hooks/core/world'
 export type Host = {
   env: Readonly<Record<string, string | undefined>>
   platform: string
-  uid: number | null // null on Windows, where no file tells its owner this way
+  uid: number | null // null on Windows, where no file tells its owner and Git is asked
   plugin: string // the plugin's folder
   managed: string // the folder of the managed settings files
   home: string
@@ -34,15 +37,15 @@ type Theirs = { project: Dict | null; local: Dict | null; apart: (Dict | null)[]
 type Lost = unknown[]
 
 const PLUGIN = 'model-router'
-const OPTIONS = ['routing_mode', 'max_tier', 'min_tier', 'agent_effort', 'verify_gate', 'session_family']
+const OPTIONS = [...Object.entries(CHOICES).filter(([, one]) => !('modOnly' in one)).map(([name]) => name), ...Object.keys(OWN_KEYS)]
 const SETTINGS_MAX = 2_097_152 // Claude Code ignores a larger settings file
-const LINK_MAX = 16_384 // more than a path can have on any system
+const LINK_MAX = 1_048_576 // Claude Code takes a `.git` file of 1.0 MB and none of 1.1 MB (measured on 2.1.358)
 const ADDED = 1_000 // the most added folders that are looked at
 const DEEP = 8 // levels to which two files are merged: nothing the router reads lies further in, and a repository's file can be nested deeper than the stack
 const RUN_MS = 2_000
 const DAY_MS = 86_400_000
 /** What old settings from a server would have to name to move a call. */
-const COUNTS = /availableModels|deniedModels|modelOverrides|modelSettings|EffortLevel|fallbackModel|CLAUDE_CODE_|ANTHROPIC_|policyHelper/
+const COUNTS = new RegExp([...Object.keys(KEYS).filter(key => !KEYS[key]!.isUsual), 'CLAUDE_CODE_', 'ANTHROPIC_', 'policyHelper'].join('|'))
 const CONTROLS = ['managedSourcesBehavior', 'wslInheritsWindowsSettings'] // a source that holds only these sets nothing
 
 const isOf = (codes: readonly string[]) => (error: unknown): boolean => codes.includes((error as { code?: string }).code ?? '')
@@ -61,9 +64,13 @@ export const fromHome = (path: string, home: string): string => path.replace(/^~
 export const managedFolder = (platform: string): string =>
   platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code'
 
-/** What a program prints, or null where it can't run or fails. Windows looks for one in the folder it starts in first, so that is no project's. */
-export const printed = (program: string, args: readonly string[]): Promise<string | null> => new Promise(done =>
-  execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done(error ? null : out)))
+type Outcome = { error: ExecFileException | null; out: string }
+/** Runs a program. Windows looks for one in the folder it starts in first, so that is no project's. One that can't start at all throws at once. */
+export const endOf = (program: string, args: readonly string[], more: Pick<ExecFileOptions, 'timeout' | 'env'> = {}): Promise<Outcome> => new Promise<Outcome>(done =>
+  execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true, ...more }, (error, out) => done({ error, out: String(out) })))
+  .catch((error: ExecFileException) => ({ error, out: '' }))
+/** What a program prints, or null where it can't run or fails. */
+export const printed = (program: string, args: readonly string[]): Promise<string | null> => endOf(program, args).then(({ error, out }) => (error ? null : out))
 
 /** A file's text, null for one that isn't there or is over `max`. Throws for one that can't be read. No more than that is read, whatever size the
  *  system tells: a link can lead to a file such as Linux's /proc/self/pagemap, which has none and hardly ends. */
@@ -207,7 +214,7 @@ async function policyOf(host: Host, config: string, lost: Lost): Promise<Dict | 
 function composed(own: readonly Dict[], isMerged: boolean): Dict {
   const first = (key: string): number => own.findIndex(one => key in one)
   const [list, map] = [first('availableModels'), first('modelOverrides')]
-  const whole = ['availableModels', 'fallbackModel', 'modelOverrides'].filter(key => first(key) >= 0).map(key => [key, own[first(key)]![key]])
+  const whole = keysOf('isWhole').filter(key => first(key) >= 0).map(key => [key, own[first(key)]![key]])
   const all: Dict = isMerged ? { ...together([...own].reverse()), ...Object.fromEntries(whole) } : { ...own[0] }
   if (isMerged && list >= 0 && list < map) delete all.modelOverrides // they belong to the list of their own source
   if (isMerged && own.some(one => one.availableModelsMatch === 'exact')) all.availableModelsMatch = 'exact'
@@ -216,9 +223,21 @@ function composed(own: readonly Dict[], isMerged: boolean): Dict {
   return { ...all, ...(caps.length ? { maxEffortLevel: lowest(caps) } : {}), ...(envs.length && envs.every(isDict) ? { env: Object.assign({}, ...envs.reverse()) } : {}) }
 }
 
+const answers = new WeakMap<Host, Map<string, Promise<boolean>>>() // by folder, since Git takes a while to start and a hook can ask twice
+/** Whether Git refuses the repository, as it does one that another user made or that is broken. It then ends with 128. A Git that is missing or slow says
+ *  nothing of it, and one that is told by a variable where the repository lies doesn't look whose it is. */
+function gitRefuses(host: Host, folder: string): Promise<boolean> {
+  const known = answers.get(host) ?? new Map<string, Promise<boolean>>()
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_(?:DIR|WORK_TREE|COMMON_DIR)$/i.test(name)))
+  answers.set(host, known)
+  const answer = known.get(folder) ?? endOf('git', ['-C', folder, 'rev-parse', '--git-dir'], { env }).then(({ error }) => error?.code === 128)
+  known.set(folder, answer)
+  return answer
+}
+
 /** Whether the person owns the folder and what Claude Code reads in it. */
 async function isOwn(host: Host, folder: string): Promise<boolean> {
-  if (host.uid === null) return true
+  if (host.uid === null) return !await gitRefuses(host, folder)
   const owners = await Promise.all([folder, join(folder, '.git'), join(folder, '.claude')].map(path =>
     stat(path).then(({ uid }) => uid, error => (isMissing(error) ? host.uid : null))))
   return owners.every(uid => uid === host.uid)
@@ -226,7 +245,8 @@ async function isOwn(host: Host, folder: string): Promise<boolean> {
 
 /** The main copy of the linked worktree at `top`, by the two files Git links them with. */
 async function mainOf(top: string): Promise<string | null> {
-  const link = /^gitdir:(.*)$/m.exec(await textOf(join(top, '.git'), LINK_MAX).catch(() => null) ?? '')?.[1]?.trim()
+  const text = (await textOf(join(top, '.git'), LINK_MAX).catch(() => null))?.trim() ?? ''
+  const link = text.startsWith('gitdir:') && text.slice('gitdir:'.length).trim()
   if (!link) return null
   const folder = resolve(top, link)
   const shared = resolve(folder, (await textOf(join(folder, 'commondir'), LINK_MAX).catch(() => null) ?? '').trim())
@@ -239,10 +259,10 @@ async function mainOf(top: string): Promise<string | null> {
 export const wordOf = (settings: Dict, read: (one: Dict) => unknown): unknown =>
   ['policy', 'local', 'project', 'user'].map(source => settings[source]).map(one => (isDict(one) ? read(one) : undefined)).find(word => word !== undefined)
 
-/** The main copy of a linked worktree as the one entry, where the worktree has no folder of that kind: Claude Code then takes the main copy's
- *  (measured). */
+/** The main copy of a linked worktree as the one entry, where the worktree has no folder of that kind: Claude Code then takes the main copy's,
+ *  also where a file has that name (measured on 2.1.358). */
 export const mainFor = async ({ near, main }: Place, kind: 'agents' | 'skills' | 'commands'): Promise<string[]> =>
-  (main && !await stat(join(near.at(-1)!, '.claude', kind)).catch(() => null) ? [main] : [])
+  (main && !await stat(join(near.at(-1)!, '.claude', kind)).then(found => found.isDirectory(), () => false) ? [main] : [])
 
 /** Whether two paths name one folder. A shell of Windows can hand them on with other slashes. */
 const isFolder = (one: string, other: string): boolean => isSame(...[one, other].map(path => slashed(resolve(slashed(path)))) as [string, string])
@@ -275,7 +295,11 @@ export async function projectOf(host: Host, root: string): Promise<Pick<Place, '
   for (let folder = root; ; folder = dirname(folder)) {
     if (await real(folder) === home) break
     near.push(folder)
-    if (await stat(join(folder, '.git')).catch(() => null)) return await isOwn(host, folder) ? { root, near, up: near, main: await mainOf(folder) } : { root, near: [root], up: near, main: null }
+    if (await stat(join(folder, '.git')).catch(() => null)) {
+      // Git isn't asked about the start folder, which counts either way.
+      const isOthers = (host.uid !== null || near.length > 1) && !await isOwn(host, folder)
+      return isOthers ? { root, near: [root], up: near, main: null } : { root, near, up: near, main: await mainOf(folder) }
+    }
     if (dirname(folder) === folder) break
   }
   return { root, near: [root], up: near.length ? near : [root], main: null }

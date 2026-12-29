@@ -35,6 +35,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import quality  # noqa: E402
 import record as router_record  # noqa: E402
 import rowfile  # noqa: E402
+from headless import running  # noqa: E402
 from rowfile import is_secret  # noqa: E402
 CLASSES = ("lookup", "implementation", "bugfix", "cross-module", "security-review", "root-cause", "design", "research",
            "document", "analysis", "operations")
@@ -148,7 +149,7 @@ def load_configs(extra: Path | None = None) -> list[dict]:
     configs = json.loads((BENCH / "configs.json").read_text(encoding="utf-8"))
     if extra:
         added = json.loads(Path(extra).read_text(encoding="utf-8"))
-        if not isinstance(added, list):
+        if not isinstance(added, list) or not all(isinstance(config, dict) for config in added):
             raise ValueError(f"{extra} is not a list of configurations")
         configs += added
         for config in added:
@@ -409,27 +410,27 @@ LIMIT_RETRIES = 5
 LIMIT_PAUSE = 60  # seconds before the first retry; each later pause is twice as long
 API_ERROR_STOP = 3  # account errors, in a row, that stop the bench: the key or the account is wrong
 # The messages Claude Code prints when the API refuses for a limit (https://code.claude.com/docs/en/errors.md).
-_LIMIT_MESSAGE = (r"API Error: (?:Repeated )?(?:429|529)\b|Request rejected \(429\)|"
-                  r"Server is temporarily limiting requests|You've hit your (?:session|weekly|Opus|Sonnet) limit|"
-                  r"API Error: Server error mid-response")
+LIMIT_MESSAGE = (r"API Error: (?:Repeated )?(?:429|529)\b|Request rejected \(429\)|"
+                 r"Server is temporarily limiting requests|You've hit your (?:session|weekly|Opus|Sonnet) limit|"
+                 r"API Error: Server error mid-response")
 
 
 # What Claude Code prints when the network goes away: an API Error naming a network code, or a response cut off or never begun.
-_NETWORK_MESSAGE = (r"API Error: [^\n]*\((?:ENOTFOUND|ENETUNREACH|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN)\)|"
-                    r"API Error: (?:Can't reach the API server|No internet route|Unable to connect to API\b(?!:)|"
-                    r"Connection (?:lost|refused|dropped)|Your computer went to sleep|"
-                    r"The response (?:stopped arriving|stalled|stream was malformed)|Part of the response never arrived|"
-                    r"No response from API|Stream idle timeout|Request timed out)|Connection lost|Request timed out(?:\.|\s*$)")
+NETWORK_MESSAGE = (r"API Error: [^\n]*\((?:ENOTFOUND|ENETUNREACH|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN)\)|"
+                   r"API Error: (?:Can't reach the API server|No internet route|Unable to connect to API\b(?!:)|"
+                   r"Connection (?:lost|refused|dropped)|Your computer went to sleep|"
+                   r"The response (?:stopped arriving|stalled|stream was malformed)|Part of the response never arrived|"
+                   r"No response from API|Stream idle timeout|Request timed out)|Connection lost|Request timed out(?:\.|\s*$)")
 
 
 # What ends a run when the account can't pay or may not use the model, before or part-way through the task
 # (https://code.claude.com/docs/en/errors.md, https://platform.claude.com/docs/en/api/errors.md).
-_ACCOUNT_MESSAGE = (r"(?:API Error: \d{3}\b[^\n]*?)?(?:Credit balance (?:is )?too low|Usage credits ran out|"
-                    r"You've hit your [^\n·]*?(?:spend limit|usage limit|shared budget)|"
-                    r"You have reached your (?:specified )?(?:workspace )?API usage limits|Invalid API key|"
-                    r"Failed to authenticate|OAuth token (?:revoked|has expired)|Your account is on hold|"
-                    r"Your ANTHROPIC_API_KEY belongs to a disabled organization|This organization has been disabled|"
-                    r"Your organization has disabled|There's an issue with the selected model|Model '[^'\n]*' not found)")
+ACCOUNT_MESSAGE = (r"(?:API Error: \d{3}\b[^\n]*?)?(?:Credit balance (?:is )?too low|Usage credits ran out|"
+                   r"You've hit your [^\n·]*?(?:spend limit|usage limit|shared budget)|"
+                   r"You have reached your (?:specified )?(?:workspace )?API usage limits|Invalid API key|"
+                   r"Failed to authenticate|OAuth token (?:revoked|has expired)|Your account is on hold|"
+                   r"Your ANTHROPIC_API_KEY belongs to a disabled organization|This organization has been disabled|"
+                   r"Your organization has disabled|There's an issue with the selected model|Model '[^'\n]*' not found)")
 
 
 def refusal(row: dict) -> str | None:
@@ -448,7 +449,7 @@ def refusal(row: dict) -> str | None:
     if row.get("api_error_status") in (401, 402, 403):  # authentication, billing, permission
         return "api_error"
     answer, stderr = str(row.get("answer") or ""), str(row.get("stderr") or "")
-    for reason, message in (("limit", _LIMIT_MESSAGE), ("network", _NETWORK_MESSAGE), ("api_error", _ACCOUNT_MESSAGE)):
+    for reason, message in (("limit", LIMIT_MESSAGE), ("network", NETWORK_MESSAGE), ("api_error", ACCOUNT_MESSAGE)):
         if re.match(rf"\s*(?:{message})", answer) or re.search(message, stderr):
             return reason
     # Claude Code 2.1.357 reports a rejected 400 as subtype success, is_error, cost 0, 1 turn; a later turn is real work.
@@ -482,7 +483,7 @@ BUDGET_STOP = "error_max_budget_usd"
 class Grade(NamedTuple):
     verdict: str  # "pass", "fail", "broken", or "stopped" for a run the bench itself stopped before the check finished
     reason: str  # the last line the check printed, or for a broken check the last line of its error
-    check_hash: str  # the check's code, so a row says which check graded it
+    check_hash: str  # what the check is made of, so a row says which check graded it
     sandbox: str | None = None  # what the check ran in: "sandbox-exec", "bwrap", or None for no sandbox
     score: Optional[dict] = None  # {"found", "of", "stray"} for a check that counts items, else None
 
@@ -491,18 +492,20 @@ class Grade(NamedTuple):
         return self.verdict == "pass"
 
 
+# What lies in a task's folder and beside the tasks, and decides no verdict. Anything else counts, so a new file can't be missed.
+UNGRADED = {"wrong", "right", "task.json", "generate.py"}
+TASK_WRITERS = {"depthgen.py", "fixturegen.py", "reviewgen.py"}
+
+
 def check_hash(check: Path) -> str:
-    """A hash of the code that decides a task: the check, any script beside it, the helper checks share, and
-    `solution/` when one of those scripts names it, since a check that measures against it is decided by it too."""
+    """A hash of all that can change a task's verdict: its folder but for UNGRADED, and the helpers that checks share."""
     folder = Path(check).parent
-    scripts = sorted(folder.glob("*.py"))
-    files = {path.name: path for path in dict.fromkeys(scripts + [folder.parent / "passcheck.py"])}
-    if any(b"solution" in path.read_bytes() for path in scripts) and (folder / "solution").is_dir():
-        for path in _plugin_files(folder / "solution"):
-            files[f"solution/{path.relative_to(folder / 'solution').as_posix()}"] = path
+    files = {path.relative_to(folder).as_posix(): path for path in _plugin_files(folder)
+             if path.relative_to(folder).parts[0] not in UNGRADED and path.name != ".DS_Store"}
+    files.update({f"../{path.name}": path for path in sorted(folder.parent.glob("*.py")) if path.name not in TASK_WRITERS})
     digest = hashlib.sha256()
     for name, path in files.items():
-        digest.update(name.encode() + b"\0" + (path.read_bytes() if path.is_file() else b"") + b"\0")
+        digest.update(name.encode() + b"\0" + path.read_bytes() + b"\0")
     return digest.hexdigest()[:16]
 
 
@@ -526,7 +529,7 @@ def _last_line(data: bytes) -> str:
     return lines[-1][:300] if lines else ""
 
 
-def _uncopyable(folder: str, names: list[str]) -> list[str]:
+def uncopyable(folder: str, names: list[str]) -> list[str]:
     """The entries a check couldn't read anyway (a socket, a pipe, a file or folder the run made unreadable), left out
         of the copy so they read as missing and fail the run instead of breaking the check."""
     out = []
@@ -606,7 +609,7 @@ def keep_copy(source: Path, target: Path) -> Path | None:
             return names
         rel = b"" if rel == os.curdir else os.fsencode(rel) + os.fsencode(os.sep)
         room = limit - max(map(len, roots)) - len(rel) - 1  # the separator before the name
-        return [*_uncopyable(folder, names), *(n for n in names if len(os.fsencode(n)) >= room)]
+        return [*uncopyable(folder, names), *(n for n in names if len(os.fsencode(n)) >= room)]
 
     try:
         shutil.copytree(source, target, symlinks=True, ignore=ignore)
@@ -652,10 +655,12 @@ def grade(check: Path, work: Path, answer: Path, timeout: int = GRADE_TIMEOUT) -
         copy = scratch / "work"
         if not os.access(work, os.R_OK | os.X_OK):  # the ignore callback never sees the root, and the harness owns it
             os.chmod(work, stat.S_IRWXU)
-        shutil.copytree(work, copy, symlinks=True, ignore=_uncopyable)
-        res = subprocess.run([*jail, sys.executable, "-I", "-c", _LAUNCH, str(check), str(copy), str(answer)],
-                             capture_output=True, cwd=scratch,
-                             env={**grading_env(dict(os.environ)), "TMPDIR": str(scratch)}, timeout=timeout)
+        shutil.copytree(work, copy, symlinks=True, ignore=uncopyable)
+        with running([*jail, sys.executable, "-I", "-c", _LAUNCH, str(check), str(copy), str(answer)], cwd=scratch,
+                     stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                     env={**grading_env(dict(os.environ)), "TMPDIR": str(scratch)}) as proc:
+            out, err = proc.communicate(timeout=timeout)
+        res = subprocess.CompletedProcess(proc.args, proc.returncode, out, err)
     except subprocess.TimeoutExpired:  # code the run left that hangs the check fails the task, not the bench
         return Grade("fail", f"the check timed out after {timeout} s", digest, sandbox)
     except OSError as exc:
@@ -681,19 +686,24 @@ def session_dir(env: dict) -> Path:
     return Path(env["CLAUDE_CONFIG_DIR"]) / "projects" / env["CLAUDE_CODE_PROJECT_DIR_NAME"]
 
 
+def _json_lines(text: str) -> list[dict]:
+    """The JSON objects among the lines of `text`, skipping every other line."""
+    found = []
+    for line in text.split("\n"):  # not splitlines(): a message can hold U+2028
+        try:
+            found.append(json.loads(line))
+        except ValueError:
+            continue
+    return [event for event in found if isinstance(event, dict)]
+
+
 def read_stream(stdout: str) -> tuple[dict, dict, dict[str, int], list[dict]]:
     """The init event, the result, the subagents started by type and each Agent call in order, skipping a line that isn't
     a JSON object and a tool_use id seen before. An agent's report starts another turn, which ends in a result line of its
     own, so the result is the last line with every line's turns, `duration_ms` and denied calls, and `replies`, what each
     line answered. Its `work_cut` says whether background work was killed with no reply after it, so the run ended there."""
     init, results, started, calls, cut = {}, [], {}, {}, False
-    for line in stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(event, dict):
-            continue
+    for event in _json_lines(stdout):
         if event.get("type") == "system" and event.get("subtype") == "init" and not init:
             init = event
         elif event.get("type") == "result":
@@ -733,15 +743,9 @@ def api_retries(stdout: str) -> dict:
     """The requests Claude Code sent again: how many, the last one's HTTP `status`, null when no answer came, and
         whether the stream ends with one (`at_end`), so the session was still waiting on the API."""
     count, status, last = 0, None, {}
-    for line in stdout.splitlines():
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(event, dict):
-            last = event
-            if event.get("subtype") == "api_retry":
-                count, status = count + 1, event.get("error_status")
+    for last in _json_lines(stdout):
+        if last.get("subtype") == "api_retry":
+            count, status = count + 1, last.get("error_status")
     return {"count": count, "status": status, "at_end": last.get("subtype") == "api_retry"}
 
 
@@ -801,7 +805,7 @@ def list_cost(model_id: str, tokens: dict) -> float | None:
     return round(total / 1_000_000, 6)
 
 
-def _message_usd(message: dict) -> float | None:
+def message_usd(message: dict) -> float | None:
     """One transcript message's list-price cost, the five-minute and one-hour cache writes priced apart; None for a
     model with no price, and 0 for a message with no tokens, like an error notice."""
     usage = message["usage"]
@@ -811,19 +815,15 @@ def _message_usd(message: dict) -> float | None:
     return 0.0 if cost is None and not any(tokens.values()) else cost
 
 
-def _transcript_messages(path: Path) -> dict[str, dict]:
+def transcript_messages(path: Path) -> dict[str, dict]:
     """The priced messages of one transcript by id; streamed lines repeat a message's usage, so the last line wins."""
     messages = {}
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")  # not splitlines(): a message can hold U+2028
+        events = _json_lines(path.read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return messages
-    for line in lines:
-        try:
-            event = json.loads(line)
-        except ValueError:
-            continue
-        message = event.get("message") if isinstance(event, dict) else None
+    for event in events:
+        message = event.get("message")
         if isinstance(message, dict) and isinstance(message.get("usage"), dict) and message.get("id"):
             messages[message["id"]] = message
     return messages
@@ -849,8 +849,8 @@ def transcript_spend(folder: Path) -> dict | None:
     for path in sorted(folder.rglob("*.jsonl")):
         sub = path.parent.name == "subagents" and path.name.startswith("agent-")
         total = 0.0
-        for mid, message in _transcript_messages(path).items():
-            cost = _message_usd(message)
+        for mid, message in transcript_messages(path).items():
+            cost = message_usd(message)
             if cost is None:
                 return None
             total += cost
@@ -867,16 +867,15 @@ def transcript_spend(folder: Path) -> dict | None:
     return {"main": main, "agents": {k: round(v, 6) for k, v in agents.items()}, "overlap": round(overlap, 6)}
 
 
-def _stamped(path: Path) -> list[tuple[float, dict]]:
+def stamped(path: Path) -> list[tuple[float, dict]]:
     """A transcript's entries that carry a timestamp, in file order, as (seconds since the epoch, entry)."""
     out = []
     try:
-        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")  # as in _transcript_messages
+        entries = _json_lines(path.read_text(encoding="utf-8", errors="replace"))
     except OSError:
         return out
-    for line in lines:
+    for entry in entries:
         try:
-            entry = json.loads(line)
             out.append((datetime.datetime.fromisoformat(entry["timestamp"].replace("Z", "+00:00")).timestamp(), entry))
         except (ValueError, TypeError, KeyError, AttributeError):
             continue
@@ -910,8 +909,8 @@ def wakeup_wait(folder: Path, ended: float) -> int | None:
         return None
     total = 0.0
     for main in mains:
-        entries, pending = _stamped(main), False
-        subs = [_stamped(p) for p in sorted(main.with_suffix("").rglob("*.jsonl"))]
+        entries, pending = stamped(main), False
+        subs = [stamped(p) for p in sorted(main.with_suffix("").rglob("*.jsonl"))]
 
         def idle(until: float) -> float:
             # A queued prompt is stamped when the wakeup fires, so it is no sign of work.
@@ -936,11 +935,11 @@ def wakeup_wait(folder: Path, ended: float) -> int | None:
 
 
 def router_kept(env: dict) -> dict | None:
-    """What the router kept of a run: its counts (tools/record.py `usage`) and what it `told` the conversation, None where it
-        counted no call."""
+    """What the router kept of a run: its counts (tools/record.py `usage`), and `told`, which holds `work` where the conversation
+        was told that nothing had checked an agent's work. None where it counted no call."""
     config = Path(env["CLAUDE_CONFIG_DIR"])
     kept = router_record.usage(config)
-    return kept and {**kept, "told": router_record.told(router_record.books(config))}
+    return kept and {**kept, "told": ["work"] if router_record.warned(router_record.books(config)) else []}
 
 
 def agent_types(env: dict) -> dict[str, str]:
@@ -1554,7 +1553,10 @@ def _round(argv: list[str] | None) -> int:
     batch = args.batch or f"{datetime.datetime.now(datetime.timezone.utc):%Y%m%dT%H%M%SZ}-{seed}"
     # The file the installer's symlink names now: an update during the round moves the link, never this.
     claude = [os.path.realpath(shutil.which(args.claude[0]) or args.claude[0]), *args.claude[1:]]
-    version = subprocess.run([*claude, "--version"], capture_output=True, text=True).stdout.strip()
+    try:
+        version = subprocess.run([*claude, "--version"], capture_output=True, text=True).stdout.strip()
+    except OSError as exc:
+        parser.error(f"can't start --claude: {exc}")
     copies, writer, frozen_tasks = {patch_key({}): freeze_plugin()}, None, None
     try:
         # One copy per distinct patch; one that doesn't match exactly once stops the round before any run.
@@ -1749,6 +1751,11 @@ def _round(argv: list[str] | None) -> int:
             shutil.rmtree(folder, ignore_errors=True)
         if writer:
             writer.close()
+
+
+# The scripts of the rounds on record know these by their old names.
+_LIMIT_MESSAGE, _NETWORK_MESSAGE, _ACCOUNT_MESSAGE = LIMIT_MESSAGE, NETWORK_MESSAGE, ACCOUNT_MESSAGE
+_uncopyable, _message_usd, _transcript_messages, _stamped = uncopyable, message_usd, transcript_messages, stamped
 
 
 if __name__ == "__main__":

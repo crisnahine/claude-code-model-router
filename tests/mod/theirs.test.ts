@@ -1,10 +1,10 @@
 // What a project's files say of models under a limit, on both of the router's paths: they can take something away, and never make a start certain.
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
-import { after, test } from 'node:test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { DATA, disk, gitCopy, hooksOn } from './disk.ts'
 import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
@@ -48,32 +48,22 @@ function mod(at: Machine) {
   }
 }
 
-const top = realpathSync.native(mkdtempSync(join(tmpdir(), 'theirs-')))
-after(() => rmSync(top, { recursive: true, force: true }))
-let made = 0
 /** The settings hooks' answers, over real files: to an Agent call, and to a skill that starts an agent. */
 function hooks(at: Machine) {
-  const root = join(top, String(made++))
-  const write = (path: string, content: unknown): void => {
-    mkdirSync(dirname(join(root, path)), { recursive: true })
-    writeFileSync(join(root, path), typeof content === 'string' ? content : JSON.stringify(content))
-  }
   const { limits, session, user = {}, managed, project, local, above, file } = at
-  const [data, work] = ['home/.claude/plugins/data/model-router-x', above ? 'repo/part' : 'repo']
-  for (const folder of [data, 'repo/.git', 'managed', work]) mkdirSync(join(root, folder), { recursive: true })
+  const work = above ? 'repo/part' : 'repo'
+  const { base: root, write } = disk({}, [DATA, 'managed', work])
+  gitCopy(join(root, 'repo'))
   write('home/.claude/settings.json', { ...user, pluginConfigs: { 'model-router@x': { options: limits } } })
   for (const [path, content] of [['managed/managed-settings.json', managed], [`${work}/.claude/settings.json`, project], [`${work}/.claude/settings.local.json`, local], ['repo/.claude/settings.local.json', above]] as const) if (content) write(path, content)
   write(`${work}/.claude/agents/helper.md`, `---\nname: helper\ndescription: d\n${file ? `model: ${file}\n` : ''}---\nx`)
-  const host = {
-    env: { CLAUDE_PLUGIN_DATA: join(root, data), CLAUDE_PROJECT_DIR: join(root, work), ...envOf(at), ...Object.fromEntries(Object.entries(limits).map(([name, value]) => [`CLAUDE_PLUGIN_OPTION_${name.toUpperCase()}`, value])) },
-    platform: 'linux', uid: process.getuid?.() ?? null, plugin: fileURLToPath(new URL(PLUGIN, import.meta.url).href), managed: join(root, 'managed'), home: join(root, 'home'),
-  }
+  const host = hooksOn(root, { at: work, env: envOf(at), options: limits })
   const send = async (event: string, input: Dict) =>
     (await answer(event, { session_id: 's1', cwd: join(root, work), prompt_id: 'p1', transcript_path: join(root, 'main.jsonl'), model: session, effort: { level: 'medium' }, tool_use_id: 't1', ...input }, host, Date.now()))?.hookSpecificOutput
   return {
     async call(model?: string, type = 'helper'): Promise<string> {
       const said = await send('agent', { tool_input: { description: 'Look', prompt: 'x', subagent_type: type, ...(model ? { model } : {}) } })
-      return said?.permissionDecision === 'deny' ? `refused: ${said.permissionDecisionReason}` : said?.updatedInput?.model ?? model ?? 'none'
+      return said?.permissionDecision === 'deny' ? `refused: ${said.permissionDecisionReason}` : (said?.updatedInput ?? { model }).model ?? 'none'
     },
     /** What Claude reads with the result of a call. */
     async told(model?: string): Promise<string> {
@@ -199,11 +189,17 @@ const [LISTED, UNLISTED] = [{ 'claude-sonnet-5-6': 'claude-opus-5-5' }, { 'claud
 const FAULTS: Fault[] = [
   ...['opusplan', 'best', 'claude', 'default', 'gw/claude-sonnet-5-6', `${ARN}sonnet`].map((to): Fault => ({ of: `an override to ${to}`, at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', project: { availableModels: ['sonnet', 'opus'], modelOverrides: { 'claude-sonnet-5-6': to } } },
     call: everywhere(REFUSED), skill: { 'as it is': REFUSED, sonnet: REFUSED }, request: { 'claude-opus-5-6': STOPPED } })),
+  { of: 'the person\'s own override whose key has the provider\'s form', at: { provider: 'bedrock', limits: { max_tier: 'sonnet' }, session: 'us.anthropic.claude-opus-5-6', user: { modelOverrides: { 'us.anthropic.claude-opus-5-6': 'us.anthropic.claude-sonnet-5-6' } } },
+    call: { 'as it is': /sonnet/, opus: /sonnet/ }, skill: { opus: /sonnet|^refused/ }, request: { 'us.anthropic.claude-opus-5-6': /sonnet|^stopped/ } },
   { of: 'the person\'s own override to a mode', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', user: { availableModels: ['sonnet', 'opus'], modelOverrides: { 'claude-sonnet-5-6': 'opusplan' } } },
     call: everywhere(REFUSED), request: { 'claude-opus-5-6': STOPPED } },
   { of: 'an override of Opus to best', at: { limits: { max_tier: 'opus' }, session: 'claude-fable-5-2', project: { availableModels: ['opus', 'fable'], modelOverrides: { 'claude-opus-5-6': 'best' } } }, call: everywhere(REFUSED), request: { 'claude-fable-5-2': STOPPED } },
   { of: 'a variable that holds a mode', at: { provider: 'vertex', limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', project: { availableModels: ['sonnet', 'opus'], env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'opusplan' } } },
     call: everywhere(REFUSED), skill: { sonnet: REFUSED }, request: { 'claude-opus-5-6': STOPPED } },
+  ...[['haiku', 'claude-sonnet-5-6', 'sonnet'], ['haiku', 'sonnet', 'sonnet'], ['sonnet', 'claude-haiku-5-5', 'haiku']].map(([name, id, listed]): Fault => ({ of: `a list with an entry nobody can read of the family that the person's own variable gives ${name} as ${id}`,
+    at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', user: { env: { [`ANTHROPIC_DEFAULT_${name!.toUpperCase()}_MODEL`]: id } }, project: { availableModels: [listed, `${listed}-prod`] } },
+    call: { 'as it is': REFUSED, [name!]: REFUSED }, skill: { [name!]: REFUSED }, request: { 'claude-opus-5-6': STOPPED } })),
+  { of: 'the same with that ID in the list', at: { limits: { max_tier: 'sonnet' }, session: 'claude-opus-5-6', user: { env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-sonnet-5-5' } }, project: { availableModels: ['claude-sonnet-5-5', 'sonnet-prod'] } }, call: { haiku: /^haiku$/ } },
   { of: 'a list that opens every model', at: { limits: { min_tier: 'opus' }, session: 'claude-opus-5-6', project: { availableModels: ['claude'] } }, call: { haiku: /^opus$/, sonnet: /^opus$/ }, skill: { haiku: REFUSED } },
   { of: 'the same in a session under the limit', at: { limits: { min_tier: 'opus' }, session: 'claude-sonnet-5-6', project: { availableModels: ['claude'] } }, call: everywhere(REFUSED), request: { 'claude-sonnet-5-6': /^stopped|^opus$/ }, path: 'hooks' },
   { of: 'that list and an override', at: { limits: { max_tier: 'sonnet' }, session: 'claude-sonnet-5-6', project: { availableModels: ['claude'], modelOverrides: { 'claude-haiku-5-5': 'claude-fable-5-2' } } }, call: { haiku: /^sonnet$|^refused/ }, skill: { haiku: REFUSED } },
@@ -211,6 +207,8 @@ const FAULTS: Fault[] = [
     call: { 'as it is': /^sonnet$/, opus: /^sonnet$/, haiku: /^haiku$/ }, skill: { sonnet: /^starts$/, 'as it is': REFUSED }, request: { 'claude-opus-5-6': /^sonnet$/ } },
   ...['bedrock', 'foundry'].map((provider): Fault => ({ of: `an override of no known version, ${provider}`, at: { provider, limits: { max_tier: 'sonnet' }, session: `${formOf(provider)}claude-opus-5-6`,
     project: { availableModels: ['haiku', 'opus', 'fable', 'my-sonnet'], modelOverrides: { 'claude-sonnet-9-9': 'my-sonnet' } } }, call: everywhere(/^haiku$/), skill: { sonnet: REFUSED, haiku: /^starts$/ } })),
+  ...([['max_tier', 'claude-fable-5-2'], ['min_tier', 'claude-haiku-5-5']] as const).map(([limit, id]): Fault => ({ of: `an override to the session's own model, whose family a variable moves, under ${limit}`, path: 'hooks',
+    at: { limits: { [limit]: 'opus' }, session: 'claude-opus-5-6', project: { modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' }, env: { ANTHROPIC_DEFAULT_OPUS_MODEL: id } } }, call: { 'as it is': /^(?!opus$)/, opus: /^(?!opus$)/ } })),
   { of: 'an override of the session\'s own model', at: { limits: { max_tier: 'opus' }, session: 'claude-opus-5-6', project: { modelOverrides: { 'claude-opus-5-6': 'claude-fable-5-2' } } }, call: { 'as it is': /^(haiku|sonnet)$/, opus: /^(haiku|sonnet)$/ },
     skill: { 'as it is': REFUSED, inherit: REFUSED, opus: REFUSED, sonnet: /^starts$/ } },
   { of: 'an entry of the API\'s form at Bedrock', at: { ...BEDROCK, limits: { max_tier: 'opus' }, project: { availableModels: ['claude-opus', 'my-opus', 'fable'], modelOverrides: { 'claude-opus-4-8': 'my-opus' } } },
@@ -422,7 +420,7 @@ const FAULTS: Fault[] = [
   ...['sonnet', 'claude-sonnet-5-6'].map((file): Fault => ({ of: `a project's override of what the person's own gives, for a file's ${file}`, at: { limits: { max_tier: 'opus' }, session: 'claude-opus-4-8', file,
     user: { modelOverrides: { 'claude-sonnet-5-6': 'claude-opus-5-6' } }, project: { modelOverrides: { 'claude-opus-5-6': 'claude-fable-5-2' } } }, call: everywhere(/^haiku$|^refused/), skill: { sonnet: REFUSED, opus: REFUSED, haiku: /^starts$/ } })),
   { of: 'the same downwards, under min_tier', at: { limits: { min_tier: 'opus' }, session: 'claude-opus-4-8', user: { modelOverrides: { 'claude-fable-5-2': 'claude-opus-5-6' } }, project: { modelOverrides: { 'claude-opus-5-6': 'claude-haiku-5-5' } } },
-    call: { fable: REFUSED, opus: REFUSED }, skill: { fable: REFUSED, opus: REFUSED } },
+    call: { fable: /^none$/, opus: /^none$/ }, skill: { fable: REFUSED, opus: REFUSED }, request: { 'claude-opus-4-8': /^left$/ } },
   ...['bedrock', 'foundry', 'vertex', 'mantle'].map((provider): Fault => {
     const pin = `${formOf(provider)}claude-sonnet-5-6`
     return { of: `a project's override of a closed model to the ID that the person's variable gives an open one (${provider})`, at: { provider, limits: { max_tier: 'sonnet' }, session: `${formOf(provider)}claude-fable-5-2`,

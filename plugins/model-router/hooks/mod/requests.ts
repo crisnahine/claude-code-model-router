@@ -1,5 +1,6 @@
 // Each request of a running agent is held to the user's limits, whatever started the agent: a fork, a skill or a fallback has no spawn.
 import type { EngineInterface, ModelUsage, TurnStepResult } from 'claude-code'
+import { TIERS } from '../core/ids'
 import { chosen } from '../core/setup'
 import { blindStop, closedStep, holdStep } from '../core/steps'
 import type { Hold, Request } from '../core/steps'
@@ -9,10 +10,10 @@ import { askAgain } from './machine'
 
 const AGAIN = 3_000 // ms for a second try at settings that couldn't be read, since a stop ends the agent's work
 
-/** The user's cap and floor as options name them; haiku as a floor holds nothing. */
+/** The user's cap and floor as options name them; the weakest as a floor holds nothing. */
 function limitsOf({ options }: Live): { cap: string | null; floor: string | null } {
   const [cap, floor] = [chosen(options, 'max_tier'), chosen(options, 'min_tier')]
-  return { cap: cap === 'none' ? null : cap, floor: floor === 'none' || floor === 'haiku' ? null : floor }
+  return { cap: cap === 'none' ? null : cap, floor: floor === 'none' || floor === TIERS[0] ? null : floor }
 }
 
 /** Whether the user set a limit, also while routing is off. */
@@ -26,14 +27,15 @@ export const capSet = (live: Live): string | null => limitsOf(live).cap
 export const capOf = (live: Live): string | null => (switches(live).mode === 'auto' ? limitsOf(live).cap : null)
 
 /** The hold for a request by its own name alone, where nothing else can be read. */
-export function closedRequest(live: Live, model: string): { model: string } | null {
+export function closedRequest(live: Live, model: string): ReturnType<typeof closedStep> {
   const { cap, floor } = limitsOf(live)
   return switches(live).mode === 'auto' ? closedStep(model, cap, floor) : null
 }
 
-/** The same, but a stop where a project's settings may run that name on another model. Those that no read has brought yet have `ms` for it. */
-export async function blindHold($: EngineInterface, live: Live, model: string, ms = AGAIN): Promise<Hold> {
-  if (isLimited(live)) await askAgain($, live.seen, ms).catch(() => {})
+/** The same, but a stop where a project's settings may run that name on another model. Those that no read has brought yet are asked for once more,
+ *  within the time `left`. */
+export async function blindHold($: EngineInterface, live: Live, model: string, left = Infinity): Promise<Hold> {
+  if (isLimited(live)) await askAgain($, live.seen, Math.min(AGAIN, left - 300)).catch(() => {})
   const answer = isLimited(live) ? blindStop(live.seen.settings) : null
   return answer ? { answer } : closedRequest(live, model)
 }
@@ -72,11 +74,12 @@ export async function holdRequest($: EngineInterface, live: Live, { agentId, mod
   loop.first ??= model
   loop.count = messageCount
   const held = await hold($, live, step)
-  if (held && 'model' in held && !step.again && loop.first === model) loop.sent = held.model
+  const isOwn = !step.again && loop.first === model
+  if (held && 'model' in held && isOwn) loop.sent = held.model
   loop.held = switches(live).mode === 'auto' ? held : undefined
-  const { floor } = limitsOf(live)
-  // Not one that min_tier raised. It stays so on a fallback chain's other model, since the agent's own is the same.
-  loop.isOver = capOf(live) ? loop.isOver || (!!held && 'model' in held && !(floor && closedStep(model, null, floor))) : undefined
+  if (isOwn) loop.ownHeld = loop.held
+  // It stays so on a fallback chain's other model, since the agent's own is the same.
+  loop.isOver = capOf(live) ? loop.isOver || (!!held && 'model' in held && held.isOver) : undefined
   return held
 }
 

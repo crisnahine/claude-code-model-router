@@ -24,7 +24,7 @@ What the project's own words mean, as these pages use them.
 
 **Clamp**: to replace a pick that isn't usable. The next stronger usable model takes its place, up to the session's own or the floor. Where there is none, the strongest usable one below does.
 
-**Delegation note**: with `delegation` at `on`, what Claude reads once in a conversation that has done a lot of reading, editing and running of its own with no agent. It says which work suits an agent.
+**Compaction**: Claude Code puts a summary in place of a long conversation, when you type `/compact` or when the context is nearly full. With `session_routing`, the next prompt can then [choose the model freely](GUIDE.md#session-routing) again.
 
 **Exact ID**: a full model ID, such as `claude-opus-5-6`, in place of an alias.
 
@@ -38,11 +38,13 @@ What the project's own words mean, as these pages use them.
 
 **Held**: kept inside a limit. A held effort is at most what `agent_effort` allows. A held value of a project's file is one the router didn't apply.
 
-**Ladder**: the levels in order, each with its model and effort. The pane draws the models as one, the strongest on top.
+**Ladder**: the levels in order, each with its model and effort. The pane's look `ladder` draws the models as one, the strongest on top.
 
 **Level**: a model with an effort: lookup, standard, complex, hardest or frontier. A rule can lift an agent to one.
 
 **Limits**: the cap and the floor together. They hold agents, and not your session's own model. [Session routing](GUIDE.md#session-routing) stays inside them too, except that it can always use your session's own model.
+
+**Look**: what the [pane](GUIDE.md#the-looks) draws over its list of agents, one of five. The option `look` sets it, and so does the button of that name.
 
 **Mod**: plugin code that runs inside Claude Code. Model Router's mod does the whole job where Claude Code loads it.
 
@@ -50,7 +52,7 @@ What the project's own words mean, as these pages use them.
 
 **Override file**: `model-router.json`, in your `~/.claude` folder or in a project's `.claude` folder. It changes models, levels and rules. A project's `model-router.json` can only raise a call.
 
-**Pane**: the view that `/model-router view` opens, with the models and the agents that ran on each.
+**Pane**: the view beside the chat with the models and the agents that ran on each. It opens with each session, and `/model-router view` opens or closes it.
 
 **Pick**: the model a call runs on once your rules and limits are applied, and the effort where the router sets one.
 
@@ -70,8 +72,6 @@ What the project's own words mean, as these pages use them.
 
 **Rule**: an override file's entry for one agent: a `model`, a `level`, or `route: false` to leave the agent alone.
 
-**Session check**: the question a new session asks when it runs below the recommended setups. It is off unless the `session_check` option is `ask`.
-
 **Session routing**: what the option `session_routing` does. The mod then chooses the model of your own conversation by the work your prompts ask for, and never one above your session's. By default it does so only in the sessions that [`auto`](GUIDE.md#session-routing) is for.
 
 **Session's model**: the model you chose for the session, which the main conversation runs on. With `session_routing` on the conversation can run on a weaker one, and this word still means yours.
@@ -80,7 +80,7 @@ What the project's own words mean, as these pages use them.
 
 **Shell guard**: the script that keeps to the limits where neither the mod nor Node.js runs, or where the router fails. It routes nothing. It refuses a call it can't tell is inside, and stops an agent that runs above the cap.
 
-**Start note**: what the router adds for an agent as it starts. It opens with one sentence on clear instructions. An agent of the type `general-purpose` or `claude` also reads what counts as a real check. Those two and `Plan` are asked to report what they assumed. A fork gets none, nor do the plugin's own five agents, which have the sentence in their files.
+**Start note**: what the router adds for an agent as it starts. It opens with one sentence on clear instructions, unless the brief has that already. An agent of the type `general-purpose` or `claude` also reads what counts as a real check. Those two and `Plan` are asked to report what they assumed. A fork gets none, nor do the plugin's own five agents, which have the sentence in their files.
 
 **Step guard**: the part of the mod that holds each request of a running agent to the limits, whatever started the agent. Where mods are blocked, a settings hook stops an agent outside them at its next tool call instead.
 

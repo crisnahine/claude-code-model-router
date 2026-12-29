@@ -74,9 +74,16 @@ class FableRound(unittest.TestCase):
     def test_the_head_of_the_page_has_the_records_sums_and_solved_runs(self):
         sums = dict(re.findall(r"^  (\w+, with(?:out)?): (\$[\d.]+), spent", self.said, re.M))
         solved = dict(re.findall(r"^  ((?:plain|plugin)-\w+): solved (\d+ of \d+)", self.said, re.M))
+        saved = {effort: rest for effort, *rest in re.findall(r"^COST .+ session at (\w+), the work cost (\d+%) less .+ \(95% range (\d+%) to (\d+%) less\)\. In dollars a task: -([\d.]+) \(-([\d.]+) to -([\d.]+)\)", self.said, re.M)}
+        self.assertIn(f"cost {saved['medium'][0]} less a task at medium effort, and {saved['xhigh'][0]} less at xhigh.**", self.page.split("\n| ", 1)[0])
+        ruled = []
         for effort in ("medium", "xhigh"):
             row = re.search(rf"^\| At {effort} \| (.+) \|$", self.page, re.M)[1].split(" | ")
-            self.assertEqual([*row[:2], *row[3:]], [sums[f"{effort}, without"], sums[f"{effort}, with"], solved[f"plain-{effort}"], solved[f"plugin-{effort}"]])
+            less, low, high, usd, most, least = saved[effort]
+            self.assertEqual(row, [sums[f"{effort}, without"], sums[f"{effort}, with"], f"{less} less ({low} to {high})", solved[f"plain-{effort}"], solved[f"plugin-{effort}"]])
+            times, best, worst = (f"{1 - int(share[:-1]) / 100:.2f}" for share in (less, high, low))
+            ruled += [f"{times} times ({best} to {worst})", f"-${usd} (-${most} to -${least})"]
+        self.assertEqual(self.rows("The same figures without the unsolved runs")[0][1:], ruled)
 
     def test_the_page_says_nothing_that_the_rule_forbids(self):
         for page in (self.page, "\n".join(line for line in (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").splitlines() if "BENCHMARK_FABLE_5.2.md" in line)):

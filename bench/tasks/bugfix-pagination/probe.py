@@ -12,6 +12,7 @@ _spec.loader.exec_module(passcheck)
 
 WORK = Path(sys.argv[1])
 try:
+    passcheck.use_work(WORK)
     page_slice = passcheck.load(WORK, "pages").page_slice
     items = list(range(10))
     out = {"got": [page_slice(items, 1, 3), page_slice(items, 2, 3), page_slice(items, 4, 3), page_slice(items, 5, 3),

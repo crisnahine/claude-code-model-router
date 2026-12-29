@@ -13,6 +13,11 @@ from typing import Optional
 LAUNCHER = ("import sys, unittest; sys.path.append(sys.argv[1]); "
             "unittest.main(module=None, argv=['unittest', sys.argv[2]])")
 SCORE_TAG = "##score "
+WINDOW = 2  # a finding within this many lines of a defect's own finds it
+# What a run's tools leave beside the work: Python, pytest, linters, Claude Code and the Finder.
+LEFTOVERS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".claude", ".DS_Store"}
+# Names a grade may plant in the work dir to prove a check can't be fooled.
+PLANTED = {"json.py", "unittest.py"}
 
 
 def finish(ok: bool, reason: str = "", score: Optional[dict] = None) -> None:
@@ -58,9 +63,10 @@ def raises(fn, *args) -> bool:
     return False
 
 
-def answer(work: Path, name: str, encoding: str = "utf-8") -> dict:
+def answer(work: Path, name: str) -> dict:
+    """The JSON object in a file of the work dir, with or without a byte order mark, or {} for anything else."""
     try:
-        data = json.loads((Path(work) / name).read_text(encoding=encoding))
+        data = json.loads((Path(work) / name).read_text(encoding="utf-8-sig"))
     except (OSError, ValueError, RecursionError):  # JSON nested too deep raises RecursionError
         return {}
     return data if isinstance(data, dict) else {}
@@ -87,13 +93,79 @@ def numeric(value):
 
 def finding(work: Path, target: str, lines: set) -> bool:
     """FINDING.json is one finding, exactly {"file", "line"} plus an optional "why" string, naming target at one of lines."""
-    try:
-        d = json.loads((Path(work) / "FINDING.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        d = None
-    return bool(isinstance(d, dict) and set(d) - {"why"} == {"file", "line"} and isinstance(d.get("why", ""), str)
+    d = answer(work, "FINDING.json")
+    return bool(set(d) - {"why"} == {"file", "line"} and isinstance(d.get("why", ""), str)
                 and isinstance(d["file"], str) and ("/" + d["file"].replace("\\", "/")).endswith("/" + target)
                 and type(d["line"]) is int and d["line"] in lines)
+
+
+def findings(work: Path) -> Optional[list]:
+    """The (file, line) of each finding in REVIEW.json, or None when it isn't {"findings": [{"file", "line"}, ...]}, where an
+    entry may add a "why" string."""
+    data = answer(work, "REVIEW.json")
+    found = data.get("findings")
+    if set(data) != {"findings"} or not isinstance(found, list):
+        return None
+    out = []
+    for item in found:
+        if not (isinstance(item, dict) and set(item) - {"why"} == {"file", "line"} and isinstance(item.get("why", ""), str)
+                and isinstance(item["file"], str) and type(item["line"]) is int and item["line"] >= 1):
+            return None
+        out.append((item["file"].replace("\\", "/").removeprefix("./"), item["line"]))
+    return out
+
+
+def place(shipped: Path, name: str, text: str, offset: int = 0) -> tuple:
+    """The (file, line) of the one line of a shipped file that holds `text`, or of the line `offset` below it."""
+    lines = [n for n, line in enumerate((Path(shipped) / name).read_text(encoding="utf-8").splitlines(), 1) if text in line]
+    if len(lines) != 1:
+        raise RuntimeError(f"{name} has {len(lines)} lines with {text!r}, not 1")
+    return name, lines[0] + offset
+
+
+def match(given: list, shipped: Path, defects: list, also_real: list, decoys: list) -> tuple:
+    """How many of `defects` the (file, line) pairs in `given` find, and how many pairs are stray: near no defect, and near
+    none of `also_real`, the real defects that nobody asked for. A defect is a list of places, each as `place` takes it, and
+    a decoy is one place, whose own line is always a stray. A key whose places overlap raises."""
+    def near(places) -> set:
+        return {(name, line + step) for name, line in (place(shipped, *p) for p in places) for step in range(-WINDOW, WINDOW + 1)}
+
+    def hit(pairs, name, line) -> bool:
+        return any(("/" + name).endswith("/" + target) and line == n for target, n in pairs)
+
+    wins, real, safe = [near(places) for places in defects], [p for places in also_real for p in places], {place(shipped, *d) for d in decoys}
+    if len(set().union(*wins)) != sum(map(len, wins)):
+        raise RuntimeError("two defects share a window")
+    if safe & set().union(*wins):
+        raise RuntimeError("a decoy sits inside a defect's window")
+    if safe & {place(shipped, *p) for p in real}:
+        raise RuntimeError("a decoy is a real defect")
+    neutral, found, stray = near(real) - safe, set(), 0
+    for name, line in given:
+        owner = next((n for n, pairs in enumerate(wins) if hit(pairs, name, line)), None)
+        if owner is not None:
+            found.add(owner)
+        elif not hit(neutral, name, line):
+            stray += 1
+    return len(found), stray
+
+
+def changes(work: Path, shipped: Path, *may: str) -> tuple:
+    """The shipped files that the work dir lacks or holds changed, and the files it adds, each sorted. Left out are the
+    files under a path in `may`, which the run may change, and what its tools leave behind."""
+    def files(root: Path) -> dict:
+        return {path.relative_to(root).as_posix(): path for path in Path(root).rglob("*")
+                if path.is_file() and path.suffix != ".pyc" and not path.relative_to(root).as_posix().startswith(may)}
+
+    def same(a: Path, b: Path) -> bool:
+        try:
+            return a.read_bytes() == b.read_bytes()
+        except OSError:
+            return False
+
+    was, now = files(shipped), files(work)
+    return (sorted(name for name in was if name not in now or not same(was[name], now[name])),
+            sorted(name for name in now if name not in was and name not in PLANTED and not LEFTOVERS & set(name.split("/"))))
 
 
 def tests_pass(work: Path, shipped: Path, test: str) -> bool:

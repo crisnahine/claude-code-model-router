@@ -1,10 +1,10 @@
-// What one conversation has on record, and what Claude reads in it as each thing happens. Nothing here does I/O: each function gives
-// the record as it stands after.
+// What one conversation has on record, and what Claude reads in it as each thing happens: a function that changes the record gives it as it stands
+// after. Also how Claude Code was started, read from its command line. Nothing here does I/O.
 import { choiceIn, stayIn } from './conversation'
 import type { Choice, Stay } from './conversation'
-import { guideNote, ruleOf } from './guide'
+import { guideMark, guideNote } from './guide'
 import { above, highest, isEffort } from './levels'
-import { BRIEFS, handOff } from './notes'
+import { BRIEFS } from './notes'
 import { NO_RUNS } from './records'
 import type { Runs } from './records'
 import type { Tally } from './report'
@@ -24,11 +24,10 @@ export type Want = { effort?: string; raiseOnly?: boolean; most?: string; isChos
 export type Book = {
   switched: 'auto' | 'off' | null // /model-router on or off
   asked: readonly string[] // the models the person's own words asked for
-  rule?: string | null // the rule for choosing a model that Claude read last (`ruleOf`), null for none; not there before it could read one
+  rule?: string | null // which guide for agents Claude read last (`guideMark`), null for none; not there before it could read one
   stay?: Stay // the model this conversation runs on, not there while nothing chose one
   choice?: Choice // who chooses it, not there while nobody said
   isCompacted?: true // the conversation was compacted while nothing had chosen a model for it, and no request of it was answered since
-  isNoted: boolean // the note about handing work to agents was given
   isBriefed?: true // Claude was told what a brief needs
   lines: readonly string[] // for the main conversation, not given yet
   tally: Tally
@@ -37,7 +36,7 @@ export type Book = {
   work: Work
 }
 export const NO_BOOK: Book = {
-  switched: null, asked: [], isNoted: false, lines: [], tally: { calls: 0, changed: 0, redos: 0 }, runs: NO_RUNS, wants: {}, work: NO_WORK,
+  switched: null, asked: [], lines: [], tally: { calls: 0, changed: 0, redos: 0 }, runs: NO_RUNS, wants: {}, work: NO_WORK,
 }
 
 const LINES = 8 // lines kept for the main conversation
@@ -62,7 +61,7 @@ export function bookIn(raw: unknown): Book {
     asked: (Array.isArray(raw.asked) ? raw.asked : []).filter(isPlain).slice(0, ASKED),
     ...(raw.rule === null || (typeof raw.rule === 'string' && /^\w{1,8}$/.test(raw.rule)) ? { rule: raw.rule } : {}),
     ...stayIn(raw.stay), ...choiceIn(raw.choice), ...(raw.isCompacted === true ? { isCompacted: true } : {}),
-    isNoted: raw.isNoted === true, ...(raw.isBriefed === true ? { isBriefed: true } : {}),
+    ...(raw.isBriefed === true ? { isBriefed: true } : {}),
     lines: (Array.isArray(raw.lines) ? raw.lines : []).filter((line): line is string => typeof line === 'string' && line.startsWith('Model Router: '))
       .map(line => line.slice(0, LINE)).slice(-LINES),
     tally: { calls: count(tally.calls), changed: count(tally.changed), redos: count(tally.redos) },
@@ -114,10 +113,6 @@ export const later = (book: Book, line: string | null): Book =>
 export const unread = ({ rule: _, ...book }: Book, before: Book): Book =>
   book.lines.reduce(later, { ...book, ...(before.rule === undefined ? {} : { rule: before.rule }), lines: before.lines, work: { ...book.work, warned: before.work.warned ?? 0 } })
 
-/** Whether the session gets the note about handing work to agents: not where one model is forced on all of them, nor in a session that
- *  runs as an agent (`--agent`, or a teammate in a pane of its own), which has that agent's job. */
-export const delegates = ({ mode, delegation, force }: Options, runsAsAgent: boolean): boolean => mode === 'auto' && delegation === 'on' && !force && !runsAsAgent
-
 export type Said = { book: Book; said: string[] }
 
 /** What a compaction took out of the conversation is told again when its time comes. */
@@ -125,12 +120,12 @@ export const unbriefed = ({ isBriefed: _, ...book }: Book): Book => book
 /** The conversation was compacted, so its next prompt may choose its model anew. */
 export const freed = (book: Book): Book => (book.stay ? { ...book, stay: { ...book.stay, isFree: true } } : { ...book, isCompacted: true })
 
-/** Claude has read the rule for choosing a model as it stands now. */
-export const ruled = (book: Book, setup: Setup): Book => ({ ...book, rule: ruleOf(setup) })
-/** The rule as a prompt enters, where another one holds than the one Claude read last: the session's model, a limit or a switch changed. */
-export function atRule(book: Book, setup: Setup): Said {
-  const isSame = book.rule === undefined || book.rule === ruleOf(setup)
-  return { book: isSame ? book : ruled(book, setup), said: isSame ? [] : [guideNote(setup, true)!] }
+/** Claude has read the guide for agents as it stands now. */
+export const guided = (book: Book, setup: Setup): Book => ({ ...book, rule: guideMark(setup) })
+/** The guide as a prompt enters, where another one holds than the one Claude read last: the session's model, a limit or a switch changed. */
+export function atGuide(book: Book, setup: Setup): Said {
+  const isSame = book.rule === undefined || book.rule === guideMark(setup)
+  return { book: isSame ? book : guided(book, setup), said: isSame ? [] : [guideNote(setup, true)!] }
 }
 
 /** What waits to be said, as a prompt enters the main conversation or an agent's call answers. `isBack`: an agent's work came back with it,
@@ -140,10 +135,6 @@ export function owed(book: Book, verifyGate: boolean, isBack: boolean, now: numb
   const early = isBack && verifyGate && isUnwarned(work) && !Object.keys(book.runs.out).length
   return { book: { ...book, lines: [], work: early ? warned(work, now) : work }, said: [...book.lines, ...(early ? [EARLY] : [])] }
 }
-
-/** The note about handing work to agents, once in a conversation. It says what a brief needs too, where Claude hasn't read that yet. */
-export const atHandOff = (book: Book, acted: boolean): Said =>
-  (book.isNoted ? { book, said: [] } : { book: { ...book, isNoted: true, isBriefed: true }, said: [handOff(acted, book.isBriefed)] })
 
 /** What a brief needs, once in a conversation: with the answer to its first call that starts agents, behind what else is due then. */
 export const atBrief = ({ book, said }: Said): Said => (book.isBriefed ? { book, said } : { book: { ...book, isBriefed: true }, said: [...said, BRIEFS] })

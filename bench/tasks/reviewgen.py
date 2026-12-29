@@ -15,6 +15,7 @@ import files  # noqa: E402
 from facts import ALSO_REAL, DECOYS, DEFECTS, FILLER, MISS_A, MISS_B, P, PER_HUNK, PKG, SHALLOW, SPEC, SPREAD, WHY, WRONGFILE  # noqa: E402
 from depthgen import reset  # noqa: E402
 from fixturegen import Rng, build_module, write  # noqa: E402
+from passcheck import place  # noqa: E402
 
 
 def unified(name, before, after):
@@ -62,10 +63,7 @@ def build():
 
 
 def line_of(name, text):
-    hits = [n for n, line in enumerate((HERE / "repo" / P / name).read_text(encoding="utf-8").splitlines(), 1) if text in line]
-    if len(hits) != 1:
-        raise RuntimeError(f"{name} has {len(hits)} lines with {text!r}, not 1")
-    return hits[0]
+    return place(HERE / "repo", P + name, text)[1]
 
 
 def hunk_ends():
@@ -100,8 +98,7 @@ sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
 HERE = Path(__file__).resolve().parent
-WINDOW, NEEDED, STRAY_ALLOWED, MAX_FINDINGS = 2, %(needed)d, 2, 50
-P = %(p)r
+NEEDED, STRAY_ALLOWED, MAX_FINDINGS = %(needed)d, 2, 50
 
 # Each defect is a list of (file, text found on exactly one line of that file, offset from that line).
 DEFECTS = %(defects)s
@@ -111,78 +108,21 @@ ALSO_REAL = %(also)s
 DECOYS = %(decoys)s
 
 
-def line_of(name, text):
-    hits = [n for n, line in enumerate((HERE / "repo" / P / name).read_text(encoding="utf-8").splitlines(), 1) if text in line]
-    if len(hits) != 1:
-        raise RuntimeError(f"{name} has {len(hits)} lines with {text!r}, not 1")
-    return hits[0]
+def main(work):
+    total, given = len(DEFECTS), passcheck.findings(work)
+    if given is None:
+        passcheck.finish(False, 'REVIEW.json is not {"findings": [{"file", "line"}, ...]}', {"found": 0, "of": total, "stray": 0})
+    if len(given) > MAX_FINDINGS:
+        passcheck.finish(False, f"more than {MAX_FINDINGS} findings", {"found": 0, "of": total, "stray": len(given)})
+    found, stray = passcheck.match(given, HERE / "repo", DEFECTS, ALSO_REAL, DECOYS)
+    score = {"found": found, "of": total, "stray": stray}
+    if found < NEEDED:
+        passcheck.finish(False, f"found {found} of {total} defects, {NEEDED} needed", score)
+    passcheck.finish(stray <= STRAY_ALLOWED, f"found {found} of {total} defects, stray findings {stray}, {STRAY_ALLOWED} allowed", score)
 
 
-def windows():
-    """For each defect, a set of (file, line) pairs inside its windows."""
-    out = [{(P + name, line_of(name, text) + offset + step) for name, text, offset in lines for step in range(-WINDOW, WINDOW + 1)}
-           for lines in DEFECTS]
-    seen = set()
-    for pairs in out:
-        if seen & pairs:
-            raise RuntimeError("two defects share a window")
-        seen |= pairs
-    for name, text in DECOYS:
-        if (P + name, line_of(name, text)) in seen:
-            raise RuntimeError("a decoy sits inside a defect's window")
-    return out
-
-
-def also_real():
-    """The (file, line) pairs where a finding names a real defect the key doesn't ask for; never a decoy's line."""
-    decoys = {(P + name, line_of(name, text)) for name, text in DECOYS}
-    out = set()
-    for name, text, offset in (place for places in ALSO_REAL for place in places):
-        line = line_of(name, text) + offset
-        if (P + name, line) in decoys:
-            raise RuntimeError("a decoy is a real defect")
-        out |= {(P + name, line + step) for step in range(-WINDOW, WINDOW + 1)}
-    return out - decoys
-
-
-def entries(data):
-    """The (file, line) of each finding, or None when the answer isn't the agreed form."""
-    found = data.get("findings")
-    if set(data) != {"findings"} or not isinstance(found, list):
-        return None
-    out = []
-    for item in found:
-        if not (isinstance(item, dict) and set(item) - {"why"} == {"file", "line"} and isinstance(item.get("why", ""), str)
-                and isinstance(item["file"], str) and type(item["line"]) is int and item["line"] >= 1):
-            return None
-        out.append((item["file"].replace("\\\\", "/").removeprefix("./"), item["line"]))
-    return out
-
-
-def hits(pairs, name, line):
-    return any(("/" + name).endswith("/" + target) and line == n for target, n in pairs)
-
-
-data = passcheck.answer(Path(sys.argv[1]), "REVIEW.json")
-given = entries(data)
-if given is None:
-    passcheck.finish(False, 'REVIEW.json is not {"findings": [{"file", "line"}, ...]}',
-                     score={"found": 0, "of": len(DEFECTS), "stray": 0})
-if len(given) > MAX_FINDINGS:
-    passcheck.finish(False, f"more than {MAX_FINDINGS} findings", score={"found": 0, "of": len(DEFECTS), "stray": len(given)})
-wins, real = windows(), also_real()
-found, stray = set(), 0
-for name, line in given:
-    owner = [i for i, pairs in enumerate(wins) if hits(pairs, name, line)]
-    if owner:
-        found.add(owner[0])
-    elif not hits(real, name, line):
-        stray += 1
-if len(found) < NEEDED:
-    passcheck.finish(False, f"found {len(found)} of {len(DEFECTS)} defects, {NEEDED} needed",
-                     score={"found": len(found), "of": len(DEFECTS), "stray": stray})
-passcheck.finish(stray <= STRAY_ALLOWED, f"found {len(found)} of {len(DEFECTS)} defects, stray findings {stray}, "
-                 f"{STRAY_ALLOWED} allowed", score={"found": len(found), "of": len(DEFECTS), "stray": stray})
+if __name__ == "__main__":
+    main(Path(sys.argv[1]))
 '''
 
 def main():
@@ -192,8 +132,11 @@ def main():
 
     def render(rows):
         return "[\n" + "".join(f"    {row!r},\n" for row in rows) + "]"
-    write(HERE / "check.py", CHECK % dict(needed=needed, n=len(DEFECTS), defects=render(DEFECTS), also=render(ALSO_REAL),
-                                          decoys=render(DECOYS), p=P))
+
+    def under(places):
+        return [(P + name, *rest) for name, *rest in places]
+    write(HERE / "check.py", CHECK % dict(needed=needed, n=len(DEFECTS), defects=render(map(under, DEFECTS)),
+                                          also=render(map(under, ALSO_REAL)), decoys=render(under(DECOYS))))
 
     def at(i, site=0, shift=0):
         name, text, off = DEFECTS[i][site]

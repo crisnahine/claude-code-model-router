@@ -4,6 +4,13 @@ import type { Registry } from './registry'
 
 type Version = readonly number[]
 
+/** The families, the weakest first, as in `config/models.json`, for where nothing can read that. `families.test.ts` holds the two together. */
+export const TIERS: readonly string[] = ['haiku', 'sonnet', 'opus', 'fable']
+
+const PLANS = new Map([['sonnet', 'opus'], ['haiku', 'sonnet']]) // of a session on `opusplan` and of one on `haiku` (measured on 2.1.358)
+/** The family that a session may run on in plan mode where Claude Code names `family` for it, or null. Nothing tells `opusplan` from `sonnet` there, nor `haiku` from its full ID. */
+export const inPlanMode = (family: string | null): string | null => PLANS.get(family ?? '') ?? null
+
 /** A model name as the tables key it: lower case, with no blanks around it and no [1m] at its end. Claude Code cuts nothing else off one in a list
  *  (measured on 2.1.358). */
 export const bare = (model: unknown): string => (typeof model === 'string' ? model.trim().toLowerCase().replace(/\[1m\]$/, '') : '')
@@ -87,10 +94,11 @@ export const areaOf = (form: string | null): string | null => AREAS.get(/(?<![a-
 export const familyIn = (reg: Registry, id: unknown): string | null => reg.family(id, false)
 
 const WHOLE = /^(?:(?:[a-z-]+\.)?anthropic\.)?claude-(?:[a-z]+-\d{1,2}(?:-\d{1,2})?|\d{1,2}(?:-\d{1,2})?-[a-z]+)(?:[-@]20\d{6})?(?:-v\d+(?::\d+)?)?$/
-/** The family of a name that tells by itself which model it is: a family's own name, or a whole ID in the form of the Claude API, of Amazon Bedrock or
- *  of Google Cloud. Null for every other one, such as a mode, a deployment's name or an ID with anything around it. */
+/** Whether a name is the whole ID of one of Claude's models, of a family known here or not, in the form of the Claude API, of Amazon Bedrock or of Google Cloud. */
+export const isId = (name: string): boolean => WHOLE.test(bare(name))
+/** The family of a name that tells by itself which model it is: a family's own name, or a whole ID. Null for every other one, such as a mode, a deployment's name or an ID with anything around it. */
 export function plainly(reg: Registry, name: string): string | null {
   const text = bare(name)
-  const family = reg.has(text) || WHOLE.test(text) ? reg.family(text) : null
+  const family = reg.has(text) || isId(text) ? reg.family(text) : null
   return reg.trusted(family) ? family : null
 }

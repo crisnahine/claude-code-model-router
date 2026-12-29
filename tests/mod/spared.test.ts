@@ -91,12 +91,12 @@ const user = { source: 'user' }
 
 test('the policy holds an agent with route: false to the limits, but not where the settings hooks run, which hold no request', () => {
   const row = (made: InstanceType<typeof Setup>, one: ReturnType<typeof call>): string => new RegExp(`^\\| ${one.agent} \\| (.*) \\|$`, 'm').exec(policyText(made, call('', {}), [one]))![1]!
-  assert.equal(row(setup({ max_tier: 'sonnet' }), call('mine', user)), 'sonnet | as Claude Code sets it')
+  assert.equal(row(setup({ max_tier: 'sonnet' }), call('mine', user)), 'sonnet | left to Claude Code')
   assert.equal(row(setup({ max_tier: 'sonnet' }), call('mine', { ...user, model: 'opus', effort: 'low' })), 'sonnet | low', 'the request keeps its effort')
-  assert.equal(row(setup({ max_tier: 'sonnet' }, { isAliasOnly: true }), call('mine', user)), 'opus | as Claude Code sets it')
-  assert.equal(row(setup({ max_tier: 'sonnet', routing_mode: 'off' }), call('mine', user)), 'opus | as Claude Code sets it')
+  assert.equal(row(setup({ max_tier: 'sonnet' }, { isAliasOnly: true }), call('mine', user)), 'opus | left to Claude Code')
+  assert.equal(row(setup({ max_tier: 'sonnet', routing_mode: 'off' }), call('mine', user)), 'opus | left to Claude Code')
   const closed = setup({ max_tier: 'haiku' }, { settings: { user: { availableModels: ['opus', 'sonnet'] } } })
-  assert.equal(row(closed, call('mine', user)), 'stopped at its first request | as Claude Code sets it')
+  assert.equal(row(closed, call('mine', user)), 'stopped at its first request | left to Claude Code')
   assert.match(explainText(closed, call('mine', user)), /^`mine` starts and is stopped before its first request\. The router leaves the call as it is\.\nWhy: a rule .* alone, but no model is sure to run inside max_tier, haiku, here, so the router stops the agent before its first request\.\n/)
   assert.deepEqual([explainData(closed, call('mine', user)).model, explainData(closed, call('mine', user)).action], [null, 'keep'])
 })
@@ -136,7 +136,7 @@ test('until a request tells whose file an agent is, explain and the policy say t
   assert.match(await s.run('policy'), /\n\| mine \| not known yet \| not known yet \|\n/)
   await s.offers()
   assert.match(await s.run('explain --agent mine'), new RegExp(`^\`mine\` runs on \\*\\*opus\\*\\*, at the effort Claude Code sets\\. The router leaves the call as it is\\.\nWhy: ${ALONE}\\.\n`))
-  assert.match(await s.run('policy'), /\n\| mine \| opus \| as Claude Code sets it \|\n/)
+  assert.match(await s.run('policy'), /\n\| mine \| opus \| left to Claude Code \|\n/)
   assert.equal(familyOf((await s.start({}, 'claude-opus-5-6')).steps[0]!.model), 'opus')
   // An option that changes midway loads the mod again, which then knows of no agent.
   s.load({ max_tier: 'haiku' })
@@ -232,7 +232,7 @@ test('at xhigh explain says of the effort what the requests go out at: an agent 
     await s.offers()
     return [first, known, await says(), (await s.start()).steps[0]!.effort]
   }
-  const [may, theirs] = ['; where nobody chose its effort, it runs at high at most, as the option agent_effort says', "; a project's runs at high at most where nobody chose its effort"]
+  const [may, theirs] = ['; where nobody chose its effort, it runs at high at most, as agent_effort says', "; a project's runs at high at most where nobody chose its effort"]
   assert.deepEqual(await asks('home', {}), [[null, may], ['high', ''], ['high', ''], 'high'], 'its file names no effort')
   assert.deepEqual(await asks('home', ruled()), [[null, theirs], [null, ''], [null, ''], 'xhigh'])
   assert.deepEqual(await asks('repo', ruled()), [[null, theirs], [null, ''], ['high', ''], 'high'], 'the rule doesn\'t count for a project\'s')

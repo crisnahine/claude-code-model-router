@@ -15,7 +15,7 @@ Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plu
 Every change passes these before it is merged:
 
 ```bash
-python3 -m unittest discover -s tests
+python3 tools/run_tests.py
 node --experimental-strip-types --test "tests/mod/*.test.ts"
 sh tests/mod/typecheck.sh
 sh tools/bundle.sh --check
@@ -37,7 +37,7 @@ They call no model and spend nothing. The type check and the bundle need `npm` a
 **A change to the plugin goes into `main` only as a release**, since installs read `main`. Keep the version as it is, and put your line under `## Unreleased`. The check of the version then stays red on your pull request, and that is expected. The maintainer merges it into a release branch and sets the version, the heading and the results there, by [docs/RELEASING.md](docs/RELEASING.md).
 
 - After a change under `hooks/core` or `classic`, run `sh tools/bundle.sh` and commit `scripts/router.mjs` with the change. The settings hooks run that file.
-- After a change to routing or delegation, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
+- After a change to routing, or to what Claude reads of agents, run the paid [live evals](docs/TESTING.md#live-evals) before a release.
 - A change to the table of models, or to the guide Claude chooses a model by, also updates the eval cases and their graders. `tests/test_eval_cases.py`, `tests/test_eval_graders.py` and `tests/mod/shipped.test.ts` check the cases with no model call.
 
 A daily workflow compares Claude Code's releases and docs with `compat/baseline.json`, and opens one issue when something changed. Review it with `/refresh` in this repository, then run `python3 tools/upstream_check.py --baseline compat/baseline.json --write` in the same pull request. Its `newest` job validates and type-checks the plugin against the newest Claude Code. That job opens no issue, so a failed run is the only sign.
@@ -58,7 +58,7 @@ A daily workflow compares Claude Code's releases and docs with `compat/baseline.
 - A claim about Claude Code or a model cites the newest official docs (`code.claude.com/docs`, `platform.claude.com/docs`) or the installed binary. What none of them says is measured: add a case to `tools/facts.py` and name it where the docs say **measured**, or say there that it was measured by hand, and on which version.
 - `tools/docs_assets.py` writes the diagrams, the badges, the page heads, the cards in `docs/README.md` and the generated parts of the READMEs, this page, the FAQ, the guide and the site. A hand edit there is lost. Change the script, or `PAGES` in `tools/docs_pages.py` for a new page, and run it.
 - `tools/headline.py` writes the figures that the pages quote from the newest benchmark round, with their tables and charts. In a page they stand between marks such as `<!--f saved-->`. Don't type such a figure by hand: [bench/README.md](bench/README.md#renewing-the-figures) says how to renew them.
-- A code comment gives a reason the code can't show, in one line, with no ticket number and no history.
+- A code comment gives a reason the code can't show, with no ticket number and no history. One line is the rule, and two where the reason needs them.
 
 ## Commits
 

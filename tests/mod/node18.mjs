@@ -1,4 +1,5 @@
-// The loader for node18.sh. An older Node.js resolves no import that leaves its extension out, takes no `with` and has a test runner without `after` and `mock`.
+// The loader for node18.sh. An older Node.js resolves no import that leaves its extension out and takes no `with`. Its test runner has no `after`, `afterEach`
+// and `mock`.
 import { readFileSync } from 'node:fs'
 
 const at = (url, format = 'module') => ({ url, format, shortCircuit: true })
@@ -7,6 +8,7 @@ const RUNNER = `import { test } from 'node:test'
 const undo = []
 export { test }
 export const after = run => process.on('exit', run)
+export const afterEach = () => {} // for play.ts, whose sessions none of these tests plays
 export const mock = {
   method(of, name, run) {
     const was = of[name]

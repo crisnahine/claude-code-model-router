@@ -6,9 +6,10 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM  # dash runs the EXIT trap at no signal of its own
 # TYPES_COMMIT=main checks against the newest published types instead of the pinned ones.
-# The pin is the newest commit of the types file on 2026-12-27, with Claude Code 2.1.358 as the supported version.
-TYPES_COMMIT=${TYPES_COMMIT:-9ec81ab821ef357344c499f9bdaa9d5b55e0950d}
+# The pin is the newest commit of the types file on 2026-12-28, with Claude Code 2.1.358 as the supported version.
+TYPES_COMMIT=${TYPES_COMMIT:-83819c4d3b6d1bb188b5056a7e06dd41c49e0fdf}
 curl -fsSL -o "$work/claude-code.d.ts" \
   "https://raw.githubusercontent.com/anthropics/claude-code/$TYPES_COMMIT/mods/types/claude-code.d.ts"
 npm install --ignore-scripts --prefix "$work" --no-save --no-package-lock --no-audit --no-fund typescript@7.1.2 @types/node@22.20.8 >/dev/null

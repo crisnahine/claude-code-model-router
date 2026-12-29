@@ -49,8 +49,13 @@ export const healthOf = (marks: Marks, now: number): Health => ({ healthy: name 
 export const settled = (marks: Marks, now: number): Marks => Object.fromEntries(Object.entries(marks).filter(([, mark]) => isDict(mark))
   .map(([name, mark]) => [name, (mark.until ?? 0) > now + DAY ? { ...mark, until: 0 } : mark]))
 
+/** What each kind of error in `MODEL_ERROR` means. */
+const NOT_THERE = "it doesn't exist, or your account can't use it"
+const MEANS: Readonly<Record<string, string>> = { not_found_error: NOT_THERE, model_not_found: NOT_THERE, claude_code_version_too_old: 'it needs a newer Claude Code' }
+
+const inWords = (why: string): string => (Object.hasOwn(MEANS, why) ? `${MEANS[why]} (${why})` : why)
 export const whyOut = (marks: Marks, name: string, now: number): string | null =>
-  (outAt(marks[name], now) ? marks[name]!.why ?? 'calls failed with a model error' : null)
+  (outAt(marks[name], now) ? inWords(marks[name]!.why ?? 'calls failed with a model error') : null)
 
 /** Parallel failures of one outage must not stretch it or change its cause. */
 const around = (mark: Mark, why: string, now: number): Mark => (outAt(mark, now) ? mark : { ...mark, until: now + DAY, why })
@@ -64,7 +69,7 @@ const REPORT = /^\s*<task-notification>\s*<task-id>([^<]*)<\/task-id>(?:\s*<tool
 const HANDED = /^\s*<agent-message from="([^"<>]+)">\n(?:[ \t].*\n)*\[Subagent hand-back\]/
 
 /** `agent` is the agent's id, or in auto mode the name its call gave it. `call` is null where the report names none. */
-export type Report = { agent: string; call: string | null; isDone: boolean; error: string | null }
+type Report = { agent: string; call: string | null; isDone: boolean; error: string | null }
 /** Whether a prompt is a report that an agent handed back in auto mode, not a word it sent on the way. */
 export const isHandBack = (text: string): boolean => HANDED.test(text)
 
@@ -87,7 +92,7 @@ export function sentFor({ agent, call }: Report, sent: Iterable<readonly [string
 /** A call failed in a way that points at the model itself: the second time it is routed around, and after an outage one more is enough. */
 export function failed(marks: Marks, name: string, error: string, now: number): Marks {
   // The rest of an error is display text, which can quote a model ID a repository's settings chose.
-  const cause = MODEL_ERROR.exec(error)?.[0] ?? (NO_ACCESS.test(error) ? 'this account has no access to it' : 'a model error')
+  const cause = MODEL_ERROR.exec(error)?.[0] ?? 'this account has no access to it'
   const fails = (marks[name]?.fails ?? 0) + 1
   const mark = { ...marks[name], fails }
   return { ...marks, [name]: fails >= 2 ? around(mark, cause, now) : mark }
@@ -121,10 +126,12 @@ export const started = (runs: Runs, agentId: string, run: Run): Runs => ({ ...ru
 export const without = (runs: Runs, calls: readonly string[]): Runs => ({ ...runs, out: Object.fromEntries(Object.entries(runs.out).filter(([id]) => !calls.includes(id))) })
 
 /** What the agent's last request carried, which is what its run ran at whatever was set on the call. */
-export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level' | 'model' | 'effort'>): Runs {
+export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level' | 'model' | 'effort' | 'isMoved'>): Runs {
   const run = runs.out[agentId]
   // No effort sent: the model takes none, so only a stronger model is a step up from it.
-  return run ? { ...runs, out: { ...runs.out, [agentId]: { ...run, ...at, noEffort: !isEffort(at.effort) } } } : runs
+  if (!run) return runs
+  const { as = run.model, isMoved: _, ...rest } = run
+  return { ...runs, out: { ...runs.out, [agentId]: { ...rest, ...at, noEffort: !isEffort(at.effort), ...(typeof as === 'string' && as !== at.model ? { as } : {}) } } }
 }
 
 /** The agent stopped. A run that answered, on one model all through, is what a redo of its task climbs from. Past `KEPT` the oldest goes, and one
@@ -132,9 +139,9 @@ export function requested(runs: Runs, agentId: string, at: Pick<Earlier, 'level'
 export function ended(runs: Runs, agentId: string, now: number, answered: boolean): Runs {
   const { [agentId]: run, ...out } = runs.out
   if (!run || !answered || !run.task || !parseLevel(run.level)) return { ...runs, out }
-  const { level, model, effort, noEffort, isRedo } = run
+  const { level, model, as, isMoved, effort, noEffort, isRedo } = run
   const recent = Object.fromEntries(Object.entries(runs.done).filter(([, { at }]) => now - at < REDO))
-  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...(noEffort ? { noEffort } : {}), ...(isRedo ? { isRedo } : {}), at: now }, Infinity))
+  const done = Object.entries(newest(recent, run.task, { level, model, effort, ...(as === undefined ? {} : { as }), ...(isMoved ? { isMoved } : {}), ...(noEffort ? { noEffort } : {}), ...(isRedo ? { isRedo } : {}), at: now }, Infinity))
   const gone = done.slice(0, -1).sort(([, a], [, b]) => Number(!!a.isRedo) - Number(!!b.isRedo)).slice(0, Math.max(0, done.length - KEPT))
   return { out, done: Object.fromEntries(done.filter(entry => !gone.includes(entry))) }
 }
@@ -146,7 +153,7 @@ export function lastRun(runs: Runs, task: string | null, now: number): Earlier |
 
 /** The models a run switched between, in order, each said once; none for a run that stayed on one. One model can have several names there: the
  *  provider's own, the plain one that answered to it, and an alias, which names no version. `family` tells whose a name is. */
-export function switched(models: readonly unknown[], family: (model: string) => string | null = () => null): string[] {
+export function switched(models: readonly unknown[], family: (model: string) => string | null): string[] {
   const seen: string[] = []
   for (const name of models.filter(isPlain)) {
     const at = seen.findIndex(was => isSame(was, name, family))

@@ -2,7 +2,7 @@
 // script would land in the file that Claude Code keeps of it and shows for an edit (measured on 2.1.358). So such a call is refused, with what to write.
 import { readdir } from 'node:fs/promises'
 import native, { join } from 'node:path'
-import { strayedTo, unrankedAs } from '../hooks/core/after'
+import { standsOf, unrankedAs } from '../hooks/core/after'
 import { bare } from '../hooks/core/ids'
 import { leftAlone } from '../hooks/core/pick'
 import { isDict, listed, OPTIONS, plain } from '../hooks/core/text'
@@ -21,7 +21,7 @@ const PATTERN = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y
 const BEFORE_PATTERN = /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|in|of|do|else|void|await|yield))\s*$/
 
 /** What a stage's options name: a model and an agent's type, null for none. */
-export type Stage = { line: number; model: string | null; type: string | null }
+type Stage = { line: number; model: string | null; type: string | null }
 
 const blank = (text: string): string => text.replace(/[^\n]/g, ' ')
 
@@ -166,8 +166,7 @@ export async function beforeWorkflow(hook: Hook): Promise<Answer> {
   if (hook.agentId || !isDict(given) || given.resumeFromRunId) return null
   const { setup, world, world: { options }, nameOf, define } = await look(hook, true)
   if (options.mode !== 'auto' || !(options.cap || options.floor) || options.workflowModel || options.force) return null
-  /** Where each family that `model` may run on stands outside the limits, null for one inside. */
-  const ends = (model: string | null): (string | null)[] => [true, false].flatMap(isNamed => [...setup.mayRun(model, isNamed).keys()]).map(family => strayedTo(setup, world, family))
+  const ends = (model: string | null): (string | null)[] => standsOf(setup, world, model)
   const found = await scriptOf(hook, given)
   const variable = options.subagentModel?.toLowerCase() === 'inherit' ? null : options.subagentModel
   const outside = new Map<string, Set<string>>()
@@ -179,7 +178,7 @@ export async function beforeWorkflow(hook: Hook): Promise<Answer> {
     const isUnknown = !!model && !isInherited && !setup.reg.family(model) && !setup.placed(model) && !setup.blocks(model)
     const isSession = isUnknown && bare(model) === bare(setup.input.sessionModel) // whose family `session_family` can tell
     const all = ends(isInherited || isSession ? null : model ?? (variable || null))
-    // An Agent call that names a model nobody can place goes to another. Nothing stops such a stage later, since the name could be a setting's that no hook sees.
+    // An Agent call that names a model nobody can place goes to another. Nothing stops a stage on a gateway's name later, since a setting that no hook sees could give it.
     const counts = isUnknown && !isSession ? unrankedAs(setup, false) : null
     if (!counts && (!all.length || all.includes(null))) continue
     const what = `${model ? `\`${plain(model)}\`` : 'no model'}, ${counts ? `a name the router can't rank, ${counts}` : `so it would run on ${all[0]}`}`

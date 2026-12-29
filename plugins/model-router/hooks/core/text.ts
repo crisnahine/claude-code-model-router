@@ -2,6 +2,8 @@
 const HIDDEN = 'not a plain name' // shown in place of a name that isn't plain
 /** Where the person sets max_tier and the others, in words that hold wherever they read them: VS Code's own /config is another one. */
 export const OPTIONS = "Model Router's options (/config in a terminal)"
+/** The person's own override file, in a text that says what to write into it. */
+export const OWN_FILE = '~/.claude/model-router.json'
 const PLAIN_NAME = /^[A-Za-z0-9._:/@[\]-]{1,100}$/
 
 export type Dict = Record<string, unknown>
@@ -50,3 +52,16 @@ export const withNote = (held: string | null, note: string): string => (held ? `
 
 export const listed = (items: readonly string[]): string =>
   items.length < 3 ? items.join(' and ') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`
+
+const LEAST = '<$0.001'
+const formats: { [digits: number]: Intl.NumberFormat } = {} // each made as it is first needed, since that is slow
+/** A cost as every text and drawing writes it. */
+export function money(cost: number): string {
+  const usd = Number(cost.toFixed(9)) // one sum for the same agents, whichever of them was added first
+  if (cost > 0 && usd < 0.001) return LEAST
+  const digits = !usd || usd >= 0.9995 ? 2 : 3 // what three decimals would round up to a dollar is written as one
+  const format = formats[digits] ??= new Intl.NumberFormat('en-US', { minimumFractionDigits: digits, maximumFractionDigits: digits })
+  return `$${format.format(usd)}`
+}
+/** Whether a sum says anything of what some agents cost: one that is only the least it can be (`isOpen`) says nothing where it is under $0.001. */
+export const isTelling = (usd: number, isOpen: boolean): boolean => !!usd && !(isOpen && money(usd) === LEAST)

@@ -94,8 +94,8 @@ class Words(unittest.TestCase):
         say = lambda by: tool.said({**hand, "in_short": {first: "the first"}}, {**COUNTED, "by_task": {**solved, **by}})["requests_unsolved"]  # noqa: E731
         self.assertEqual(say({}), "")
         by = {first: {**solved[first], "a_run": [1.234, 2, .5]}}
-        self.assertEqual(say(by), "No side solved the first; a run there cost $1.23, $2.00 and $0.50.")
-        self.assertEqual(say({**by, second: {**solved[second], "a_run": [1, 1, 1]}}), f"No side solved the first; a run there cost $1.23, $2.00 and $0.50. No side solved \"{hand['requests'][second]}\"; a run there cost $1.00, $1.00 and $1.00.")
+        self.assertEqual(say(by), "No side solved the first. A run of it cost $1.23 on Opus alone, $2.00 with Model Router and $0.50 on plain Sonnet.")
+        self.assertEqual(say({**by, second: {**solved[second], "a_run": [1, 1, 1]}}), f"No side solved the first. A run of it cost $1.23 on Opus alone, $2.00 with Model Router and $0.50 on plain Sonnet. No side solved \"{hand['requests'][second]}\". A run of it cost $1.00 on Opus alone, $1.00 with Model Router and $1.00 on plain Sonnet.")
 
     def test_what_sorting_costs_and_how_many_reviews_stayed_come_from_the_records(self):
         tool, hand = self.tool(), BOOK["hand"]
@@ -130,6 +130,16 @@ class Copies(unittest.TestCase):
         for figure in ("31% less", "$5.10", "32%"):
             self.assertIn(f"README.md: typed by hand, so put it between marks: {figure}\n", done.stderr)
         self.assertIn(f"docs/GUIDE.md: typed by hand, so put it between marks: {SAID['solved']}", done.stderr)
+
+    def test_a_broken_number_in_a_record_is_said_in_one_line(self):
+        records = self.root / NEWEST["records"]
+        lines = records.read_text(encoding="utf-8").splitlines(keepends=True)
+        cells = lines[1].split(",")
+        cells[lines[0].strip().split(",").index("usd")] = "twelve"
+        records.write_text("".join([lines[0], ",".join(cells), *lines[2:]]), encoding="utf-8")
+        done = check(self.root, "--check")
+        self.assertEqual((done.returncode, done.stderr.count("\n")), (1, 1), done.stderr)
+        self.assertIn("twelve", done.stderr)
 
     def test_a_line_that_starts_with_a_mark_is_refused(self):
         line = re.search(r"^.*(?=<!--f requests_saved-->)", (self.root / "README.md").read_text(encoding="utf-8"), re.M)[0]

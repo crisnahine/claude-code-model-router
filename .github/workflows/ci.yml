@@ -59,15 +59,28 @@ jobs:
           # The oldest that the tools support, since macOS brings it.
           - os: macos-latest
             python: "3.9"
+            part: 1/2
+          - os: macos-latest
+            python: "3.9"
+            part: 2/2
           - os: ubuntu-latest
             python: "3.13"
+            part: 1/2
+          - os: ubuntu-latest
+            python: "3.13"
+            part: 2/2
           - os: windows-latest
             python: "3.13"
+            part: 1/1
           # To catch what a later Python removes.
           - os: ubuntu-latest
             python: "3.15"
+            part: 1/2
+          - os: ubuntu-latest
+            python: "3.15"
+            part: 2/2
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,18 +92,34 @@ jobs:
         with:
           node-version: "22"
       - name: Unit tests
-        run: python -m unittest discover -s tests -v
+        run: python tools/run_tests.py --part ${{ matrix.part }}
 
   mod:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        node: ["22"]
         include:
+          - os: ubuntu-latest
+            node: "22"
+            part: 1/1
+          # The probe job on macOS runs them there. GitHub starts three or four Macs at once, and more only five to ten minutes later.
+          # A process takes several times as long to start on Windows, so four machines share the files there.
+          - os: windows-latest
+            node: "22"
+            part: 1/4
+          - os: windows-latest
+            node: "22"
+            part: 2/4
+          - os: windows-latest
+            node: "22"
+            part: 3/4
+          - os: windows-latest
+            node: "22"
+            part: 4/4
           # A newer Node.js reads some patterns faster. So 22 stays, and this shows what a contributor on 24 sees.
           - os: ubuntu-latest
             node: "24"
+            part: 1/1
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -102,7 +131,8 @@ jobs:
           node-version: ${{ matrix.node }}
       - name: Mod tests
         shell: bash  # the same quoting on every OS; node expands the glob itself
-        run: node --experimental-strip-types --test "tests/mod/*.test.ts"
+        # Node.js would leave a core free.
+        run: node --experimental-strip-types --test --test-concurrency="$(node -p 'os.availableParallelism()')" --test-shard=${{ matrix.part }} "tests/mod/*.test.ts"
 
   scripts:
     # What the settings hooks start: the router's bundle, and the two shell scripts under the shells Linux systems use as sh.
@@ -118,10 +148,9 @@ jobs:
       - name: The bundle is what its source builds to
         run: sh tools/bundle.sh --check
       - name: The shell scripts under dash and BusyBox
-        working-directory: tests
         run: |
           { command -v dash && command -v busybox; } || { sudo apt-get update && sudo apt-get install -y dash busybox; }
-          MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard
+          MODEL_ROUTER_SHELLS="dash bash busybox" python3 tools/run_tests.py test_guard
 
   node18:
     # The settings hooks on the oldest Node.js the docs promise. The mod runs inside Claude Code and needs none.
@@ -181,11 +210,10 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        claude: [newest, oldest]
     runs-on: ${{ matrix.os }}
-    # Seven sessions of the live probe and check, each held to 300 s by the tools themselves, five of the skill probe, each held to
-    # 120 s, 330 s for the calls around them, and the setup.
-    timeout-minutes: 60
+    # For each version, six sessions of the live probe and check, held to 300 s by the tools themselves, five of the skill probe, held to 120 s,
+    # and 330 s for the calls around them. Then 15 minutes for the mod tests, and the setup.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -196,23 +224,20 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
-      - name: Pick the Claude Code version
+      - name: Pick the newest Claude Code
         id: claude
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          WHICH: ${{ matrix.claude }}
         run: |
           # The weekly run probes the highest published version, whatever npm tags it.
-          if [ "$WHICH" = oldest ]; then
-            version="$OLDEST"
-          elif [ "$EVENT" = schedule ]; then
+          if [ "$EVENT" = schedule ]; then
             version=$(npm view @anthropic-ai/claude-code versions --json | node -e 'const v=[].concat(JSON.parse(require("fs").readFileSync(0,"utf8"))).filter(s=>/^\d+\.\d+\.\d+$/.test(s)).sort((a,b)=>{const x=a.split("."),y=b.split(".");for(let i=0;i<3;i++)if(x[i]-y[i])return x[i]-y[i];return 0});console.log(v[v.length-1])')
           else
             version="$SUPPORTED"
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-      - name: Install Claude Code
+      - name: Install the newest
         run: npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}
       - name: Live probe
         run: python tools/live_probe.py
@@ -220,6 +245,22 @@ jobs:
         run: python tools/skill_probe.py
       - name: Live check, scripted
         run: python tools/live_check.py --scripted
+      # A fault on the newest hides none on the oldest.
+      - name: Install the oldest
+        if: success() || failure()
+        run: npm install -g @anthropic-ai/claude-code@${{ env.OLDEST }}
+      - name: Live probe on the oldest
+        if: success() || failure()
+        run: python tools/live_probe.py
+      - name: Skill probe on the oldest, no mod
+        if: success() || failure()
+        run: python tools/skill_probe.py
+      - name: Live check on the oldest, scripted
+        if: success() || failure()
+        run: python tools/live_check.py --scripted
+      - name: Mod tests
+        if: (success() || failure()) && runner.os == 'macOS'
+        run: node --experimental-strip-types --test --test-concurrency="$(node -p 'os.availableParallelism()')" "tests/mod/*.test.ts"
 
   facts:
     # What the docs mark as measured, on the real binary with a local endpoint in place of the model.

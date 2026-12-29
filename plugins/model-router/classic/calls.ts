@@ -1,7 +1,7 @@
 // An Agent call: its model and effort as it starts, and what its result or its failure shows of the models.
-import { movedOutside, offerAfter, ranOn, swapped } from '../hooks/core/after'
+import { isOfOne, movedOutside, offerAfter, ranOn, swapped } from '../hooks/core/after'
 import { atBrief, counted, later, owed } from '../hooks/core/book'
-import { isChanged, markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
+import { markedRedo, meantOf, routeCall, runOf, runsUnwritten, taskOf } from '../hooks/core/call'
 import type { Call, Routed } from '../hooks/core/call'
 import { isFork } from '../hooks/core/claude'
 import { above } from '../hooks/core/levels'
@@ -9,7 +9,7 @@ import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported,
 import type { Runs } from '../hooks/core/records'
 import { forkHeld } from '../hooks/core/route'
 import type { Setup } from '../hooks/core/setup'
-import { BRIEFS } from '../hooks/core/notes'
+import { BRIEFS, hasPrinciple } from '../hooks/core/notes'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isUnwarned } from '../hooks/core/work'
@@ -33,7 +33,7 @@ async function callOf(hook: Hook, found: Look, toolInput: Dict): Promise<Call> {
 }
 
 /** The call's input as it goes out, whole since Claude Code takes it in place of the call's own; null where nothing changes. */
-export function rewritten(setup: Setup, routed: Routed): Dict | null {
+export function rewritten(setup: Setup, routed: Pick<Routed, 'facts' | 'decision' | 'answer'>): Dict | null {
   const { decision, answer, facts: { toolInput } } = routed
   if (!answer || answer.deny !== undefined) return null
   const { model, ...rest } = toolInput
@@ -47,7 +47,7 @@ export function rewritten(setup: Setup, routed: Routed): Dict | null {
 export function routed(setup: Setup, call: Call): Routed {
   const found = routeCall(setup, call)
   const held = forkHeld({ facts: { ...found.facts, parent: setup.renamed() ?? found.facts.parent }, reg: setup.reg, settings: setup.input.options }, !!setup.input.parent, !!setup.inside().length)
-  return held ? { ...found, decision: held, answer: { deny: held.reason, effort: null } } : found
+  return held ? { ...found, decision: held, answer: { deny: held.reason, effort: null }, ends: null, isChanged: true } : found
 }
 
 /** The same with the turn on record as one whose effort may be somebody's, where the person asked for more thinking in it or nothing tells. Read only
@@ -74,11 +74,11 @@ export async function beforeAgent(hook: Hook): Promise<Answer> {
   const run = runOf(setup, route)
   const id = String(tool_use_id)
   await store.edit(was => {
-    const now = { ...seen(hook, was), book: counted(was.book, isChanged(setup, route), !!decision.escalatedFrom) }
+    const now = { ...seen(hook, was), book: counted(was.book, route.isChanged, !!decision.escalatedFrom) }
     if (answer?.deny !== undefined) return now
     const { name, model, effort } = toolInput
     const given = { subagent_type: call.agent, name, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(markedRedo(toolInput) ? { description: 'Redo:' } : {}) }
-    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given, ...(world.options.cap ? { cap: world.options.cap } : {}), ...(answer?.note ? { note: answer.note } : {}) }
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given, ...(world.options.cap ? { cap: world.options.cap } : {}), ...(answer?.note ? { note: answer.note } : {}), ...(hasPrinciple(toolInput.prompt) ? { isTold: true as const } : {}) }
     // The agent's id is known once the call answers; until then its run goes by the call's.
     const runs = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) })
     return { ...now, book: { ...now.book, runs }, sent: kept(now.sent, id, sent) }
@@ -106,7 +106,7 @@ export async function neverStarted({ input }: Hook, { book, sent }: Session): Pr
 
 /** What the model an agent ran on shows of the one it was meant for. */
 async function judge({ store, now }: Hook, { setup, server }: Look, sent: Sent, ranAs: string): Promise<void> {
-  const family = setup.reg.family(ranAs, false) ?? setup.placed(ranAs)
+  const family = setup.ranFamily(ranAs, false)
   if (!sent.asked || !family || setup.isTheirs(sent.asked)) return
   await store.editShared(shared => {
     const marks = markedAt(shared.marks, server, was => ran(was, sent, ranAs, family, now))
@@ -141,10 +141,15 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
   const { mode, verifyGate } = found.world.options
   if (mode !== 'auto') return null
   const sent = found.session.sent[call]
-  const models = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [])
+  const familyOf = (model: string): string | null => found.setup.ranFamily(model)
+  const used = switched(Array.isArray(result.modelsUsed) ? result.modelsUsed : [], familyOf)
+  const { by } = found.session.ends[String(result.agentId)] ?? {}
+  // A version that took over before any answer did all the work, though the result names the one that was asked first too.
+  const isTakenOver = !!by && used.length > 0 && used.every(one => isOfOne(found.setup, one, by))
+  const models = isTakenOver ? [] : used
   // It names the model of a first request that failed too, which the agent's transcript doesn't.
   const outside = movedOutside(found.setup, String(result.agentType ?? ''), models)
-  const ranAs = typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
+  const ranAs = isTakenOver ? by : typeof result.resolvedModel === 'string' ? result.resolvedModel : undefined
   const own = [...(models.length ? [swapped(models)] : []), ...(sent?.note ? [sent.note] : [])]
   if (sent && ranAs && isBack && !models.length) await judge(hook, found, sent, ranAs)
   const refused = isBack && !caller && verifyGate ? await neverStarted(hook, found.session) : []
@@ -155,11 +160,8 @@ export async function afterAgent(hook: Hook): Promise<Answer> {
     const { [call]: _, ...rest } = was.sent
     const agentId = typeof result.agentId === 'string' ? result.agentId : call
     const end = was.ends[agentId]
-    // It names the model the agent was started on, on which a message wakes it. Where a first request that failed moved it, that is another.
-    const familyOf = (model: string): string | null => found.setup.reg.family(model) ?? found.setup.placed(model)
-    // Either name can be the one that `modelOverrides` then run on another.
-    const isMoved = !!end?.stays && !!ranAs && ![end.stays, ranOn(found.setup, end.stays)].map(familyOf).includes(familyOf(ranAs))
-    const ends = isMoved ? { ...was.ends, [agentId]: { ...end, stays: undefined } } : was.ends
+    // `ranAs` is the model the agent was started on, on which a message wakes it. Where a first request that failed moved it, no other place names that.
+    const ends = ranAs && end && !end.names?.includes(ranAs) ? { ...was.ends, [agentId]: { ...end, names: [ranAs, ...(end.names ?? [])] } } : was.ends
     // The answer says better how an agent came to run outside the limits than its own end did, unless that was read already.
     const { lines } = was.book
     const isTold = end?.isToldMoved || (!!end?.strayed && !lines.includes(end.strayed))

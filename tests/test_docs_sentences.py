@@ -49,6 +49,12 @@ class Docs(unittest.TestCase):
                 with self.subTest(path.relative_to(ROOT).as_posix()):
                     self.assertNotRegex(path.read_text(encoding="utf-8"), r"(?m)^(?:<{7}|={7}|>{7})(?: |$)")
 
+    def test_the_newest_part_of_the_changelog_says_nothing_twice(self):
+        newest = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8").split("\n## ", 2)[1]
+        starts = [" ".join(line.split()[1:9]) for line in newest.splitlines() if line.lstrip().startswith("- ")]
+        self.assertGreater(len(starts), 0)
+        self.assertEqual([start for start in {*starts} if starts.count(start) > 1], [], "two lines of the newest section begin alike")
+
     def test_each_page_names_the_version_of_opus_that_auto_acts_on(self):
         major, minor = re.search(r"\bisTested = .*\[(\d+), (\d+)\]", (PLUGIN / "hooks/core/ids.ts").read_text(encoding="utf-8")).groups()
         for path in (ROOT / "README.md", *(ROOT / "docs" / name for name in ("GUIDE.md", "FAQ.md", "TESTING.md")), ROOT / "site/index.html",
@@ -58,6 +64,27 @@ class Docs(unittest.TestCase):
                 told = [one for one in sentences(text) if re.search(r"\bauto\b", one) and "benchmark" not in one]
                 named = [version for one in told for version in re.findall(r"\bOpus (\d+\.\d+)", one)]
                 self.assertEqual({*named}, {f"{major}.{minor}"}, "hooks/core/ids.ts (isTested) and this page name another Opus for `session_routing: auto`")
+
+    def test_a_passage_on_when_auto_acts_names_each_condition_or_links_to_the_guide(self):
+        told = {"print": r"claude -p", "named": r"nothing names a model", "model": r"Opus \d+\.\d+", "effort": r"medium.{0,20} or below"}
+        source = (PLUGIN / "hooks/core/conversation.ts").read_text(encoding="utf-8").split("\nconst ONLY", 1)[1].split("\n}", 1)[0]
+        self.assertEqual(re.findall(r"(?m)^  (\w+): '", source), [*told], "`auto` has another condition than this test looks for, so the pages need it too")
+        found = {}
+        for path in (ROOT / "README.md", *(ROOT / "docs" / name for name in ("BENCHMARKS.md", "FAQ.md", "GUIDE.md", "SECURITY.md", "STRATEGY.md")), ROOT / "site/index.html",
+                     ROOT / "site/llms.txt", PLUGIN / "README.md", PLUGIN / ".claude-plugin/plugin.json"):
+            name = path.relative_to(ROOT).as_posix()
+            for passage in path.read_text(encoding="utf-8").splitlines():
+                text = re.sub(r'<[^>]+>|Node "[^"]+"', "", passage)  # without the title of a test
+                if not re.search(r"\bauto\b", text) or not re.search(r"\b(?:acts|does it) only\b|\bonly in \[?(?:an Opus|the sessions)\b|\bnever changed\b", text):
+                    continue
+                found[name] = found.get(name, 0) + 1
+                self.assertNotRegex(text, r"\bmedium\b.{0,20} or (?:above|higher|more)", f"{name} turns the condition on the effort round")
+                # A link on the option's own name doesn't say that the guide has more on when it acts.
+                to_guide = [words for words in re.findall(r"\[([^\]]+)\]\((?:GUIDE\.md|docs/GUIDE\.md)?#session-routing\)|<a href=\"[^\"]*GUIDE\.md#session-routing\">(.*?)</a>", passage)
+                            if re.sub(r"<[^>]+>|`", "", "".join(words)) != "session_routing"]
+                missing = [condition for condition, words in told.items() if not re.search(words, text)]
+                self.assertFalse(missing and not to_guide, f"{name} leaves out {missing}: {passage[:200]}")
+        self.assertEqual(len(found), 10, f"a page no longer says when `auto` acts, or says it in words that this test doesn't know: {found}")
 
     def test_only_words_that_run_on_count(self):
         def words(count: int) -> str:

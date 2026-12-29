@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import textwrap
 import unittest
 
 from support import PLUGIN, ROOT, frontmatter
@@ -126,6 +127,12 @@ class Shipped(unittest.TestCase):
         copy = PLUGIN / "LICENSE"
         self.assertFalse(copy.is_symlink())
         self.assertEqual(copy.read_bytes(), (ROOT / "LICENSE").read_bytes())
+
+    def test_an_options_text_leaves_its_choices_in_sight(self):
+        # /config draws the text over the choices, and a terminal of 40 by 24 has 16 rows for both.
+        for name, option in MANIFEST["userConfig"].items():
+            rows = len(textwrap.wrap(f"{option['description']} · model-router", 36)) + len(option.get("options", "on"))
+            self.assertLessEqual(rows, 16, name)
 
     def test_the_plugin_has_one_short_description(self):
         # /plugin shows the marketplace entry's description over plugin.json's, so the entry sets none.

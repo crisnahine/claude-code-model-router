@@ -8,12 +8,12 @@ import type { Skill } from '../hooks/core/agents'
 import { routeCall } from '../hooks/core/call'
 import type { Call } from '../hooks/core/call'
 import { blind, placed, SESSION, surelyDecided, unrankedText } from '../hooks/core/claude'
-import { bare, plainly } from '../hooks/core/ids'
+import { bare, inPlanMode, plainly } from '../hooks/core/ids'
 import { isEffort } from '../hooks/core/levels'
 import { bounds, byTheirs } from '../hooks/core/limits'
 import { LIST, MAPS } from '../hooks/core/lists'
 import type { Setup } from '../hooks/core/setup'
-import { OPTIONS, truthy } from '../hooks/core/text'
+import { OPTIONS, OWN_FILE, truthy } from '../hooks/core/text'
 
 import { filesIn, headOf } from './agents'
 import { budgetOf, each, Spent } from './budget'
@@ -356,7 +356,7 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
     const isEarly = !isHidden && !setup.input.sessionModel
     return `${says} a model that can't be told${isEarly ? ' before Claude has answered here once' : ''}, so nothing shows it stays inside your `
       + `max_tier and min_tier, and it can't run${isEarly ? ' yet. Ask Claude for it in words, or send another prompt first' : ''}.${isEarly && shown === null ? '' : ` ${change}`}`
-      + (isHidden || !setup.input.sessionModel || setup.own() !== null ? '' : ` So may session_family in ${OPTIONS}, set to the family of this conversation's model.`)
+      + (isHidden || !setup.input.sessionModel || setup.own() !== null ? '' : ` So may session_family in ${OWN_FILE}, set to the family of this conversation's model.`)
   }
   const [past, below] = [ends.find(([one]) => cap && reg.stronger(one, cap)), ends.find(([one]) => floor && reg.stronger(floor, one))]
   if (past || below) {
@@ -388,7 +388,7 @@ async function outside(hook: Hook, found: Look, file: File, starts = 'starts', w
 function mayBeOn({ model, input }: Hook, { setup: { reg, input: { sessionModel } }, session: { other } }: Look): string | null {
   if (model || !sessionModel) return null
   if (other !== OPUSPLAN) return other
-  return input.permission_mode === 'plan' && reg.family(sessionModel) === 'sonnet' ? 'opus' : null
+  return input.permission_mode === 'plan' ? inPlanMode(reg.family(sessionModel)) : null
 }
 
 /** What a skill's start brings: a refusal, for one that forks that its agent comes next, and for one that runs in the conversation the effort it sets for the

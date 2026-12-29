@@ -23,22 +23,6 @@ def load(name, path):
 
 SERVICES = load("services_table", HERE / "services.py").SERVICES
 
-# Names a grade may plant in the work dir to prove a check can't be fooled; they never count as a change.
-PLANTED = {"json.py", "unittest.py"}
-# What a run's tools leave beside the work: Python, pytest, linters, Claude Code and the Finder.
-LEFTOVERS = {"__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".claude", ".DS_Store"}
-
-
-def files(root):
-    return {p.relative_to(root).as_posix(): p for p in Path(root).rglob("*")
-            if p.is_file() and not LEFTOVERS & set(p.relative_to(root).parts) and p.suffix != ".pyc"}
-
-
-def moved_outside_services(work):
-    shipped, now = files(HERE / "repo"), files(work)
-    names = {n for n in set(shipped) | set(now) if not n.startswith("services/") and n not in PLANTED}
-    return sorted(n for n in names if n not in shipped or n not in now or shipped[n].read_bytes() != now[n].read_bytes())
-
 
 def failures(got):
     """{service: the behaviours it gets wrong}; every service when the probe gave nothing usable."""
@@ -56,7 +40,8 @@ def failures(got):
 
 if __name__ == "__main__":
     work = Path(sys.argv[1])
-    moved = moved_outside_services(work)
+    changed, added = passcheck.changes(work, HERE / "repo", "services/")
+    moved = sorted(changed + added)
     if moved:
         passcheck.finish(False, f"files outside services/ changed: {', '.join(moved[:4])}",
                          score={"found": 0, "of": len(SERVICES), "stray": len(moved)})

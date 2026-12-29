@@ -1,5 +1,5 @@
-"""What the live tools share to start a headless Claude Code session: a home that is thrown away, its environment and a time limit
-that ends the whole process tree."""
+"""What the live tools share to start a Claude Code session: a home that is thrown away, its environment, and an end that takes
+the whole process tree with it."""
 from __future__ import annotations
 
 import contextlib
@@ -9,8 +9,10 @@ import shutil
 import signal
 import subprocess
 import tempfile
+import threading
 
 VERSION_TIMEOUT = 30  # seconds for one `claude --version`
+ENDS = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]  # Windows has no SIGHUP
 
 
 def session_env(home: str, config: str, given: dict) -> dict:
@@ -75,10 +77,13 @@ def end_group(proc) -> None:
 
 @contextlib.contextmanager
 def held():
-    """Keeps a SIGINT or SIGTERM until the block ends, and hands it to its own handler then."""
+    """Keeps a SIGINT, SIGTERM or SIGHUP until the block ends, and hands it to its own handler then."""
+    if threading.current_thread() is not threading.main_thread():  # handlers run in the main thread only, and only it can set one
+        yield
+        return
     noted = []
     had = {one: signal.signal(one, lambda signum, frame: noted.append(signum))
-           for one in (signal.SIGINT, signal.SIGTERM) if callable(signal.getsignal(one))}
+           for one in (signal.SIGINT, *ENDS) if callable(signal.getsignal(one))}
     try:
         yield
     finally:
@@ -88,51 +93,67 @@ def held():
             had[noted[0]](noted[0], None)
 
 
-def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
-    """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
+@contextlib.contextmanager
+def running(argv: list[str], windows: bool = os.name == "nt", **kwargs):
+    """A process for the length of the block. With the block ends what is left in its process group."""
     proc = None
     try:
         with held():  # one inside Popen would leave a child that nothing here can end
-            proc = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                    encoding="utf-8", errors="replace", start_new_session=not windows, **kwargs)
-        out, err = proc.communicate(input, timeout=timeout)
-        if not windows:  # taskkill finds nothing once the child has exited
+            proc = subprocess.Popen(argv, start_new_session=not windows, **kwargs)
+        yield proc
+        if proc.poll() is None:
+            kill_tree(proc, windows)
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                proc.wait(timeout=10)
+        elif not windows:  # taskkill finds nothing once the child has exited
             end_group(proc)
-        return subprocess.CompletedProcess(argv, proc.returncode, out, err), False
-    except subprocess.TimeoutExpired:
-        kill_tree(proc, windows)
     except BaseException:
         if proc is not None:
             with contextlib.suppress(Exception):  # a failed kill must not replace the exception being raised
                 kill_tree(proc, windows)  # an interrupt must not leave the session running after the caller deletes its home
             with contextlib.suppress(Exception):
                 proc.wait(timeout=10)  # Windows can't remove the home while the child still holds files in it
-            # On Windows communicate reads stdout and stderr on threads; closing a pipe one still reads waits for that read.
-            for pipe in (proc.stdin,) if windows else (proc.stdin, proc.stdout, proc.stderr):
-                if pipe is not None:
-                    with contextlib.suppress(Exception):
-                        pipe.close()
         raise
-    try:
-        out, err = proc.communicate(timeout=10)
-    except subprocess.TimeoutExpired as exc:
-        out, err = _text(exc.stdout), _text(exc.stderr)
-    return subprocess.CompletedProcess(argv, -1, out, err), True
+    finally:
+        # On Windows communicate reads stdout and stderr on threads; closing a pipe one still reads waits for that read.
+        for pipe in () if proc is None else (proc.stdin,) if windows else (proc.stdin, proc.stdout, proc.stderr):
+            if pipe is not None:
+                with contextlib.suppress(Exception):
+                    pipe.close()
+
+
+def run_limited(argv: list[str], timeout: int, input: str | None = None, windows: bool = os.name == "nt", **kwargs):
+    """subprocess.run with a limit that ends the whole process tree, returning the result and whether it timed out; a tree that still holds the pipes 10 s after the kill costs the rest of the output."""
+    with running(argv, windows, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                 encoding="utf-8", errors="replace", **kwargs) as proc:
+        try:
+            out, err = proc.communicate(input, timeout=timeout)
+            return subprocess.CompletedProcess(argv, proc.returncode, out, err), False
+        except subprocess.TimeoutExpired:
+            kill_tree(proc, windows)
+        try:
+            out, err = proc.communicate(timeout=10)
+        except subprocess.TimeoutExpired as exc:
+            out, err = _text(exc.stdout), _text(exc.stderr)
+        return subprocess.CompletedProcess(argv, -1, out, err), True
 
 
 def _exit(signum, frame) -> None:
-    signal.signal(signum, signal.SIG_IGN)  # a second SIGTERM must not cut short the cleanup the first one started
+    for one in ENDS:  # a second signal must not cut short the cleanup the first one started
+        signal.signal(one, signal.SIG_IGN)
     raise SystemExit(128 + signum)
 
 
 @contextlib.contextmanager
 def sigterm_exits(windows: bool = os.name == "nt"):
-    """While inside, SIGTERM raises SystemExit(143), so `run_limited` ends the session's tree and `finally` blocks run."""
+    """While inside, SIGTERM and the SIGHUP of a closed terminal raise SystemExit, so `run_limited` ends the session's tree and `finally` blocks run."""
     if windows:  # Windows ends a process without running a SIGTERM handler
         yield
         return
-    before = signal.signal(signal.SIGTERM, _exit)
+    # A tool started by nohup ignores SIGHUP, and goes on doing so.
+    had = {one: signal.signal(one, _exit) for one in ENDS if one == signal.SIGTERM or signal.getsignal(one) != signal.SIG_IGN}
     try:
         yield
     finally:
-        signal.signal(signal.SIGTERM, signal.SIG_DFL if before is None else before)  # None: not set from Python
+        for one, before in had.items():
+            signal.signal(one, signal.SIG_DFL if before is None else before)  # None: not set from Python

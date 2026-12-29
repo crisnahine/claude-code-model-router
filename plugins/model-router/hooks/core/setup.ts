@@ -1,34 +1,39 @@
 // What this machine and session run: the user's options, which models are usable, and which model each name really runs.
 import { placed as placedIn } from './claude'
+import { CHOICES, OWN_KEYS } from './config'
 import type { Config } from './config'
 import { areaOf, bare, claudeForm, compare, familyIn, formOf, isWhole, plainly, tidy, version } from './ids'
 import { EMPTY, lazy, LIST, Lists, MODES, MAPS, overridesOf, THEIRS, TRIED, UNSET } from './lists'
 import type { Layer, Layers } from './lists'
 import type { Registry } from './registry'
-import { truthy } from './text'
+import { OPTIONS, truthy } from './text'
 import type { Moves, Settings } from './types'
 
 /** What stands before a model's name on Mantle, in every region. */
 export const MANTLE = 'anthropic.'
 
 /** What the user set in /config, `off` or `auto` from this session's switch first. */
-export type Options = Settings & { savedMode: string; sessionRouting: string; delegation: string; sessionCheck: string; sessionFamily: string | null
+export type Options = Settings & { savedMode: string; sessionRouting: string; sessionFamily: string | null
   verifyGate: boolean; agentTeams: boolean; floorIgnored: string | null; agentEffort: string }
+/** What the person is told where their `min_tier` is above their `max_tier`; null where it isn't. */
+export const crossedText = ({ cap, floorIgnored: floor }: Options): string | null =>
+  (floor ? `min_tier (${floor}) is stronger than max_tier (${cap}), so only max_tier holds. Change one of the two in ${OPTIONS}.` : null)
 
 /** An option as the user set it, null where it is empty. */
 export const chosen = (options: Readonly<Record<string, unknown>>, name: string): string | null => String(options[name] ?? '').trim().toLowerCase() || null
 
 /** The options that take no model, which need nothing read to be known. `switched` is this session's own routing switch. */
 export function switchesOf(options: Readonly<Record<string, unknown>>, switched: string | null = null):
-  Pick<Options, 'mode' | 'savedMode' | 'sessionRouting' | 'delegation' | 'sessionCheck' | 'verifyGate' | 'agentEffort'> {
-  const mode = (value: string | null): string | null => (value === 'auto' || value === 'off' ? value : null)
-  const savedMode = mode(chosen(options, 'routing_mode')) ?? 'auto'
+  Pick<Options, 'mode' | 'savedMode' | 'sessionRouting' | 'verifyGate'> {
+  const valueOf = (name: 'routing_mode' | 'session_routing'): string => {
+    const set = chosen(options, name)
+    const { takes, wrong = takes[0] }: { takes: readonly [string, ...string[]]; wrong?: string } = CHOICES[name]
+    return set === null ? takes[0] : takes.includes(set) ? set : wrong
+  }
+  const savedMode = valueOf('routing_mode')
   return {
-    mode: mode(switched) ?? savedMode, savedMode,
-    sessionRouting: ['auto', 'always'].find(value => value === (chosen(options, 'session_routing') ?? 'auto')) ?? 'off',
-    delegation: chosen(options, 'delegation') === 'on' ? 'on' : 'off',
-    sessionCheck: chosen(options, 'session_check') === 'ask' ? 'ask' : 'off',
-    agentEffort: ['session', 'medium'].find(value => value === chosen(options, 'agent_effort')) ?? 'high',
+    mode: CHOICES.routing_mode.takes.find(value => value === switched) ?? savedMode, savedMode,
+    sessionRouting: valueOf('session_routing'),
     verifyGate: !['false', '0', 'no', 'off'].includes(chosen(options, 'verify_gate') ?? ''),
   }
 }
@@ -44,8 +49,10 @@ export function optionsOf(reg: Registry, options: Readonly<Record<string, unknow
   const weakest = reg.byStrength().find(n => reg.trusted(n))
   const floor = reg.strength(model('min_tier')) > reg.strength(weakest) ? model('min_tier') : null
   const held = !!cap && reg.stronger(floor, cap)
+  const { takes } = OWN_KEYS.agent_effort
   return {
     ...switchesOf(options, switched), cap, floor: held ? null : floor, floorIgnored: held ? floor : null, sessionFamily: model('session_family'),
+    agentEffort: takes.find(value => value === chosen(options, 'agent_effort')) ?? takes[0],
     subagentModel: env.get('CLAUDE_CODE_SUBAGENT_MODEL') || null, force: truthy(env.get('CLAUDE_CODE_SUBAGENT_MODEL_FORCE')),
     subagentEffort: env.get('CLAUDE_CODE_SUBAGENT_EFFORT') || null,
     workflowModel: stagePin(env.get('CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL')), effortLevel: env.get('CLAUDE_CODE_EFFORT_LEVEL') || null,
@@ -297,9 +304,23 @@ export class Setup {
   })
 
   /** The family of a model the registry can't place, as the user's own settings declare it; for the session's own model (`session`)
-   *  the session_family option stands in. */
+   *  `session_family` stands in. */
   placed(model: string | null, session = false): string | null {
     return this.given(model)?.family ?? (session ? this.input.options.sessionFamily : null)
+  }
+  private isSessions(model: string): boolean {
+    return bare(model) === bare(this.input.sessionModel)
+  }
+  /** The family that a name counts as: by itself, by the person's own settings, or by `session_family` where it is the session's. Null where none of them tells it. */
+  known(model: string | null | undefined): string | null {
+    const family = this.reg.family(model)
+    return model ? (this.reg.trusted(family) ? family : null) ?? this.placed(model, this.isSessions(model)) : null
+  }
+  /** The family of a model that a run used, also of one that a project added. Without `twins` a name such as Mythos isn't Fable: it is another model, whose
+   *  answer doesn't show that Fable works. */
+  ranFamily(model: string, twins = true): string | null {
+    const { reg } = this
+    return reg.family(model, twins) ?? this.placed(model, !reg.family(model) && this.isSessions(model))
   }
   /** The same with all that the user's own settings say of the name, null where they don't name it. */
   given(model: string | null): Given | null {
@@ -468,6 +489,8 @@ export class Setup {
       if (!isTaken) this.run(ends, lists, own, sent ?? (version && bare(version)), !sent)
       if (isTaken || (!sent && this.mayTake(set))) this.run(ends, lists, family, bare(set), false, { by: family === own ? '' : variable, isTheirs })
     }
+    // Where an entry gives the parent's ID for another family, its alias goes by the variable (measured on 2.1.358), and nothing tells whether a project's counts.
+    if (isLimited && version && lists !== this.ownLists() && this.theirKeysOf(near!).some(key => reg.family(key) !== own)) for (const [end, way] of this.endsOf(name, lists, false)) add(ends, [end], way)
     if (isLimited && set && isTheirs) for (const [end, way] of this.endsOf(name, this.ownLists(), isNamed)) add(ends, [end], way)
     return ends
   }
@@ -517,12 +540,13 @@ export class Setup {
 
   /** Whether an agent that asks for family `name`, or for one `id` of it, gets it from the lists of a reading, null where nobody can tell. An entry of a
    *  project's for a version opens the alias only where Claude Code knows that version (measured on 2.1.358). The mod sends the ID itself. */
-  private opens({ lists, doubtful, isOdd }: Reading, name: string, id: string | null): boolean | null {
+  private opens(reading: Reading, name: string, id: string | null): boolean | null {
+    const { lists, isOdd } = reading
     const { isAliasOnly, isOwnForm, pins } = this.input
     // Claude Code closes an ID too that an override of a closed model gives, but for one that an entry names whole (measured on 2.1.358).
     const given = bare(id ?? pins.get(name))
     const theirs = given && lists.allow !== null ? this.theirKeysOf(given) : []
-    const isDoubtful = doubtful.has(name) || theirs.some(key => !lists.permits(this.reg.family(key) ?? '', key))
+    const isDoubtful = this.mayClose(reading, name, given) || theirs.some(key => !lists.permits(this.reg.family(key) ?? '', key))
     // One of a project's may also open an ID that nothing else lists.
     const isUnsure = isOdd || isDoubtful || theirs.length > 0
     if (id) return (lists.permits(name, id) || lists.isGivenOpen(name, id)) && !this.isGlued(lists, id, name) && (!isDoubtful || lists.names(id)) ? true : isUnsure || lists.mayPermit(name, id) ? null : false
@@ -531,6 +555,10 @@ export class Setup {
     if (isListed && isReached && (!isAliasOnly || lists.opensAlias(name, entry => this.ownEntries().has(bare(entry)) && !this.isForOther(lists, entry, name)))) return true
     // What an override gives may be open where the alias isn't, and one of a project's may open the alias too.
     return isUnsure || this.mayTake(given) || (lists.allow && this.theirs().claims.has(name)) || (isAliasOnly && (lists.idsOf(name).some(([, to]) => lists.takes(name, to)) || lists.byKeys(name).length)) || (isListed && (isReached || !(isAliasOnly || isOwnForm))) ? null : false
+  }
+  /** Whether an entry that nobody can read may close family `name`, or what its variable names of another one, but for an ID that stands in the list (measured on 2.1.358). */
+  private mayClose({ lists, doubtful }: Reading, name: string, pin = this.input.pins.get(name)): boolean {
+    return doubtful.has(name) || (!!pin && doubtful.has(this.reg.family(pin) ?? '') && (this.reg.has(bare(pin)) || !lists.names(pin)))
   }
   /** The keys of a project's modelOverrides that give `id`, in any spelling. Beside a managed list none counts. */
   private theirKeysOf(id: string): string[] {
@@ -589,13 +617,14 @@ export class Setup {
     return new Map(given.filter(([, to]) => !this.told(to!)).map(([by, to]) => [bare(to!), by!]))
   })
 
-  /** The one of `ends` that a name counts as where it may run as each: the strongest, but under a limit first one over the cap, then one under the floor.
-   *  With the mod, which holds each request, that goes only for a request (`isSent`) and where a project's settings have a say. */
+  /** The one of `ends` that a name counts as where it may run as each: the strongest, but under a limit first one over the cap, then one under the floor. With
+   *  the mod, which holds each request, that goes only for a request (`isSent`), where a project's settings have a say, and for the floor where `isShort`. */
   private worst(ends: Ends, isSent = false): string | null {
     const { reg, isLimited, input: { isAliasOnly, options: { cap, floor } } } = this
     const all = [...ends.keys()]
     const strict = isLimited && (isAliasOnly || isSent || all.some(family => ends.get(family)!.isTheirs)) ? all : []
-    return strict.find(family => past(reg, family, cap)) ?? strict.find(family => reg.stronger(floor, family)) ?? reg.strongest(all)
+    const low = isLimited && this.isShort() ? all : strict
+    return strict.find(family => past(reg, family, cap)) ?? low.find(family => reg.stronger(floor, family)) ?? reg.strongest(all)
   }
 
   /** The families a named `opus` may run as where it runs the conversation's own model: on a cloud provider, with no pin for it, where Claude Code
@@ -614,10 +643,14 @@ export class Setup {
    *  say here. */
   private movesOf(isNamed: boolean): Moves {
     const { reg } = this
-    const moves = { runs: new Map<string, string>(), movedBy: new Map<string, string>(), unranked: new Map<string, string>(), projectMoves: new Map<string, string>() }
+    const moves = { runs: new Map<string, string>(), movedBy: new Map<string, string>(), unranked: new Map<string, string>(), projectMoves: new Map<string, string>(), unsure: new Map<string, string>() }
     const ids = new Set([...this.lists.ids.keys(), ...this.theirs().given.map(([id]) => id)].filter(id => !reg.has(id) && reg.family(id)))
     for (const name of [...reg.names, ...ids]) {
       const [own, ends] = [reg.family(name)!, this.endsOf(name, this.lists, isNamed)]
+      // In a conversation of its own family an alias runs that very ID by its entry, whatever its variable says (tools/facts.py, answer-names).
+      const given = isNamed && this.parents().has(name) ? reg.family(this.lists.ids.get(bare(this.near))) : null
+      const may = new Set([...ends.keys(), ...(given ? [given] : [])])
+      if (reg.has(name) && may.size > 1 && (given || [...ends.values()].some(({ by }) => by === MAPS)) && [...ends.values()].every(({ to }) => to === undefined)) moves.unsure.set(name, reg.byStrength(may)[0]!)
       if (ends.size === 1 && ends.has(own)) continue
       const without = this.endsOf(name, this.ownLists(), isNamed)
       const top = this.worst(ends)
@@ -633,9 +666,12 @@ export class Setup {
   /** The names settings move, on a call or in an agent's file, and those in a variable or a `turn.step` answer. */
   readonly named = lazy(() => this.movesOf(true))
   readonly byVariable = lazy(() => (this.parents().size ? this.movesOf(false) : this.named()))
-  /** Whether nothing here tells that the alias `name` runs the version that an entry of modelOverrides moves. Under a limit it counts as moved all the same. */
-  mayStay(name: string): boolean {
-    return this.named().movedBy.get(name) === MAPS && this.endsOf(name, this.lists, true).has(name)
+  /** The other family that the alias `name` may run on (`end`), where modelOverrides moves a version of it and nothing here tells whether the alias runs that
+   *  one. Null where that is known. `to` is what the entry gives, where nobody can rank it. */
+  mayMove(name: string): { end: string; to?: string | undefined } | null {
+    const ends = this.endsOf(name, this.lists, true)
+    const end = this.named().runs.get(name) ?? this.reg.strongest([...ends.keys()].filter(end => end !== name))
+    return end && ends.has(name) && ends.get(end)?.by === MAPS ? { end, to: ends.get(end)!.to } : null
   }
 
   /** Whether a project's settings send requests to another server or account than the user's own, or may, where one of them wasn't read. */
@@ -656,6 +692,12 @@ export class Setup {
   /** The family that a request which goes out for `model` counts as, null for one that nothing places. */
   requested(model: string): string | null {
     return this.reg.family(model) ?? this.placed(model) ? this.worst(this.endsOf(model, this.lists, false), true) : null
+  }
+  /** The same for a request that Claude Code itself tells of. A word such as `fable` there is what an entry of modelOverrides gave: it goes out as it stands,
+   *  and no variable moves it (measured on 2.1.358). */
+  requestedAs(model: string): string | null {
+    const [ran, word, { cap, floor }] = [this.requested(model), bare(model), this.input.options]
+    return this.reg.has(word) && (past(this.reg, word, cap) || this.reg.stronger(floor, word)) ? word : ran
   }
 
   /** Whether the lists surely block `name`, which nothing places. One that a project's settings give a family runs where they permit that. */
@@ -680,7 +722,7 @@ export class Setup {
   stepName(name: string, cap: string | null, floor: string | null): string | null {
     const { reg, lists, isLimited, input: { pins, health, isOwnForm } } = this
     if (!this.permitted().has(name)) return null
-    const isTouched = isLimited && (this.isTouched(name) || this.readings().at(-1)!.doubtful.has(name))
+    const isTouched = isLimited && (this.isTouched(name) || this.mayClose(this.readings().at(-1)!, name))
     const isInside = (ran: string): boolean => !past(reg, ran, cap) && (!reg.stronger(floor, ran) || reg.stronger(floor, name))
     const fits = (model: string): boolean => [...this.endsOf(model, lists, false).keys()].every(isInside)
     if (!isTouched && fits(name) && lists.permitsStep(name)) return name

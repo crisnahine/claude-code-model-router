@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import csv
-import html
 import importlib.util
 import io
 import json
@@ -233,7 +232,7 @@ def month(date: str) -> str:
 
 def unsolved(hand: dict, c: dict) -> str:
     """Of the requests on the first page those that no side solved, with what a run cost there, since their price until solved holds a charge."""
-    return " ".join("No side solved {}; a run there cost ${:.2f}, ${:.2f} and ${:.2f}.".format(hand["in_short"].get(task, f'"{words}"'), *c["by_task"][task]["a_run"]) for task, words in requests(hand, c) if "a_run" in c["by_task"][task])
+    return " ".join("No side solved {}. A run of it cost ${:.2f} on Opus alone, ${:.2f} with Model Router and ${:.2f} on plain Sonnet.".format(hand["in_short"].get(task, f'"{words}"'), *c["by_task"][task]["a_run"]) for task, words in requests(hand, c) if "a_run" in c["by_task"][task])
 
 
 def of_a_cent(usd: float) -> str:
@@ -774,7 +773,11 @@ def main(argv: list) -> int:
     if argv not in ([], ["--check"]):
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    want, wrong = build()
+    try:
+        want, wrong = build()
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        print(f"can't read the pages or the records of a round: {exc}", file=sys.stderr)
+        return 1
     for path, text in want.items():
         target = ROOT / path
         if not target.is_file() or target.read_text(encoding="utf-8") != text:

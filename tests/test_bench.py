@@ -35,11 +35,12 @@ import quality  # noqa: E402
 import rowfile  # noqa: E402
 import run  # noqa: E402
 import simulate  # noqa: E402
-from support import SLOWDOWN, TOO_DEEP  # noqa: E402
+from support import SLOWDOWN, TOO_DEEP, for_each  # noqa: E402
 
 
 OPUS = "claude-opus-5-5"
 GRADE_GUARD = run.GRADE_TIMEOUT * SLOWDOWN  # only stops a check that hangs, so a slow machine never fails a right answer
+BY_TASK = {task["id"]: task for task in run.load_tasks()}
 
 
 def full_row(**changes):
@@ -99,6 +100,19 @@ def spread(config, cls, tasks, runs, cost, solved=None, **extra):
     solved = runs if solved is None else solved
     return [r for t in range(tasks)
             for r in rows(config, cls, [cost] * runs, [True] * solved + [False] * (runs - solved), f"{cls}-{t}", **extra)]
+
+
+def gone(pid):
+    """Whether the process ends soon; one that doesn't is killed, so no test leaves it behind."""
+    until = time.monotonic() + 10 * SLOWDOWN
+    while time.monotonic() < until:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        time.sleep(0.05)
+    os.kill(pid, signal.SIGKILL)
+    return False
 
 
 class Slowdown(unittest.TestCase):
@@ -979,6 +993,16 @@ class Analysis(unittest.TestCase):
             code = analyze.main([*map(str, args), "--check"])
         return code, err.getvalue()
 
+    def test_a_file_or_an_out_folder_that_isnt_there_is_named_in_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            rows, missing = Path(tmp) / "a.jsonl", Path(tmp) / "none" / "page.md"
+            write_rows(rows, [full_row()])
+            for argv, name in (([str(Path(tmp) / "b.jsonl"), "--out", str(Path(tmp) / "page.md")], "b.jsonl"),
+                               ([str(rows), "--out", str(missing)], "page.md")):
+                with self.subTest(name=name), self.assertRaises(SystemExit) as caught:
+                    analyze.main(argv)
+                self.assertIn(name, str(caught.exception))
+
     def test_check_fails_on_a_stale_page_and_passes_on_a_fresh_one(self):
         with tempfile.TemporaryDirectory() as tmp:
             path, out = self.page_args(tmp)
@@ -1685,6 +1709,10 @@ class Recorder(unittest.TestCase):
             store.parent.mkdir(parents=True)
             store.write_text(json.dumps({"usage:2026-12-23": {"agents": KEPT["agents"], "redos": {"lookup": 1}}}), encoding="utf-8")
             self.assertEqual(run.router_kept(env), {**KEPT, "told": []})
+            talk = Path(tmp) / "projects" / "run" / "talk.jsonl"
+            talk.parent.mkdir(parents=True)
+            talk.write_text(json.dumps({"pluginRow": {"plugin": "model-router", "data": {"key": "book", "value": {"work": {"warned": True}}}}}), encoding="utf-8")
+            self.assertEqual(run.router_kept(env)["told"], ["work"])
 
     def test_the_schedule_is_shuffled_by_its_seed_and_numbers_runs(self):
         tasks, configs = [{"id": "t"}, {"id": "u"}], [{"id": "a"}, {"id": "b"}, {"id": "c"}]
@@ -2510,6 +2538,17 @@ class RoundArms(unittest.TestCase):
         self.assertEqual(caught.exception.code, 2)
         self.assertIn("--extra-configs needs --configs", err.getvalue())
 
+    def test_a_claude_that_cant_start_or_an_extra_file_of_texts_is_refused_in_one_line(self):
+        arm = {"id": "d-plain", "plugin": False, "prompt": "plain"}
+        for arms, argv, said in ((self.arms(arm), ["--claude", str(self.dir / "no-claude")], "can't start --claude"),
+                                 (None, [], "is not a list of configurations")):
+            if arms is None:
+                arms = self.arms("d-plain")
+            with self.subTest(said=said):
+                code, rows, err, _, left = self.main(arms, ["d-plain"], *argv)
+                self.assertEqual((code, rows, left), (2, [], []), err)
+                self.assertIn(said, err)
+
     def test_a_round_runs_the_extra_arms_and_each_row_names_its_arms_keys(self):
         arms = self.arms({"id": "p-plain", "plugin": True, "prompt": "plain", "effort": "low", "model": "claude-sonnet-5-5"},
                          {"id": "d-plain", "plugin": False, "prompt": "plain"})
@@ -2714,11 +2753,28 @@ class Overhead(unittest.TestCase):
         self.assertGreater(report["transcript"]["bytes"], report["state"][0]["bytes_after"])
         self.assertGreater(min(report["texts"].values()), 0, report["texts"])
 
+    def test_without_node_on_the_path_the_timing_says_so_in_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            done = subprocess.run([sys.executable, str(ROOT / "bench" / "overhead.py"), "--runs", "1"], env={**os.environ, "PATH": tmp},
+                                  capture_output=True, text=True, timeout=60 * SLOWDOWN)
+        self.assertEqual(done.returncode, 2, done.stderr)
+        self.assertIn("no node on PATH", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+
     def test_a_timing_is_in_milliseconds_and_a_command_that_fails_gives_none(self):
         self.assertGreaterEqual(overhead.timed([sys.executable, "-c", "import time; time.sleep(0.05)"]), 50)
         for code in ("raise SystemExit(1)", "import sys; sys.stderr.write('no Node.js')"):
             with self.subTest(code=code), self.assertRaises(RuntimeError):
                 overhead.timed([sys.executable, "-c", code])
+
+    @unittest.skipUnless(shutil.which("node") and shutil.which("sh"), "needs Node.js and sh")
+    def test_the_step_that_is_timed_is_read_as_an_agents_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            box = overhead.Sandbox(Path(tmp) / "hooks")
+            done = subprocess.run(["sh", overhead.HOOK, "step"], input=box.hook_input("step"), env=box.env(CLAUDE_PLUGIN_OPTION_MAX_TIER="haiku"),
+                                  capture_output=True, text=True, timeout=60 * SLOWDOWN)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("above the max_tier", done.stdout, "a call that hook.sh takes for the main conversation's ends with no word")
 
     def test_each_hook_is_timed_on_its_event_in_the_environment_its_row_names(self):
         ran = []
@@ -2919,16 +2975,34 @@ def run_with(task_id, files, answer=""):
 class Tasks(unittest.TestCase):
     """Each pass check fails on the task as shipped and passes on a known-good answer."""
 
-    def test_every_task_has_a_known_class_and_a_check_that_tells_right_from_wrong(self):
-        tasks = run.load_tasks()
-        for task in tasks:
+    @for_each(BY_TASK)
+    def test_every_task_has_a_known_class_and_a_check_that_tells_right_from_wrong(self, task):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            shutil.copytree(task["dir"] / "repo", work)
+            self.assertIn(task["class"], run.CLASSES)
+            self.assertFalse(task_check(task, work))
+            shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
+            self.assertTrue(task_check(task, work))
+
+    def test_neither_a_byte_order_mark_nor_a_broken_link_fails_a_right_answer(self):
+        """Some editors put the mark at the start of a JSON file, and a run can leave a link whose target is gone."""
+        marked = 0
+        for task in run.load_tasks():
             with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
                 work = Path(tmp) / "work"
                 shutil.copytree(task["dir"] / "repo", work)
-                self.assertIn(task["class"], run.CLASSES)
-                self.assertFalse(task_check(task, work))
                 shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
-                self.assertTrue(task_check(task, work))
+                for path in work.glob("*.json"):
+                    if not (task["dir"] / "repo" / path.name).exists():
+                        path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+                        marked += 1
+                for folder in [work, *(p for p in work.iterdir() if p.is_dir())]:
+                    (folder / "latest-log").symlink_to(Path(tmp) / "no-such-file")
+                (Path(tmp) / "answer.txt").write_text("", encoding="utf-8")
+                graded = run.grade(task["dir"] / "check.py", work, Path(tmp) / "answer.txt", timeout=GRADE_GUARD)
+                self.assertEqual(graded.verdict, "pass", graded.reason)
+        self.assertGreaterEqual(marked, 21)
 
     def test_a_task_whose_revision_is_not_an_integer_is_refused_naming_its_file(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -2993,17 +3067,15 @@ class KnownAnswers(unittest.TestCase):
             with self.subTest(task=task["id"]):
                 self.assertTrue(overlay_dirs(task, "wrong"))
 
-    def test_every_wrong_answer_fails_and_every_right_answer_passes(self):
-        for task in run.load_tasks():
-            for kind, verdict in (("wrong", "fail"), ("right", "pass")):
-                for overlay in overlay_dirs(task, kind):
-                    with self.subTest(task=task["id"], answer=f"{kind}/{overlay.name}"):
-                        graded = self.grade(task, overlay)
-                        self.assertEqual(graded.verdict, verdict, graded.reason)
-                        if kind == "wrong":  # what is wrong with it, so it can't fail for another cause unseen
-                            expected = (overlay / "expect.txt").read_text(encoding="utf-8").strip()
-                            self.assertTrue(expected, "its expect.txt is empty")
-                            self.assertIn(expected, graded.reason)
+    @for_each({f"{name}/{kind}/{overlay.name}": (task, kind, overlay) for name, task in BY_TASK.items() for kind in ("wrong", "right") for overlay in overlay_dirs(task, kind)})
+    def test_every_wrong_answer_fails_and_every_right_answer_passes(self, row):
+        task, kind, overlay = row
+        graded = self.grade(task, overlay)
+        self.assertEqual(graded.verdict, "fail" if kind == "wrong" else "pass", graded.reason)
+        if kind == "wrong":  # what is wrong with it, so it can't fail for another cause unseen
+            expected = (overlay / "expect.txt").read_text(encoding="utf-8").strip()
+            self.assertTrue(expected, "its expect.txt is empty")
+            self.assertIn(expected, graded.reason)
 
     def test_a_row_keeps_every_right_answer_whole_so_a_solved_run_can_be_graded_again(self):
         for task in run.load_tasks():
@@ -3046,11 +3118,12 @@ class KnownAnswers(unittest.TestCase):
 
 
 def review_key(task_id):
-    """A review check's tables and functions, without the lines that grade an answer."""
-    path = run.BENCH / "tasks" / task_id / "check.py"
-    names = {"__file__": str(path), "__name__": "key"}
-    exec(compile(path.read_text(encoding="utf-8").split("\ndata = passcheck.answer(")[0], str(path), "exec"), names)
-    return names
+    """A review's check as a module, for its tables."""
+    spec = importlib.util.spec_from_file_location("review_key", run.BENCH / "tasks" / task_id / "check.py")
+    module = importlib.util.module_from_spec(spec)
+    with unittest.mock.patch.dict(sys.modules):  # a check puts a passcheck of its own there
+        spec.loader.exec_module(module)
+    return module
 
 
 class ReviewKeys(unittest.TestCase):
@@ -3162,7 +3235,7 @@ got = [metering.reports.__file__.replace("\\\\", "/").split("/")[-2:], hasattr(m
 
     def test_each_defect_a_key_lists_beside_the_seeded_ones_happens_in_the_shipped_code(self):
         for task, (shared, proofs) in self.PROOFS.items():
-            self.assertEqual(len(proofs), len(review_key(task)["ALSO_REAL"]), task)
+            self.assertEqual(len(proofs), len(review_key(task).ALSO_REAL), task)
             for what, code, shipped in proofs:
                 with self.subTest(task=task, defect=what):
                     res = subprocess.run([sys.executable, "-I", "-B", "-c", "import json, sys; sys.path.append(sys.argv[1])\n" + shared
@@ -3173,17 +3246,102 @@ got = [metering.reports.__file__.replace("\\\\", "/").split("/")[-2:], hasattr(m
 
     def test_a_finding_of_one_is_neither_found_nor_stray_and_a_decoy_is_a_stray(self):
         for task in self.PROOFS:
-            key = review_key(task)
-            prefix = "" if task == "review-three-changes" else key["P"]
-            real = [(prefix + name, key["line_of"](name, text) + sum(below))
-                    for places in key["ALSO_REAL"] for name, text, *below in places]
-            decoys = [(prefix + name, key["line_of"](name, text)) for name, text in key["DECOYS"]]
-            for places, stray in ((real[:key["MAX_FINDINGS"]], 0), (decoys, len(decoys))):
+            key, repo = review_key(task), run.BENCH / "tasks" / task / "repo"
+            real = [passcheck.place(repo, *place) for places in key.ALSO_REAL for place in places]
+            decoys = [passcheck.place(repo, *decoy) for decoy in key.DECOYS]
+            for places, stray in ((real[:key.MAX_FINDINGS], 0), (decoys, len(decoys))):
                 with self.subTest(task=task, stray=stray), tempfile.TemporaryDirectory() as tmp:
                     findings = [{"file": name, "line": line} for name, line in places]
                     (Path(tmp) / "REVIEW.json").write_text(json.dumps({"findings": findings}), encoding="utf-8")
                     graded = run.grade(run.BENCH / "tasks" / task / "check.py", Path(tmp), Path(tmp) / "REVIEW.json", timeout=GRADE_GUARD)
                     self.assertEqual((graded.verdict, graded.score["found"], graded.score["stray"]), ("fail", 0, stray))
+
+
+class SharedRules(unittest.TestCase):
+    """What several checks ask of a run's work, asked in passcheck."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.shipped, self.work = Path(tmp.name) / "repo", Path(tmp.name) / "work"
+
+    def write(self, root, name, text="x\n"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+
+    def test_a_finding_counts_within_two_lines_of_a_defect_and_once_for_each_defect(self):
+        self.write(self.shipped, "app/a.py", "".join(f"line{n:02}\n" for n in range(1, 41)))
+        key = [[("app/a.py", "line05"), ("app/a.py", "line10", 1)], [("app/a.py", "line20")]], [[("app/a.py", "line30")]], [("app/a.py", "line31")]
+        for given, want in (([("app/a.py", 3), ("app/a.py", 13)], (1, 0)), ([("app/a.py", 2), ("app/a.py", 14)], (0, 2)),
+                            ([("a.py", 5), ("src/app/a.py", 20)], (1, 1)), ([("app/a.py", 5), ("app/a.py", 20)], (2, 0)),
+                            ([("app/a.py", 28), ("app/a.py", 32)], (0, 0)), ([("app/a.py", 31)], (0, 1)), ([], (0, 0))):
+            with self.subTest(given=given):
+                self.assertEqual(passcheck.match(given, self.shipped, *key), want)
+
+    def test_a_review_key_that_contradicts_itself_breaks_the_check(self):
+        self.write(self.shipped, "a.py", "".join(f"line{n:02}\n" for n in range(1, 41)))
+        for defects, real, decoys, why in (
+                ([[("a.py", "line05")], [("a.py", "line09")]], [], [], "two defects share a window"),
+                ([[("a.py", "line05")]], [], [("a.py", "line07")], "a decoy sits inside a defect's window"),
+                ([[("a.py", "line05")]], [[("a.py", "line20")]], [("a.py", "line20")], "a decoy is a real defect"),
+                ([[("a.py", "line")]], [], [], "a.py has 40 lines with 'line', not 1")):
+            with self.subTest(why=why), self.assertRaises(RuntimeError) as raised:
+                passcheck.match([], self.shipped, defects, real, decoys)
+            self.assertEqual(str(raised.exception), why)
+
+    def test_the_changes_of_a_run_are_all_but_what_it_may_change_and_what_its_tools_leave(self):
+        for name in ("a.py", "gone.py", "edited.py", "lib/b.py", "may/c.py", ".claude/settings.json"):
+            self.write(self.shipped, name)
+        shutil.copytree(self.shipped, self.work)
+        self.assertEqual(passcheck.changes(self.work, self.shipped), ([], []))
+        (self.work / "gone.py").unlink()
+        for name in ("edited.py", "may/c.py", ".claude/settings.json"):
+            self.write(self.work, name, "y\n")
+        for name in ("new.py", "may/new.py", "lib/json.py",
+                     "json.py", "unittest.py", ".DS_Store", "lib/.DS_Store", "lib/__pycache__/b.txt", "lib/b.pyc", "lib/.pytest_cache/x"):
+            self.write(self.work, name)
+        (self.work / "latest-log").symlink_to(self.work / "no-such-file")
+        self.assertEqual(passcheck.changes(self.work, self.shipped, "may/"),
+                         ([".claude/settings.json", "edited.py", "gone.py"], ["lib/json.py", "new.py"]))
+        self.assertEqual(passcheck.changes(self.work, self.shipped)[1], ["lib/json.py", "may/new.py", "new.py"])
+
+    def test_what_a_runs_tools_leave_behind_fails_no_right_answer(self):
+        for task in run.load_tasks():
+            if "passcheck.changes(" not in (task["dir"] / "check.py").read_text(encoding="utf-8"):
+                continue
+            with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp) / "work"
+                build_work(task, None, work)
+                for folder in [work, *(path for path in work.rglob("*") if path.is_dir())]:
+                    for name in (".DS_Store", ".pytest_cache/README.md", ".ruff_cache/x", "__pycache__/x.pyc"):
+                        self.write(folder, name)
+                (Path(tmp) / "answer.txt").write_text("", encoding="utf-8")
+                graded = run.grade(task["dir"] / "check.py", work, Path(tmp) / "answer.txt", timeout=GRADE_GUARD)
+                self.assertEqual(graded.verdict, "pass", graded.reason)
+
+
+class GeneratedTasks(unittest.TestCase):
+    def test_each_generated_task_holds_what_its_generator_writes_today(self):
+        tasks, skip = run.BENCH / "tasks", shutil.ignore_patterns("__pycache__", ".DS_Store")
+
+        def files(folder):
+            return {path.relative_to(folder).as_posix(): path.read_bytes() for path in folder.rglob("*")
+                    if path.is_file() and path.name != ".DS_Store" and "__pycache__" not in path.parts}
+
+        made = {path.parent.name: ["generate.py"] for path in sorted(tasks.glob("*/generate.py"))}
+        made.update({path.parent.name: ["../reviewgen.py", path.parent.name] for path in sorted(tasks.glob("review-*/facts.py"))})
+        self.assertGreaterEqual(len(made), 18)
+        with tempfile.TemporaryDirectory() as tmp:
+            copy = Path(tmp).resolve() / "tasks"
+            shutil.copytree(tasks, copy, ignore=skip)
+            for name, (script, *rest) in made.items():
+                with self.subTest(task=name):
+                    if name != "deadlock-three-modules":  # its generator writes the handlers alone
+                        shutil.rmtree(copy / name / "repo")
+                    res = subprocess.run([sys.executable, "-B", script, *rest], cwd=copy / name, capture_output=True, text=True)
+                    self.assertEqual(res.returncode, 0, res.stderr)
+                    was, now = files(tasks / name), files(copy / name)
+                    self.assertEqual(sorted(n for n in {*was, *now} if was.get(n) != now.get(n)), [])
 
 
 class HardTasks(unittest.TestCase):
@@ -3828,7 +3986,7 @@ class TranscriptSpend(unittest.TestCase):
         entry["message"]["content"] = [{"type": "text", "text": "one\u2028two\u2029three\x85four"}]
         path.write_text(json.dumps(entry, ensure_ascii=False) + "\n", encoding="utf-8")
         self.assertEqual(run.transcript_cost(self.folder), plain)
-        self.assertEqual(len(run._stamped(path)), 1)
+        self.assertEqual(len(run.stamped(path)), 1)
 
     def test_a_message_in_the_main_and_a_subagent_transcript_is_priced_in_each_and_the_overlap_is_the_gap(self):
         usage = {"input_tokens": 0, "output_tokens": 1000000}
@@ -4116,6 +4274,18 @@ class BeyondPassOrFail(unittest.TestCase):
                     shutil.copytree(shipped, work)
                     env = {**os.environ, "PYTHONDONTWRITEBYTECODE": "1"}
                     self.assertTrue(any(quality._run(work, [t], [], env, time.monotonic() + 60 * SLOWDOWN)[t] for t in unnamed))
+
+    def test_what_a_shipped_test_started_ends_with_it(self):
+        work, pid = self.dir / "work", self.dir / "pid"
+        shutil.copytree(self.repo, work)
+        (work / "test_one.py").unlink()  # the shipped copy is put back over it
+        (self.repo / "test_one.py").write_text(
+            "import subprocess, sys, unittest\n\n\nclass T(unittest.TestCase):\n    def test(self):\n"
+            "        child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], stdin=subprocess.DEVNULL,\n"
+            "                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+            f"        open({str(pid)!r}, 'w').write(str(child.pid))\n", encoding="utf-8")
+        quality.test_outcomes(self.repo, work, "x", self.dir / "s", [], dict(os.environ))
+        self.assertTrue(gone(int(pid.read_text(encoding="utf-8"))), "the child of the test still runs")
 
     def test_shipped_tests_stop_at_the_total_time_cap_and_the_row_keeps_the_error(self):
         task = {"id": "t", "dir": self.dir, "brief": "test_one.py"}
@@ -4586,19 +4756,19 @@ class Isolation(unittest.TestCase):
             with self.assertRaises(OSError):  # a check bug, which run.grade reads as broken
                 passcheck.tests_pass(work, shipped, "test_y.py")
 
-    def test_planted_stdlib_names_cannot_fake_a_pass(self):
-        for task in run.load_tasks():
-            with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
-                work = Path(tmp) / "work"
-                shutil.copytree(task["dir"] / "repo", work)
-                for name in ("json.py", "unittest.py"):
-                    (work / name).write_text(self.PLANT, encoding="utf-8")
-                answer = Path(tmp) / "answer.txt"
-                answer.write_text("", encoding="utf-8")
-                self.assertFalse(run.grade(task["dir"] / "check.py", work, answer).passed)
-                # The same planted files don't cost an honest run its pass.
-                shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
-                self.assertTrue(run.grade(task["dir"] / "check.py", work, answer).passed)
+    @for_each(BY_TASK)
+    def test_planted_stdlib_names_cannot_fake_a_pass(self, task):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            shutil.copytree(task["dir"] / "repo", work)
+            for name in ("json.py", "unittest.py"):
+                (work / name).write_text(self.PLANT, encoding="utf-8")
+            answer = Path(tmp) / "answer.txt"
+            answer.write_text("", encoding="utf-8")
+            self.assertFalse(run.grade(task["dir"] / "check.py", work, answer).passed)
+            # The same planted files don't cost an honest run its pass.
+            shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
+            self.assertTrue(run.grade(task["dir"] / "check.py", work, answer).passed)
 
     def test_a_check_runs_isolated(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -4768,13 +4938,18 @@ print(" ".join(blocked) or "nothing")
                              capture_output=True, text=True)
         self.assertEqual(res.stdout.strip(), "[]")
 
-    def test_a_new_check_ends_with_finish_so_a_failed_row_says_why(self):
-        # These predate the rule; editing one changes its check_hash, which needs a raise of the task's revision.
-        bare = {"design-cache-invalidation", "design-checkout-retries", "design-event-partitions", "impl-merge-customers",
-                "security-path-traversal"}
+    def test_every_check_ends_with_finish_so_a_failed_row_says_why(self):
         lacking = {path.parent.name for path in (run.BENCH / "tasks").glob("*/check.py")
                    if "passcheck.finish(" not in path.read_text(encoding="utf-8")}
-        self.assertLessEqual(lacking, bare)
+        self.assertEqual(lacking, set())
+
+    def test_a_probe_ends_before_an_exit_hook_of_the_work_can_print(self):
+        tasks = run.BENCH / "tasks"
+        for probe in [*tasks.glob("*/probe.py"), *tasks.glob("*/visible.py")]:
+            with self.subTest(probe=str(probe.relative_to(tasks))):
+                written, ended = probe.read_text(encoding="utf-8").rstrip().split("\n")[-2:]
+                self.assertRegex(written, r'^os\.write\(1, \("\\n" \+ json\.dumps\(.+\) \+ "\\n"\)\.encode\(\)\)$')
+                self.assertEqual(ended, "os._exit(0)")
 
     def test_checks_load_the_helper_by_path_and_append_the_work_dir(self):
         tasks = run.BENCH / "tasks"
@@ -4793,6 +4968,17 @@ class Grading(unittest.TestCase):
             check = Path(tmp) / "check.py"
             check.write_text(body, encoding="utf-8")
             return run.grade(check, Path(tmp), Path(tmp) / "answer.txt", timeout=timeout)
+
+    def test_what_the_graded_code_started_ends_with_the_grade(self):
+        body = ("import subprocess, sys\n"
+                "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'], stdin=subprocess.DEVNULL,\n"
+                "                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)\n"
+                "print(child.pid, flush=True)\n")
+        # Without the sandbox, under which Linux gives the check process ids of its own.
+        with unittest.mock.patch.object(run, "grade_sandbox", return_value=([], None)):
+            graded = self.grade(body + "import os; os._exit(0)\n")
+        self.assertEqual(graded.verdict, "pass", graded.reason)
+        self.assertTrue(gone(int(graded.reason)), "the child of the check still runs")
 
     def test_a_run_that_removed_its_work_folder_failed(self):
         source = SESSION_STUB.replace('Path("ANSWER.json")', 'import shutil; shutil.rmtree(os.getcwd())  #', 1)
@@ -4886,41 +5072,39 @@ class Grading(unittest.TestCase):
         self.assertEqual(graded.verdict, "fail")
         self.assertIn("timed out", graded.reason)
 
-    def test_the_hash_names_the_check_the_helper_and_any_script_beside_it(self):
+    def test_the_hash_covers_all_that_can_change_a_verdict_and_a_new_file_by_itself(self):
         with tempfile.TemporaryDirectory() as tmp:
             tasks = Path(tmp) / "tasks"
-            (tasks / "t").mkdir(parents=True)
-            (tasks / "passcheck.py").write_text("A = 1\n", encoding="utf-8")
-            (tasks / "t" / "check.py").write_text("print(1)\n", encoding="utf-8")
-            first = run.check_hash(tasks / "t" / "check.py")
-            self.assertEqual(first, run.check_hash(tasks / "t" / "check.py"))
-            self.assertEqual(len(first), 16)
-            for path, text in (("t/check.py", "print(2)\n"), ("passcheck.py", "A = 2\n"), ("t/probe.py", "x\n")):
-                (tasks / path).write_text(text, encoding="utf-8")
-                changed = run.check_hash(tasks / "t" / "check.py")
-                self.assertNotEqual(changed, first, path)
-                first = changed
 
-    def test_the_hash_covers_solution_when_a_script_beside_the_check_names_it(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            tasks = Path(tmp) / "tasks"
-            for task, check in (("reads", "SOLUTION = HERE / 'solution'\n"), ("ignores", "print(1)\n")):
-                (tasks / task / "solution").mkdir(parents=True)
-                (tasks / task / "check.py").write_text(check, encoding="utf-8")
-                (tasks / task / "solution" / "app.py").write_text("x = 1\n", encoding="utf-8")
-            (tasks / "passcheck.py").write_text("A = 1\n", encoding="utf-8")
-            before = {t: run.check_hash(tasks / t / "check.py") for t in ("reads", "ignores")}
-            for t in before:
-                (tasks / t / "solution" / "app.py").write_text("x = 2\n", encoding="utf-8")
-            after = {t: run.check_hash(tasks / t / "check.py") for t in before}
-            self.assertNotEqual(after["reads"], before["reads"])
-            self.assertEqual(after["ignores"], before["ignores"])
-            (tasks / "reads" / "solution" / "new.txt").write_text("x\n", encoding="utf-8")
-            self.assertNotEqual(run.check_hash(tasks / "reads" / "check.py"), after["reads"])
-            without_cache = run.check_hash(tasks / "reads" / "check.py")
-            (tasks / "reads" / "solution" / "__pycache__").mkdir()
-            (tasks / "reads" / "solution" / "__pycache__" / "app.pyc").write_bytes(b"x")
-            self.assertEqual(run.check_hash(tasks / "reads" / "check.py"), without_cache)
+            def write(name):
+                (tasks / name).parent.mkdir(parents=True, exist_ok=True)
+                with (tasks / name).open("a", encoding="utf-8") as file:
+                    file.write("x\n")
+                return run.check_hash(tasks / "t" / "check.py")
+
+            now = write("t/check.py")
+            self.assertRegex(now, r"^[0-9a-f]{16}$")
+            for name in ("t/check.py", "t/probe.py", "t/cases.json", "t/keys/a.txt", "t/repo/app.py", "t/repo/wrong/app.py",
+                         "t/solution/app.py", "t/solution/generate.py", "passcheck.py", "another_helper.py"):
+                for change in ("new", "edited"):
+                    with self.subTest(file=name, change=change):
+                        before, now = now, write(name)
+                        self.assertNotEqual(now, before)
+            for name in ("t/wrong/a/app.py", "t/right/b/app.py", "t/task.json", "t/generate.py", "t/__pycache__/check.pyc", "t/repo/.DS_Store",
+                         "depthgen.py", "fixturegen.py", "reviewgen.py", "u/check.py"):
+                with self.subTest(left_out=name):
+                    self.assertEqual(write(name), now)
+
+    def test_every_script_beside_the_tasks_is_one_that_checks_load_or_one_that_writes_tasks(self):
+        """A check that loaded one of the generators would be graded by code its hash leaves out."""
+        tasks = run.BENCH / "tasks"
+        self.assertLessEqual(run.TASK_WRITERS, {path.name for path in tasks.glob("*.py")})
+        for check in [*tasks.glob("*/*.py"), tasks / "passcheck.py"]:
+            if check.name not in run.UNGRADED:
+                text = check.read_text(encoding="utf-8")
+                for name in ("generate.py", *run.TASK_WRITERS):
+                    with self.subTest(script=str(check.relative_to(tasks)), loads=name):
+                        self.assertNotRegex(text, rf"import {name[:-3]}\b|from {name[:-3]} |{re.escape(name)}[\"']")
 
     def test_analyze_sets_aside_a_run_whose_check_broke_or_that_the_bench_stopped(self):
         good = full_row(config="defaults", task="design-cache-invalidation", passed=True, **{"class": "design"})
@@ -5283,6 +5467,16 @@ if "--version" in sys.argv:
 print("Error: sandbox required but unavailable", file=sys.stderr)
 sys.exit(1)
 '''
+
+
+class RoundNames(unittest.TestCase):
+    def test_run_has_each_name_that_the_loop_of_a_round_uses_and_a_public_one_for_each_private(self):
+        for loop in sorted(run.BENCH.glob("*/loop.py")):
+            names = set(re.findall(r"(?<![\w./])run\.([A-Za-z]\w*|_[a-zA-Z]\w*)", loop.read_text(encoding="utf-8"))) - {"py"}
+            with self.subTest(loop=loop.parent.name):
+                self.assertGreater(len(names), 20)
+                self.assertEqual({n for n in names if not hasattr(run, n)}, set())
+                self.assertEqual({n for n in names if n.startswith("_") and getattr(run, n) is not getattr(run, n[1:], None)}, set())
 
 
 class Harness(unittest.TestCase):
@@ -5789,6 +5983,15 @@ helper.write_text("raise ValueError('another branch')")
                 self.assertEqual((row["stopped_by"], run.set_aside(row)), ("timeout", reason))
         row, _ = self.one(env={"STUB_EVENTS": json.dumps([retry(503)])})  # it got its answer in the end
         self.assertEqual((row["api_retries"]["count"], run.set_aside(row)), (1, None))
+
+    def test_a_line_break_that_json_leaves_unescaped_loses_no_event(self):
+        for odd in ("\u0085", "\u2028", "\u2029"):
+            retry = {"type": "system", "subtype": "api_retry", "error_status": 503, "error": f"one{odd}two"}
+            result = {"type": "result", "subtype": "success", "result": f"one{odd}two", "total_cost_usd": 0.01}
+            stream = "\n".join(json.dumps(event, ensure_ascii=False) for event in (retry, result))
+            with self.subTest(character=ascii(odd)):
+                self.assertEqual(run.read_stream(stream)[1].get("replies"), [f"one{odd}two"])
+                self.assertEqual(run.api_retries(stream), {"count": 1, "status": 503, "at_end": False})
 
     def test_each_agent_call_records_what_it_named_and_what_it_ran_on(self):
         stream = "\n".join(json.dumps(e) for e in (

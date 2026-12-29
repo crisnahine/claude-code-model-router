@@ -4,31 +4,33 @@ import type { Caught, EngineInterface, Register } from 'claude-code'
 import { unmarked } from './core/text'
 import { reset, switchTo } from './mod/actions'
 import type { Outcome } from './mod/actions'
-import { forget, keepClosed, labelNow, leaveStages, openAtStart, PANE, shut, unfold, woke } from './mod/board'
+import { bringBack, focusOn, forget, keepClosed, labelNow, leaveStages, openAtStart, openGroup, PANE, putAway, shut, takeBoard, unfold, woke } from './mod/board'
 import type { Desk } from './mod/board'
-import { askAtStart, noteChange, noteFlag, noteLogo } from './mod/check'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
-import { Counter } from './mod/delegation'
+import { noteChange, noteFlag, noteLogo } from './mod/effort'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
 import { attached, offered } from './mod/lean'
 import { begin, edit, effortNow, forgetSession, keepSession, load, ownOf, switches, wake } from './mod/live'
 import type { Live } from './mod/live'
 import { noteFailure } from './mod/machine'
+import { lookOf, nextLook, settleLook, takeUnsaved } from './mod/looks'
 import { signed, told } from './mod/names'
+import { isOffered, offer, withdraw } from './mod/offer'
 import { holdProgress } from './mod/progress'
 import { answered, blindHold, isLimited } from './mod/requests'
 import { giveBack } from './mod/searches'
 import { notStarted, spawn, withSkillsNote } from './mod/spawns'
 import { heldSettings, holdAdvisor, lateNow } from './mod/settings'
-import { again, notice, refresh, watchModel } from './mod/status'
+import { again, notice, refresh, tellGone, watchModel } from './mod/status'
 import { written } from './mod/storage'
-import { FETCHER, isOwn, toolCall } from './mod/tools'
+import { toolCall } from './mod/tools'
 import { afterTurn, agentStep, agentTurn, beforePrompt, beforeStop, checkAdvisor, handedOver, mainStep, mainTurn, mateStep, notRead, opened, skillLoaded, turnOver } from './mod/turns'
-import { drawAnswer, drawCall, drawPane, drawQuestion, drawStatus, labelled } from './view/draw'
+import { drawAnswer, drawCall, drawOffer, drawPane, drawStatus, labelled } from './view/draw'
 import type { Acts } from './view/facts'
+import { plainLook } from './view/looks/index'
 
 /** The `.catch` of a hook that holds no limit: the event goes on as it came. */
 function passed<E, R>($: EngineInterface, e: E, next: ((e: E) => R) & Caught): R {
@@ -41,10 +43,12 @@ function afterwards($: EngineInterface, task: () => Promise<unknown>): void {
   $.clock.after(0, () => { task().catch((error: unknown) => noteFailure($, { kind: 'throw', message: String(error) })) })
 }
 
-/** What a person at the prompt gets as the session opens: the status line, the view and the session check. */
+/** What a person at the prompt gets as the session opens: the status line and the pane. */
 async function greet($: EngineInterface, live: Live, desk: Desk): Promise<void> {
+  await takeUnsaved($, live).catch(() => {})
   refresh($, live, desk)
-  await Promise.all([askAtStart($, live, desk).then(() => refresh($, live, desk)), openAtStart($, desk)])
+  await openAtStart($, desk).then(() => offer($, live))
+  await tellGone($, live)
 }
 
 /** Draws the pane again after a button's work, and says in a toast what it can't show: that nothing changed, or that something does only later. */
@@ -57,25 +61,29 @@ async function pressed($: EngineInterface, live: Live, desk: Desk, work: Promise
 /** What the pane's buttons do. Each is drawn again by what it changed. */
 function actsOf($: EngineInterface, live: Live, desk: Desk): Acts {
   return {
-    route: to => pressed($, live, desk, switchTo($, live, desk, to)),
+    route: to => pressed($, live, desk, switchTo($, live, desk, to)).then(() => focusOn($, `route-${to === 'off' ? 'auto' : 'off'}`)),
     retry: () => pressed($, live, desk, reset($)),
-    close: () => shut($),
+    close: () => shut($, desk).then(() => offer($, live)),
     unfold: id => unfold($, id),
+    open: (key, isDesktop) => openGroup($, key, isDesktop),
+    putAway: sights => putAway($, sights),
+    look: isUnnamed => nextLook($, live, isUnnamed),
   }
 }
 
 export const register: Register = (on, options) => {
   const live = begin(options)
-  const counter = new Counter()
   const asked: Desk['asked'] = id => {
     const loop = live.loops.get(id)
-    return loop && { models: loop.models, effort: effortNow(loop) }
+    return loop && { models: loop.run.models, effort: effortNow(loop) }
   }
-  const desk: Desk = { routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, own: model => ownOf(live, model), sent: {}, isQuiet: () => !!live.isQuiet }
+  const desk: Desk = { load: Date.now(), routes: new Map(), calls: new Map(), seen: new Map(), past: [], routing: () => switches(live).mode === 'auto', asked, own: model => ownOf(live, model), sent: {}, isQuiet: () => !!live.isQuiet }
 
   on('session.start', async ($, e, next) => {
     const done = await next(e)
+    await takeBoard($, desk)
     await wake($, live)
+    await settleLook($, live).catch(() => {})
     // Not `immediate`: Claude reads the answer of a command that ran during its turn.
     await $.command.register({ name: COMMAND, description: DESCRIPTION, argumentHint: ARGUMENTS }).catch(() => {})
     await opened($, live, e)
@@ -105,10 +113,9 @@ export const register: Register = (on, options) => {
       await written()
       return next(e)
     }
-    // Before the others hear it: where one of them takes longer than Claude Code waits, nothing after them runs. The store's writes go on by
-    // themselves.
-    forgetSession(live, e.reason === 'clear', (id, { isWorking }) => isWorking || waits(listed, id))
-    counter.restart()
+    // Before the others hear it, since nothing runs after one that takes longer than Claude Code waits. The store's writes go on by themselves. Claude Code
+    // never lists a workflow's agent, so after a reload only its kept type tells of one that may still be at work.
+    forgetSession(live, e.reason === 'clear', (id, { isWorking, isOld, agent, isCounted }) => isWorking || waits(listed, id) || (!!isOld && !!agent && !isCounted))
     forget(desk, listed)
     const done = await next(e)
     refresh($, live, desk)
@@ -128,8 +135,9 @@ export const register: Register = (on, options) => {
         if (done.id && done.id !== live.id) Object.assign(live, { loading: undefined, id: null, open: null })
         return (live.loading ? load($, live) : wake($, live)).then(async () => {
           if (e.id !== undefined && !e.messages) await findResumed($, live).catch(() => {}) // by /resume, and not a rewind
-          live.unsorted = null // it told of the rows before
           keepSession($, live)
+          await keepClosed($, desk)
+          await settleLook($, live)
           if (live.said?.by) await edit($, live, book => book) // what the person picked, which the record that was read may lack
           refresh($, live, desk)
           // The conversation before may have had the routing off as Claude Code merged its settings.
@@ -141,7 +149,6 @@ export const register: Register = (on, options) => {
   }).catch(passed)
 
   on('prompt.submit', async ($, e, next) => {
-    live.hasPrompt = true
     await wake($, live)
     const { said, before } = await beforePrompt($, live, e)
     const done = await next(said.length ? { ...e, context: [...(e.context ?? []), ...said] } : e)
@@ -172,14 +179,12 @@ export const register: Register = (on, options) => {
   on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => told($, live, desk, e, next)).catch(passed)
   on('prompt.attachment', { type: 'agent_listing_delta' }, ($, e, next) => listed($, live, e, next)).catch(passed)
 
-  on('tool.call', ($, e, next) => toolCall($, live, counter, e, next)).catch(passed)
+  on('tool.call', ($, e, next) => toolCall($, live, e, next)).catch(passed)
 
   on('agent.spawn', async ($, e, next) => {
     await wake($, live)
     const done = await spawn($, live, desk, e, next)
     if (e.workflow && done?.deny === undefined && done.agentId) keepTypes($, live, [done.agentId])
-    // A fork runs on the session's own model, so it is no hand-off, and neither is a page read or another mod's call.
-    if (done?.deny === undefined && !e.fork && isOwn(e.parentAgentId, next) && e.subagentType !== FETCHER) counter.restart()
     refresh($, live, desk)
     return done
     // Each request of a run that goes on is held by itself.
@@ -201,7 +206,7 @@ export const register: Register = (on, options) => {
       woke(desk, e.agentId, e.text, Date.now())
       refresh($, live, desk)
     } else {
-      await mainTurn($, live, counter, e)
+      await mainTurn($, live, e)
     }
     return next(e)
   }).catch(passed)
@@ -217,7 +222,7 @@ export const register: Register = (on, options) => {
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {
     noteFailure($, next.error)
-    const held = next.called || (e.agentId === undefined && !live.mate) ? null : await blindHold($, live, e.model, 700) // of the second it has
+    const held = next.called || (e.agentId === undefined && !live.mate) ? null : await blindHold($, live, e.model, next.budget.remainingMs)
     if (held && 'answer' in held) return yield* answered(e, held.answer)
     return yield* next(held ? { ...e, model: held.model } : e)
   })
@@ -253,6 +258,13 @@ export const register: Register = (on, options) => {
     const done = await next(e)
     noteChange($, live)
     await noteSwitch($, live, desk, e)
+    refresh($, live, desk)
+    return done
+  }).catch(passed)
+
+  // A setting changed while the session is open counts in the pane at once, such as the one for less motion.
+  on('classic.ConfigChange', async ($, e, next) => {
+    const done = await next(e)
     refresh($, live, desk)
     return done
   }).catch(passed)
@@ -309,18 +321,34 @@ export const register: Register = (on, options) => {
   }).catch(passed)
 
   on('ui.render', { component: 'Welcome' }, ($, e, next) => {
-    if (noteLogo(live, e.props)) refresh($, live, desk)
+    if (noteLogo($, live, e.props)) refresh($, live, desk)
     return next(e)
   }).catch(passed)
   // Drawn for the person only.
-  on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawCall($, e, await next(e)))
+  on('ui.render', { component: 'ToolUse', props: { tool: 'Agent' } }, async ($, e, next) => drawCall($, e, await next(e), await lookOf($, live)))
     .catch(passed)
-  on('ui.render', { component: 'Pane', requestId: PANE }, ($, e) => {
+  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
     if (e.surface === 'desktop') watchModel($, live, desk)
-    return drawPane($, e, actsOf($, live, desk), () => again($, desk))
+    withdraw($, desk)
+    const look = await lookOf($, live)
+    return drawPane($, e, actsOf($, live, desk), () => again($, desk), look.name === desk.faulted ? plainLook(look) : look)
+  })
+    .catch(async ($, e, next) => {
+      noteFailure($, next.error)
+      return drawPane($, e, actsOf($, live, desk), () => again($, desk), plainLook(await lookOf($, live)))
+    })
+  // What moves a picture runs apart from the mod, so no `.catch` hears of its failure. Claude Code draws the pane again after this.
+  on('ui.fault', async ($, e, next) => {
+    desk.faulted = e.element // the look's name, which is the key of its picture. Another look can be on by now
+    $.ui.log(`Model Router: the pane goes on without its picture, since ${e.module} failed (${e.phase}): ${e.reason}`, { to: 'debug' })
+    return next(e)
+  }).catch(passed)
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const under = await next(e)
+    return await isOffered($, desk, e.props) ? drawOffer($, e, desk.plain, () => bringBack($, desk), under) : under
   })
     .catch(passed)
-  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e)))
+  on('ui.render', { component: 'StatusLine' }, async ($, e, next) => drawStatus($, e, await next(e), await lookOf($, live)))
     .catch(passed)
   on('ui.render', { component: 'AgentRow' }, async ($, e, next) => {
     const props = { ...e.props, label: labelNow(desk, e.props) }
@@ -329,11 +357,9 @@ export const register: Register = (on, options) => {
     .catch(passed)
   on('ui.render', { component: 'CommandOutput', props: { command: COMMAND } }, async ($, e, next) => await drawAnswer($, e) ?? next(e))
     .catch(passed)
-  on('ui.render', { component: 'AskUserQuestion' }, async ($, e, next) => drawQuestion($, e, desk.asking, await next(e)))
-    .catch(passed)
   on('ui.close', async ($, e, next) => {
     const done = await next(e)
-    if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => keepClosed($, true))
+    if (e.id === PANE && e.origin.kind === 'person') afterwards($, () => keepClosed($, desk, true).then(() => offer($, live)))
     return done
   }).catch(passed)
 }

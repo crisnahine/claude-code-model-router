@@ -14,7 +14,7 @@ Node.js 22.15 or later, Python 3.9 or later. None of these calls a model.
 
 ```bash
 node --experimental-strip-types --test "tests/mod/*.test.ts"     # or one file
-python3 -m unittest discover -s tests -p "test_shipped.py"       # without -p all of them, which takes long
+python3 tools/run_tests.py test_shipped                          # without a name all of them, which takes some minutes
 sh tests/mod/typecheck.sh                                        # Node.js itself sees no type error
 sh tools/bundle.sh                                               # after a change in hooks/core or classic
 python3 tools/docs_assets.py                                     # after a change to a page or the version

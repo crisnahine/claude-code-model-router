@@ -16,10 +16,11 @@ test('a model is routed around on its second model error, for a day', () => {
   assert.equal(healthOf(once, NOW).healthy('opus'), true)
   const twice = failed(once, 'opus', 'not_found_error', NOW + MINUTE)
   assert.equal(healthOf(twice, NOW + MINUTE).healthy('opus'), false)
-  assert.equal(whyOut(twice, 'opus', NOW + MINUTE), 'not_found_error') // the rest of the error is never kept
+  assert.equal(whyOut(twice, 'opus', NOW + MINUTE), "it doesn't exist, or your account can't use it (not_found_error)") // the rest of the error is never kept
   assert.equal(healthOf(twice, NOW + MINUTE + DAY).healthy('opus'), true)
   assert.equal(healthOf(ran(twice, { asked: 'opus', version: null, was: null }, 'claude-opus-5-6', 'opus', NOW + MINUTE), NOW + MINUTE).healthy('opus'), true)
   assert.equal(JSON.stringify(twice).includes('secret-name'), false)
+  assert.equal(whyOut({ opus: { until: NOW + 1, why: 'claude_code_version_too_old' } }, 'opus', NOW), 'it needs a newer Claude Code (claude_code_version_too_old)')
 })
 
 test('a model that ran as another twice is routed around and says so, and one that ran as itself again changes nothing on record', () => {
@@ -104,7 +105,7 @@ test('a redo climbs from what the last request carried, for half an hour after t
   runs = requested(runs, 'a1', { level: 'complex', model: 'opus', effort: 'high' })
   runs = ended(runs, 'a1', NOW, true)
   assert.deepEqual(runs.out, {})
-  assert.deepEqual(lastRun(runs, run().task, NOW + 29 * MINUTE), { level: 'complex', model: 'opus', effort: 'high', at: NOW })
+  assert.deepEqual(lastRun(runs, run().task, NOW + 29 * MINUTE), { level: 'complex', model: 'opus', as: 'sonnet', effort: 'high', at: NOW })
   for (const at of [NOW + 30 * MINUTE, NOW - 1]) assert.equal(lastRun(runs, run().task, at), null)
   assert.equal(lastRun(runs, 'another task', NOW), null)
   assert.equal(lastRun(runs, null, NOW), null)
@@ -149,8 +150,8 @@ test('each of as many agents as Claude Code runs at once is followed to its end'
 })
 
 test('a run that stayed on one model switched none', () => {
-  assert.deepEqual(switched(['claude-opus-5-6', 'claude-opus-5-6']), [])
-  assert.deepEqual(switched(['claude-opus-5-6', 'bad name!', null, 'claude-haiku-5-5', 'claude-opus-5-6']), ['claude-opus-5-6', 'claude-haiku-5-5'])
+  assert.deepEqual(switched(['claude-opus-5-6', 'claude-opus-5-6'], () => null), [])
+  assert.deepEqual(switched(['claude-opus-5-6', 'bad name!', null, 'claude-haiku-5-5', 'claude-opus-5-6'], () => null), ['claude-opus-5-6', 'claude-haiku-5-5'])
   // The names of one model: the provider's, the plain one that answers to it, one with its date and an alias.
   const [aws, plain, dated] = ['us.anthropic.claude-opus-5-6-v1:0', 'claude-opus-5-6', 'claude-opus-5-6-20261001']
   const family = (name: string): string | null => (name.includes('opus') ? 'opus' : null)
@@ -161,11 +162,21 @@ test('a run that stayed on one model switched none', () => {
   assert.deepEqual(switched(['claude-opus-4-0', 'claude-opus-4-20250514'], family), [])
   // Another version is another model, however it is spelled, and so is a name of another family.
   for (const name of ['claude-opus-5.5', 'claude-opus-5', 'anthropic/claude-opus-5.5', 'claude-opus-5-20260301', 'claude-opus-5-60', 'claude-haiku-5.6', 'gpt-5.6']) assert.deepEqual(switched([plain, name], family), [plain, name], name)
-  assert.deepEqual([switched(['gpt-5.6', 'gpt-5-6']), switched(['gpt-5.6', 'gpt-5.5'])], [[], ['gpt-5.6', 'gpt-5.5']])
+  assert.deepEqual([switched(['gpt-5.6', 'gpt-5-6'], () => null), switched(['gpt-5.6', 'gpt-5.5'], () => null)], [[], ['gpt-5.6', 'gpt-5.5']])
   for (const first of [[aws, plain], ['opus', plain]]) assert.deepEqual(switched([...first, 'claude-opus-5-5'], family), [first[0] === aws ? aws : plain, 'claude-opus-5-5'], first.join())
 })
 
 test('one more failure of a model that is routed around makes that no longer', () => {
   const twice = failed(failed({}, 'opus', 'not_found_error', NOW), 'opus', 'not_found_error', NOW)
   assert.equal(healthOf(failed(twice, 'opus', 'not_found_error', NOW + DAY / 2), NOW + DAY).healthy('opus'), true)
+})
+
+test('a mark that says no cause is given one in words', () => {
+  assert.equal(whyOut({ opus: { until: NOW + 1 } }, 'opus', NOW), 'calls failed with a model error')
+  assert.equal(whyOut({ opus: { until: NOW - 1 } }, 'opus', NOW), null)
+})
+
+test('a run whose call named no model leaves the record as it is', () => {
+  const marks = { opus: { fails: 1 } }
+  assert.equal(ran(marks, { asked: null, version: null, was: null } as never, 'claude-opus-5-6', 'opus', NOW), marks)
 })

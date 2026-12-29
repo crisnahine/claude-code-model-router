@@ -63,9 +63,7 @@ class Requests(unittest.TestCase):
         self.assertEqual(self.who(facts.GO, tools=False), "side")
 
     def test_a_check_needs_a_request_and_each_on_its_model(self):
-        with unittest.mock.patch.object(facts, "seen", [{"who": "A", "model": "claude-opus-5-6", "results": []},
-                                                        {"who": "A", "model": "claude-sonnet-5-6", "results": []}]):
-            ran = facts.Ran("session 1", 0, "", "")
+        ran = facts.Ran([{"who": "A", "model": "claude-opus-5-6"}, {"who": "A", "model": "claude-sonnet-5-6"}])
         self.assertTrue(ran.on("A", "claude"))
         self.assertFalse(ran.on("A", "opus"))
         self.assertFalse(ran.on("B", "opus"), "one that made no request ran on nothing")
@@ -126,11 +124,19 @@ class Runs(unittest.TestCase):
         self.claude_that("for line in sys.stdin: ask(); print(json.dumps({'type': 'result'}), flush=True)")
 
         def case(h):
-            yield "both were answered", len(h.chat("one", "two", sorts={})) == 3
+            turns = h.chat("one", "two", sorts={})
+            yield "each has its own requests", [turn.models() for turn in turns] == [["claude-opus-5-6"]] * 2
+            yield "both were answered", len(turns) == 3
             yield "and the next check runs", True
         code, out = self.play(case)
         self.assertEqual(code, 1)
         self.assertRegex(out, r"  FAIL both were answered\n    session 1: exit 0, requests \[\('main', 'claude-opus-5-6'\), \('main', .*\n  PASS and the next check runs\n")
+
+    def test_a_case_whose_plugin_was_not_installed_shows_nothing(self):
+        self.claude_that("if 'plugin' in sys.argv: sys.exit('no such marketplace')\nask()")
+        code, out = self.play(lambda h: facts.CASES["last-word"](h))
+        self.assertEqual(code, 1)
+        self.assertRegex(out, r"\n  FAIL `claude plugin marketplace add \S+` failed: no such marketplace\n$")
 
     def test_a_session_that_asked_for_nothing_or_whose_mod_did_not_load_shows_nothing(self):
         def case(h):
@@ -173,6 +179,15 @@ class Runs(unittest.TestCase):
             self.assertEqual(facts.play_all(["a", "b", "c"], 3), 1)
             self.assertEqual(facts.play_all(["a", "c"], 1), 0)
         self.assertEqual(out.getvalue(), "a: done\nb: done\nc: done\n2 of 3 facts hold. Look at: b\na: done\nc: done\n2 of 2 facts hold\n")
+
+    def test_the_longest_cases_start_first_and_every_case_runs_once(self):
+        self.assertEqual([name for name in facts.LONGEST if name not in facts.CASES], [])
+        script, began = Path(self.tmp, "each.py"), Path(self.tmp, "began")
+        script.write_text(f"import sys\nopen({str(began)!r}, 'a').write(sys.argv[1] + '\\n')\nprint(sys.argv[1])\n", encoding="utf-8")
+        with unittest.mock.patch.object(facts, "__file__", str(script)), contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(facts.play_all(list(facts.CASES), 1), 0)
+        self.assertEqual(began.read_text(encoding="utf-8").split(), [*facts.LONGEST, *(name for name in facts.CASES if name not in facts.LONGEST)])
+        self.assertEqual(out.getvalue().splitlines()[:-1], list(facts.CASES))
 
     def test_a_case_that_needs_another_temp_folder_says_so_itself(self):
         for name, folder, says in (("skill-topics", "/tmp/claude-1/s/scratchpad", True), ("allow-list", "/tmp/claude-1/s/scratchpad", False), ("skill-topics", "/tmp", False)):

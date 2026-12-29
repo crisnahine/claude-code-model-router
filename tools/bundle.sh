@@ -2,10 +2,12 @@
 # Builds plugins/model-router/scripts/router.mjs, the plain JavaScript that the settings hooks run, from classic. With --check it
 # writes nothing and fails where the committed file isn't what the source builds to. esbuild goes to a temporary folder.
 set -eu
+case $* in ""|--check) ;; *) echo "usage: sh tools/bundle.sh [--check]" >&2; exit 2 ;; esac
 root=$(cd "$(dirname "$0")/.." && pwd)
 plugin=$root/plugins/model-router
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM  # dash runs the EXIT trap at no signal of its own
 npm install --ignore-scripts --prefix "$work" --no-save --no-package-lock --no-audit --no-fund esbuild@0.28.2 >/dev/null
 # From the plugin's folder, so the paths in the comments are the same on every machine. Its tsconfig.json extends a file that isn't in
 # the repository, so esbuild goes without.

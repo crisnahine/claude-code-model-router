@@ -45,6 +45,33 @@ def anchors(text: str) -> set:
     return found
 
 
+# What docs/ARCHITECTURE.md names that no code of the plugin holds, and why.
+NOT_IN_CODE = {
+    "clear-words": "a case of tools/facts.py, which spells it with `_`",
+    "clear-words-later": "the same",
+    "ultrathink": "a word of the person's, which the code has in patterns alone",
+}
+
+
+def strip_words(code: str) -> str:
+    """TypeScript without its comments and without the words of a text that has more than one."""
+    def left(found: re.Match) -> str:
+        text = found[0]
+        if text.startswith("/"):
+            return " "
+        return text if " " not in text else " ".join(re.findall(r"\$\{([^}]*)\}", text)) if text.startswith("`") else "''"
+    return re.sub(r"/\*.*?\*/|//[^\n]*|'(?:\\.|[^'\\\n])*'|\"(?:\\.|[^\"\\\n])*\"|`(?:\\.|[^`\\\n])*`", left, code, flags=re.S)
+
+
+def code_of(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    return strip_words(text) if path.suffix == ".ts" else re.sub(r"(?m)^\s*#.*$", "", text)
+
+
+def stands(name: str, code: str) -> bool:
+    return re.search(rf"(?<![\w-]){re.escape(name)}(?![\w-])", code) is not None
+
+
 class DocsAssets(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -105,6 +132,13 @@ class DocsAssets(unittest.TestCase):
         self.assertEqual(sorted({name for name in ids if ids.count(name) > 1}), [])
         self.assertEqual([target for target in re.findall(r'href="#([^"]*)"', site) if target not in ids], [])
 
+    def test_every_settings_snippet_on_a_page_is_json(self):
+        found = {(page, text) for page in self.pages() for found in re.findall(r"(?ms)^[ \t]*```json\n(.*?)^[ \t]*```|`(\{[^`]*\})`|'(\{[^'`]*\})'", (ROOT / page).read_text(encoding="utf-8")) for text in found if text}
+        self.assertGreater(len(found), 8)
+        for page, text in sorted(found):
+            with self.subTest(page=page, text=text):
+                json.loads(text)
+
     def test_every_path_of_this_repository_in_code_exists(self):
         # A command to run, or a file named in backticks. A page about the user's own project names `.claude/`, which isn't here.
         missing = []
@@ -128,11 +162,26 @@ class DocsAssets(unittest.TestCase):
         self.assertEqual({path.name for path in (ROOT / "bench").glob("*.*")} - set(re.findall(r"`([\w.]+)`", told)), {"README.md"})
 
     def test_each_function_that_the_architecture_page_places_in_a_file_is_there(self):
-        page, plugin = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8"), ROOT / "plugins/model-router"
+        page = (ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8")
         placed = re.findall(r"`([A-Za-z]+)` in `(\w+\.ts)`", page)
         self.assertGreater(len(placed), 10)
-        self.assertEqual([f"{name} in {file}" for name, file in placed
-                          if not any(re.search(rf"\b{name}\b", path.read_text(encoding="utf-8")) for path in plugin.rglob(file))], [])
+        self.assertEqual([f"{name} in {file}" for name, file in placed if not any(stands(name, code_of(path)) for path in PLUGIN.rglob(file))], [])
+
+    def test_each_name_on_the_architecture_page_stands_in_the_source(self):
+        """A single word in backticks is a file here, or stands in the plugin's code outside of comments and sentences."""
+        page = without_fences((ROOT / "docs/ARCHITECTURE.md").read_text(encoding="utf-8"))
+        names = {name.replace("()", "").lstrip("/") for name in re.findall(r"`([^`\s<]+)`", page)}
+        self.assertGreater(len(names), 250)
+        code = "\n".join(code_of(path) for path in sorted(PLUGIN.rglob("*")) if path.suffix in (".ts", ".sh", ".json") and ".test." not in path.name and "evals" not in path.parts)
+        files = [path.relative_to(ROOT).parts for path in [*ROOT.glob("*"), *ROOT.glob("tools/*"), *ROOT.glob("tests/mod/*"), *ROOT.glob("plugins/*"), *PLUGIN.rglob("*")]]
+        paths = {"/".join(parts[at:]) for parts in files for at in range(len(parts))}
+        gone = {name for name in names if not stands(name, code) and name.rstrip("/") not in paths}
+        self.assertEqual(sorted(gone - {*NOT_IN_CODE}), [], "docs/ARCHITECTURE.md names what the source doesn't have")
+        self.assertEqual(sorted({*NOT_IN_CODE} - gone), [], "NOT_IN_CODE lists a name that the page or the source took up again")
+
+    def test_a_name_in_a_comment_or_a_sentence_is_none_of_the_code(self):
+        code = strip_words("/** Calls `gone`. */\nconst kept = 'a-key' // gone\nconst url = 'http://x' + \"it's gone\" + `${told} gone`\n/* gone\n gone */ type Kind = { field: 1 }\n")
+        self.assertEqual([name for name in ("gone", "kept", "a-key", "told", "Kind", "field", "kep") if stands(name, code)], ["kept", "a-key", "told", "Kind", "field"])
 
     def test_the_performance_page_counts_the_hooks_of_a_tool_call(self):
         hooks = json.loads((ROOT / "plugins/model-router/hooks/hooks.json").read_text(encoding="utf-8"))["hooks"]
@@ -178,6 +227,16 @@ class DocsAssets(unittest.TestCase):
         named = set(re.findall(r"\bassets/([\w.-]+\.\w+)", (ROOT / "site/index.html").read_text(encoding="utf-8")))
         self.assertLess({"logo-mark.svg", "works.svg"}, named)
         self.assertEqual([name for name in named if not (ROOT / "docs/assets" / name).exists()], [])
+
+    def test_each_chart_of_a_round_is_on_a_page(self):
+        pages = "\n".join(path.read_text(encoding="utf-8") for path in (ROOT / "README.md", *(ROOT / "docs").glob("*.md"), ROOT / "site/index.html"))
+        left = [path.name for path in (ROOT / "docs/assets").glob("bench-*.svg") if f"assets/{path.name}" not in pages]
+        self.assertEqual(left, [], "the first page shows this chart of the newest round alone, so take the older one out")
+
+    def test_no_file_among_the_assets_is_left_over(self):
+        places = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "plugins/model-router/README.md", *(ROOT / "docs").glob("*.md"), ROOT / "site/index.html", *(ROOT / "tools").glob("docs_*.py")]
+        text = "\n".join(path.read_text(encoding="utf-8") for path in places)
+        self.assertEqual([path.name for path in sorted((ROOT / "docs/assets").iterdir()) if path.name not in text], [])
 
     def test_no_flag_that_a_reader_types_from_the_site_breaks_after_its_hyphens(self):
         page = (ROOT / "site/index.html").read_text(encoding="utf-8")
@@ -267,6 +326,9 @@ class DocsAssets(unittest.TestCase):
     def test_a_link_url_with_an_ampersand_is_escaped_once(self):
         self.assertIn('<a href="https://example.com/?a=1&amp;b=2">x</a>', docs_assets.md_html("[x](https://example.com/?a=1&b=2)"))
 
+    def test_bold_words_of_an_answer_are_bold_on_the_site(self):
+        self.assertEqual(docs_assets.md_html("choose **Default** in `a**b**`"), "choose <strong>Default</strong> in <code>a**b**</code>")
+
     def test_a_heading_inside_a_code_fence_stays_in_its_answer(self):
         faq = "# FAQ\n\n## First?\nSee below.\n\n```md\n## Not a question\n```\n\n## Second?\nYes.\n"
         self.assertEqual(docs_assets.faq_entries(faq), [("First?", "See below. ```md ## Not a question ```"), ("Second?", "Yes.")])
@@ -319,6 +381,14 @@ class BrokenInputs(unittest.TestCase):
                    "docs/README.md", docs_assets.CARDS_END)
 
 
+    def test_an_input_that_isnt_there(self):
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(docs_assets, "ROOT", Path(tmp)), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(docs_assets.main(["--check"]), 1)
+        self.assertEqual(err.getvalue().count("\n"), 1, err.getvalue())
+        self.assertIn("plugin.json", err.getvalue())
+
+
 def cited_tests(page: str) -> set:
     """The tests a page names: a Python one by its name in code, a Node.js one as Node "its title"."""
     return ({t.rsplit(".", 1)[-1] for t in re.findall(r"`([\w.]+)`", page) if t.rsplit(".", 1)[-1].startswith("test_")}
@@ -328,9 +398,12 @@ def cited_tests(page: str) -> set:
 def defined_tests() -> set:
     python = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests").glob("*.py")))
     node = "\n".join(p.read_text(encoding="utf-8") for p in sorted((ROOT / "tests" / "mod").glob("*.test.ts")))
+    table = (ROOT / "tests" / "mod" / "readers.test.ts").read_text(encoding="utf-8")
+    [made] = re.findall(r"^  test\(`([^`$]*)\$\{name\}`", table, re.M)
     titles = re.findall(r"""^test\((?:'((?:\\.|[^'\\])*)'|"((?:\\.|[^"\\])*)"|`([^`]*)`)""", node, re.M)
     return (set(re.findall(r"^\s*def (test\w*)\(", python, re.M))
-            | {(a or b or c).replace("\\'", "'").replace('\\"', '"') for a, b, c in titles})
+            | {(a or b or c).replace("\\'", "'").replace('\\"', '"') for a, b, c in titles}
+            | {made + name.replace("\\'", "'") for name in re.findall(r"^  \{ name: '((?:\\.|[^'\\])*)'", table, re.M)})
 
 
 class CitedTests(unittest.TestCase):
@@ -408,6 +481,7 @@ class Diagrams(unittest.TestCase):
         self.assertGreater(len(named), 4)
         self.assertIn("classic", named)
         self.assertEqual([name for name in sorted(named) if not (PLUGIN / name).exists()], [])
+        self.assertIn("With a person: status line and pane.", " ".join(words), "all that the mod shows only to a person at the prompt")
 
 
 if __name__ == "__main__":

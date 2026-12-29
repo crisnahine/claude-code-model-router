@@ -263,7 +263,7 @@ def diagram_two_paths() -> str:
     out.append(lines(52, 276, ["Primary path. Gives Claude the guide, holds each spawn",
                                "to your rules and each request to your limits. Chooses",
                                "your conversation's model with session_routing. Answers",
-                               "/model-router. With a person: status line, pane, check."], "mut", 13, 19))
+                               "/model-router. With a person: status line and pane."], "mut", 13, 19))
     out.append(card(478, 92, 410, 256, rx=12, cls="faint", sw=0))
     out.append(text(498, 120, "Settings hooks: hooks/hooks.json", "ink b", 14.5))
     out.append(chip_row(498, 130, ["SessionStart", "UserPromptSubmit", "PreToolUse"], 11.5))
@@ -288,7 +288,7 @@ def diagram_two_paths() -> str:
     title = "Two control paths, one router"
     label = ("Claude Code engine events, such as prompt.attachment, agent.spawn, tool.call, turn.step and turn.complete, reach the mod, "
              "hooks/router.ts. It gives Claude the guide, holds each spawn to your rules and each request to your limits, chooses your conversation's model where session_routing is on, and answers "
-             "/model-router, also in claude -p. With a person at the prompt it shows the status line and the pane and runs the session check. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
+             "/model-router, also in claude -p. With a person at the prompt it shows the status line and the pane. Settings hooks in hooks/hooks.json (SessionStart, UserPromptSubmit, "
              "UserPromptExpansion, PreToolUse, PostToolUse, PostToolUseFailure, SubagentStart, SubagentStop, PostModelSwitch, Stop) are the "
              "fallback where mods are blocked. scripts/hook.sh runs the same router with Node.js, through classic, or, where Node.js is missing or fails, "
              "scripts/guard.sh, which holds only max_tier and min_tier. Beside the mod they end at once, but for one that notes that a session started and, under max_tier, one that tells of a hook of type agent on a stronger model. Both paths run "
@@ -387,7 +387,7 @@ def diagram_stop_checks() -> str:
 @dataclasses.dataclass(frozen=True)
 class Snapshot:
     """Everything `build` reads, taken once: the plugin's version, its release date and its Claude Code floor, the
-    rule Claude reads for choosing a model, and the text of every page it rewrites."""
+    guide Claude reads for choosing a model, and the text of every page it rewrites."""
     version: str
     released: str
     claude_code: str
@@ -430,7 +430,7 @@ def md_link(target: str) -> str:
 
 def md_html(s: str) -> str:
     s = esc(s)
-    s = re.sub(r"`([^`]+)`", r"<code>\1</code>", s)
+    s = re.sub(r"`([^`]+)`|\*\*([^*`]+)\*\*", lambda m: f"<code>{m.group(1)}</code>" if m.group(1) else f"<strong>{m.group(2)}</strong>", s)
     return re.sub(r"\[([^\]]+)\]\(([^)]+)\)", lambda m: f'<a href="{attr(md_link(html.unescape(m.group(2))))}">{m.group(1)}</a>', s)
 
 
@@ -535,7 +535,12 @@ def main(argv: list) -> int:
         # Anything else, `--help` included, would otherwise write every file.
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    problems = palette_problems() + sync(build(snapshot()), bool(argv))
+    try:
+        inputs = snapshot()
+    except (OSError, ValueError) as exc:
+        print(f"can't read what the pages are built from: {exc}", file=sys.stderr)
+        return 1
+    problems = palette_problems() + sync(build(inputs), bool(argv))
     for p in problems:
         print(p, file=sys.stderr)
     return 1 if problems else 0

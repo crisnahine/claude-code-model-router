@@ -8,8 +8,11 @@ declare module 'claude-code' {
       routes: {
         cap?: string
         floor?: string
+        ignored?: string // a minimum above the limit, which doesn't hold
         session?: { model: string; effort?: string }
         plain?: true
+        colorless?: true // NO_COLOR is set, so Claude Code draws a terminal without color
+        still?: true // Claude Code's own setting asks for less motion, which a picture in an app doesn't hear of
         // The models from the weakest up, with the work each one gets, or why it gets none.
         rungs?: { name: string; work?: string; out?: string; retry?: true }[]
         // `why` is a few plain words, and `reason` the router's own. The rest is known once the agent has run.
@@ -17,6 +20,7 @@ declare module 'claude-code' {
       }
       // The session's agents, as they were last read.
       board: {
+        load?: number // when the load of the mod began that wrote it
         model?: string // the session's own
         on?: string // what its conversation runs on in place of that
         routing?: boolean
@@ -37,32 +41,38 @@ declare module 'claude-code' {
           tokens?: number
           started?: number
           ms?: number // how long its runs took
+          runs?: number // how many, where a message woke it
+          rests?: [from: number, to: number][] // when it was idle between them. `started` is later than its first start by that long
         }[]
-        // The agents that ended before those, by what they ran on and how they ended.
-        past?: { status: string; model?: string; count: number; usd: number; isOpen?: true }[]
+        // The agents that ended before those, by the hour they ended in, what they ran on and how they ended.
+        past?: { at?: number; status: string; model?: string; count: number; usd: number; isOpen?: true }[]
         old?: string[] // the agents of cleared conversations that Claude Code still lists
       }
-      // The agents behind the board's `past`, each with the row it had and what it added there. A message can wake one, also after the mod
-      // was loaded again.
+      // The agents behind the board's `past`, each with the row it had, what it added there and where its call went. The pane lists those of an
+      // hour that the person opens, and a message can wake one, also after the mod was loaded again.
       gone: {
         row: PluginState['model-router']['board']['agents'][number]
         past: NonNullable<PluginState['model-router']['board']['past']>[number]
+        route?: PluginState['model-router']['routes']['routes'][string]
       }[]
       // What each agent had used as it was last counted, by its id.
       counted: Record<string, { tokens: Readonly<Record<string, number>>; usd: number | null; noPrice: boolean; plan: boolean }>
       // The type of each workflow's agent, by its id, and of each agent that went on across a clear.
       types: Record<string, string>
-      // What Claude Code tells of the session only once: the model that a resume put it on, with the person's own, its effort, whether it is
-      // a teammate's in a pane, and in a terminal the project's advisor that it started with, null for none.
-      session: { resumed?: { on: string; own?: string }; own?: string | null; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null }
-      // What the person has seen in this session, which a reload of the mod would show again: the session check, by the session it asked,
-      // and the notices of its start.
-      asked: { session: string }
+      // What Claude Code tells of the session only once, such as the model a resume put it on beside the person's own. `isMate`: a teammate in a pane.
+      // `advisor`: the project's that a terminal started with, null for none. `isFreed`: the person gave the choice of the model back.
+      // `ids`: the version that each model's name ran on here, as the answers told.
+      session: { resumed?: { on: string; own?: string }; own?: string | null; logo?: string | null; typed?: string | null; flagged?: unknown; isFreed?: boolean; isMate?: boolean; advisor?: string | null; ids?: Record<string, string> }
+      // The notices that the person has read in this session, which a reload of the mod would show again.
       noticed: { lines: string[] }
       // What CLAUDE_CODE_WEB_SEARCH_MODEL said before an agent's search was held, null where it was unset, and what the mod set it to until the search is over.
       search: { was: string | null; set: string } | null
-      // The agent the person unfolded in the pane.
-      unfolded: { id: string | null }
+      // The agent and the group of earlier ones that the person opened in the pane, and the failed and stopped ones they have seen.
+      unfolded: { id: string | null; group?: string | null; seen?: string[] }
+      // Whether the person closed the pane in this window.
+      closed: { isClosed: boolean }
+      // The look of the pane that the person chose in this session, over which values of the option, and whether it could not be saved there.
+      look: { on: string; over: string[]; isHeld?: true }
     }
   }
 }

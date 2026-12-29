@@ -31,6 +31,7 @@ What each file does:
 | :-- | :-- |
 | `run.py` | Runs tasks under configurations with `claude -p`, grades each run and appends one JSON row per run to `--out`. `--help` lists its options. |
 | `analyze.py` | Writes `docs/BENCHMARKS.md` from the rows it is given. It stops at a row it can't trust, such as one of another `schema` or a second row of one run, and names the file. |
+| `all_rounds.py` | The start of that page: the newest results in words, and the table of all rounds. |
 | `regrade.py` | Grades rows again after a change to a task's check alone, or after a check broke for a cause that has passed ([Grading again](#grading-again)). |
 | `simulate.py` | Reads made-up studies by the page's rule and counts how often it is wrong. The page names those rates. No paid call. |
 | `rowfile.py`, `quality.py` | What the others share: how a results file is written and read, and what a run left beyond its check, such as the tests it broke. |
@@ -58,11 +59,11 @@ That one command counts the newest round's records by the round's own rule and w
 
 For a new round:
 
-1. Put its `runs.csv`, `RULES.md`, `FROZEN.json`, `rule.py`, `read.py`, `conf.py` and `recount.py` in a folder like `everyday/`. `tools/won.py` stops where no `FROZEN.json` has the commit that the round's page names. No script here writes `runs.csv`: [its fields](#the-everyday-round) come from `rows/` and `aside/` in the round's results folder.
-2. Give it a page of its own like [the newest round's][bench], with the same marks, and add it to `PAGES` in `tools/docs_pages.py`. Its name has the model of the sessions and no version of the plugin, such as `docs/BENCHMARK_OPUS_5.6.md`. Where a page has that name already, the day the round ran goes behind it, as in [the first one on Opus 5.6](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md). The page of the round before keeps its name, its figures and its charts.
+1. Put its `runs.csv`, `RULES.md`, `FROZEN.json`, `rule.py`, `read.py`, `conf.py` and `recount.py` in a folder like `everyday/`. `tools/won.py` stops where no `FROZEN.json` has the commit that the round's page names. The [fields](#the-everyday-round) of `runs.csv` come from `rows/` and `aside/` in the round's results folder. Of the scripts that wrote a `runs.csv` only `agents/publish.py` is here, and it fits that round alone. Give the folder a test like `tests/test_bench_always.py`, which holds the page to what `recount.py` prints and each field of `runs.csv` to the values it may have.
+2. Give it a page of its own like [the newest round's][bench], with the same marks, and add it to `PAGES` in `tools/docs_pages.py`. Its name has the model of the sessions and no version of the plugin, such as `docs/BENCHMARK_OPUS_5.6.md`. Where a page has that name already, the day the round ran goes behind it, as in [the first one on Opus 5.6](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md). The page of the round before keeps its name, its figures and the charts it shows. Delete the two `-saving-` charts of that round in `docs/assets`, since only the newest round has its own on the first page.
 3. Change `hand` in `bench/headline.json`: the round, its kinds of work, the words for the requests on the first page, and the figures that no record gives. `setting` is the value of `session_routing` that ran, as the round's `RULES.md` has it. `ran` is what every page says of the build that ran. Once the round is on record as won for the sorting that goes out (`python3 tools/won.py --renew <its page>`), that build is no longer an earlier version, and `tests/test_won.py` fails until `ran` says so. Then write: "The measured build sorted prompts as this version does." If the round ran at `always`, add: "`auto` sorts the same way where it acts." `rule_public` is where the rule stood before the first paid run, and since when. `in_short` has short names for requests on the first page, for the sentence on those that no side solved.
-4. Add a row for the round before to the table in `_empty_page()` of `bench/analyze.py`. Older rounds are typed there by hand.
-5. Run the command. It names what still goes to the round before: a link in a line with the new figures, or the command in the main README. It also names each sentence that is no longer true. Rewrite such a sentence on every page, in `_empty_page()`, and in `hand` of `bench/headline.json`: `round.words.llms` has the line for `site/llms.txt`, and `claims` has each sentence with what it needs, by a name from `facts()` in the tool.
+4. Add a row for the round before to the table in `bench/all_rounds.py`. Older rounds are typed there by hand.
+5. Run the command. It names what still goes to the round before: a link in a line with the new figures, or the command in the main README. It also names each sentence that is no longer true. Rewrite such a sentence on every page, in `bench/all_rounds.py`, and in `hand` of `bench/headline.json`: `round.words.llms` has the line for `site/llms.txt`, and `claims` has each sentence with what it needs, by a name from `facts()` in the tool.
 6. Read what is typed by hand, since no check does:
    - on the round's page, all from "Before you quote this" on
    - in [the strategy](../docs/STRATEGY.md#still-open), what is still open
@@ -70,6 +71,33 @@ For a new round:
    - on this page, the first table and the parts on each round's folder
    - on the other pages, the links that `grep -rn BENCHMARK_ README.md docs plugins site` finds
    - in `.gitattributes`, the two lines on `everyday/`, which a new folder needs too
+
+The `loop.py` of a round starts its sessions with `run.py`. Copy one from an older round and take the underscore off seven names: `message_usd`, `transcript_messages`, `stamped`, `uncopyable`, `LIMIT_MESSAGE`, `NETWORK_MESSAGE` and `ACCOUNT_MESSAGE`. `run.py` keeps the old names for the rounds on record.
+
+What `tools/headline.py` asks of a round's `recount.py` depends on the kind of round.
+
+**On work with agents** it runs `recount.py json`, as `agents/recount.py` has it. That prints one JSON object, worked out by the round's own rule, with at least these keys:
+
+| Key | What it holds |
+| :-- | :-- |
+| `base`, `of`, `least` | The tasks that count for the cost, how many were planned, and the fewest that the rule needs. |
+| `whole` | All tasks with a run on every side, those too that never count for the cost. |
+| `why` | The reasons why the round isn't won, and empty for one that is. The tool looks for `too few`, `fewer in fable` and `fewer in opus`. |
+| `said` | The sentences of the reading by their first word. The first under `VERDICT` goes on the pages. |
+| `solved`, `until` | For each side, the runs solved, and the dollars until each task was solved. |
+| `costs` | For `fable`, `opus` and `cross`: the `word` of the rule, and `ratio` and `dollars`, each as the mean with its lower and upper limit. `ratio` is null where fewer than two tasks count. |
+
+**On single requests** it reads `runs.csv` by itself and imports `recount.py` for the rule. So that file must give these names, as `always/recount.py` does. Without a `compare` in it, all but `reading` are taken from `rule.py`.
+
+| Name | What it is |
+| :-- | :-- |
+| `until_solved(usd, solved, plain)` | What a run counts for, where a failed one pays for a run on Opus too. |
+| `compare(pairs)` | From two costs for each task, the one to compare with first: `ratio` and `dollars` as above, `all` for the sums, and `word`. |
+| `quality(tasks)` | From two lists of solved or not for each task: `worse`, the most that the second side may solve less often, and `word`. |
+| `most(hits, of)`, `limits(values)` | The upper limit of a share, and a mean with its two limits. |
+| `LESS`, `LEAST`, `WORST`, `_word(pairs)` | The word for a lower cost, the fewest tasks, the most that a side may solve less often, and the word for some pairs alone. |
+| `reading()` | The reading as text. Its lines that start with `VERDICT`, `COST`, `QUALITY` or `ALWAYS` go on the round's page. |
+| `difference(tasks)`, `MORE` | Only if the rule has them: the difference in solved runs with its limits, and the word for a higher cost. |
 
 The figures of [the round in a Fable session](#the-round-in-a-fable-session) have names that start with `fable`. They come from `fable/runs.csv`, and `hand.fable` names that round. Those of [the round on work with agents](#the-round-on-work-with-agents) start with `agents`. They come from `agents/recount.py`, and `hand.agents` has the round and its words.
 
@@ -127,7 +155,7 @@ The two `plain` ones get the prompt a user would type. `"judged": true` marks a 
 
 - `env`: variables of the run's environment.
 - `model`: its session model, in place of `--model`.
-- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another. With the plugin it then takes `high` at most, unless it is a fork or the plugin's `agent_effort` is `session`.
+- `effort`: the session's effort, passed as `--effort`. A subagent takes it only when it runs on the session's model and nothing sets another. With the plugin it then takes `high` at most, unless it is a fork or `agent_effort` in your `model-router.json` is `session`.
 - `"prompt": "plain"`: the brief alone.
 - `patch`: a list of `{"file", "old", "new"}` replacements in this configuration's copy of the plugin, with `file` relative to `plugins/model-router`. Each `old` must be in its file exactly once, or nothing runs. It needs `"plugin": true`.
 
@@ -217,7 +245,7 @@ Most fields say what they are. These need a word:
 | `agent_calls` | Each Agent call: the agent, the model and effort it named, and the model it ran on. |
 | `agent_costs` | Spend by agent type at list price, from the transcripts. `agent_cost_gap_usd` is Claude Code's total minus those parts. |
 | `routed`, `redos` | Each call the router counted, with its level, and how many were redos. |
-| `router_told` | What the router told the main conversation. |
+| `router_told` | `work` where the router told the main conversation that nothing had checked an agent's work. |
 | `tests_broken` | Shipped tests that passed before the run and fail after it, but for those the brief names. |
 | `visible_pass`, `silent_wrong` | Whether the tests that the brief names pass, and whether a failed run passes them. |
 | `diff_stats` | The size of the change. |
@@ -238,13 +266,13 @@ Where every configuration solves nearly every run, a WIN is a cost result and sa
 python3 bench/regrade.py bench/results/*.jsonl --tasks review-three-changes
 ```
 
-This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs.
+This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left. The end of the output counts the rows that had today's grade already. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs.
 
 ## Adding a task
 
 Make `tasks/<id>/` with:
 
-- `task.json`: `class` (one of `run.CLASSES`), `brief` and `revision`. Raise `revision` whenever a change could change a run's outcome. A stricter check alone may keep it, once every row on record at that revision was graded again with the new check and kept its result.
+- `task.json`: `class`, `brief` and `revision`. The class is one of `run.CLASSES`. The tasks of the everyday and always rounds have three more, `build`, `debugging` and `review`, so a copy of one in `tasks/` needs another. Raise `revision` whenever a change could change a run's outcome. A stricter check alone may keep it, once every row on record at that revision was graded again with the new check and kept its result.
 - `repo/`: the files the run starts from.
 - `check.py <workdir> <answer-file>`: exits 0 when solved and 1 when not.
 - `solution/`: the right answer, laid over `repo/`.
@@ -253,15 +281,22 @@ Make `tasks/<id>/` with:
 
 In an answer folder, `answer.txt` is the reply and `remove.txt` lists files to delete. `python3 -m unittest test_bench`, from `tests/`, grades every one of them, and `repo/` as shipped, which must fail.
 
+While no row of a task is on record, a change to its check needs no new `revision`.
+
 Rules for a check:
 
 - It gives the same grade every time, and names what is wrong in the last line it prints. End it with `passcheck.finish(ok, reason)`.
-- It reads a JSON answer with `passcheck.answer` or `passcheck.finding`, with fixed keys, so a list of guesses fails.
+- It asks for fixed keys in a JSON answer, so a list of guesses fails, and takes a file with a byte order mark. `passcheck.answer` and `passcheck.finding` read an object that way. A check whose answer is a list reads it by itself, with `utf-8-sig`.
 - It exits 2 only by raising, which means that the check itself broke. So it never catches `Exception`.
-- It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer.
+- It runs the work's code in a child, through `passcheck.probe`, since that code could exit 0 for the check. A probe never holds the answer. It writes its result as the last thing and ends with `os._exit(0)`, so nothing that the work prints as it exits can come after it.
+- When a check or a shipped test ends, so does what it started, but for a process that took a group of its own.
 - `passcheck.tests_pass` runs a shipped test, and fails when the run changed, removed or hid it.
+- A review reads its findings with `passcheck.findings` and counts them with `passcheck.match`, from its tables of defects and decoys. A finding counts within 2 lines of a defect.
+- `passcheck.changes` names the files that a run changed or added, but for those it may change and those that tools leave, such as `.pytest_cache`.
 
-A task with a `generate.py` has its files written by it, the same bytes on every system. `reviewgen.py` does that for two of the reviews.
+A row keeps a hash of what graded it (`run.check_hash`). It covers the task's folder but for `wrong/`, `right/`, `task.json` and `generate.py`, and the scripts beside the tasks that checks load. A new file counts by itself. A new script that only writes tasks goes into `run.TASK_WRITERS`, which leaves it out.
+
+A task with a `generate.py` has its files written by it, the same bytes on every system. `reviewgen.py` does that for two of the reviews. Change the generator and run it again, never the files that it writes: `GeneratedTasks` in `tests/test_bench.py` runs each one in a copy and compares.
 
 A review's shipped code can hold a real defect that nobody seeded. Three checks list theirs in `ALSO_REAL`, where a finding is neither needed nor stray. `ReviewKeys` in `tests/test_bench.py` makes each one happen, so a new entry needs its proof there.
 
@@ -293,7 +328,7 @@ The first four were built to tell a small model from a strong one. No published 
 | `FROZEN.json` | The hashes that the rule, the scripts, the tasks and Claude Code had before the first paid run. Every row carries the first three. |
 | `tasks/` | The two tasks that aren't in `bench/tasks/`, about 135 KB. The other 15 are there. |
 
-The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule and the tasks still match theirs.
+The transcripts aren't published. The scripts differ from the hash in `FROZEN.json` in 4 lines that named folders of one machine. The rule still matches its hash, and so do all briefs, all files that a task starts from and the two checks in `tasks/`. The checks in `bench/tasks/` have changed since. `run.check_hash` also covers more files now, so `--grade` says of every run that its check has changed.
 
 To run it again you need a Mac, Claude Code 2.1.358 in `~/.local/share/claude/versions/`, and a clone whose history has the commit `1c24e3d5`. The proofs can't run inside your home folder, so copy the scripts out of it:
 

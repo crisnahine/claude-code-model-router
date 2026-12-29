@@ -1,17 +1,9 @@
-// The session check: whether the main conversation runs on a setup the registry recommends for planning and delegating, and the
-// question that offers one.
+// What the main conversation runs on: the effort it starts at, and whether the registry recommends that setup for planning and delegating.
 import { isOlder } from './ids'
-import { above, capped, DEFAULT_EFFORT, EFFORTS, isEffort, step } from './levels'
+import { capped, DEFAULT_EFFORT, isEffort, step } from './levels'
 import { PRECEDENCE } from './lists'
 import type { Setup } from './setup'
 
-const HEADER = 'Model Router' // the question's chip takes 12 characters at most
-const AGAIN = 'Ask again next session'
-const NEVER = "Don't ask again (/model-router check on brings this back)"
-
-/** One answer to a question: what picking it switches, the line to show once that is done, and the question it leads to. */
-export type Option = { label: string; family?: string; model?: string; effort?: string; check?: 'off'; done?: string; then?: Question }
-export type Question = { question: string; header: string; options: Option[] }
 /** What the main conversation runs on. */
 export type Running = { model: string; effort: string | null; recommended: boolean }
 
@@ -63,66 +55,4 @@ export const titled = (name: string): string => name.charAt(0).toUpperCase() + n
 export function setupsText({ input: { config: { session } } }: Setup): string {
   const familiesAt = (effort: string): string => [...session].filter(([, floor]) => floor === effort).map(([family]) => titled(family)).join(' or ')
   return [...new Set(session.values())].map((effort, i) => `${familiesAt(effort)} at ${effort}${i ? '' : ' effort'} or higher`).join(', ')
-}
-const named = (family: string, effort: string | null): string => `${titled(family)}${effort ? ` at ${effort}` : ''}`
-export const nowOn = (family: string, effort: string | null): string => `This session is now on ${named(family, effort)}.`
-const remarks = (...found: (string | false | null)[]): string => {
-  const kept = found.filter(remark => !!remark)
-  return kept.length ? ` (${kept.join(', ')})` : ''
-}
-
-/** The efforts a session on `family` may pick: from its lowest recommended one up to maxEffortLevel, or the one that is fixed. */
-function effortsFor(setup: Setup, family: string): string[] {
-  const { lists } = setup
-  const [floor, cap] = [setup.input.config.session.get(family)!, lists.effortCap(family, setup.runsAs(family)) ?? 'max']
-  const isFixed = !!lists.lockedEffort || isPinned(setup)
-  const fixed = startEffort(setup, family)
-  return EFFORTS.filter(effort => step(effort) >= step(floor) && step(effort) <= step(cap) && (!isFixed || effort === fixed))
-}
-
-type Offer = Omit<Option, 'label'> & { family: string; efforts: string[] }
-
-/** The choice of `name` with the question about its effort, or null when it can't run here at a recommended one. */
-function offer(setup: Setup, current: string, name: string, flag: string | null, isKept: boolean): Offer | null {
-  const efforts = effortsFor(setup, name)
-  if (!efforts.length || !setup.permitted().has(name)) return null
-  const [id, runs] = [setup.runsAs(name), startEffort(setup, name, flag)]
-  const isUsual = startsAtDefault(setup, id, name)
-  // A saved level may be for another version than the one that `/model` brings.
-  const isSure = !!id || !!setup.lists.lockedEffort || isPinned(setup) || !setup.lists.savedEffort(name, null)
-  const picks = efforts.map((effort, i): Option => ({
-    label: effort + remarks(!i && 'Recommended', isUsual && effort === DEFAULT_EFFORT && "Claude Code's default", effort === 'max' && 'this session only'),
-    done: nowOn(name, effort),
-    ...(isSure && effort === runs ? {} : { effort }),
-  }))
-  const choice = { family: name, ...(name === current ? {} : { model: name }), efforts }
-  if (picks.length === 1) { // the dialog pads a single option with Yes and No, so one effort goes with the model
-    const { label: _, ...only } = picks[0]!
-    return { ...choice, ...only }
-  }
-  return { ...choice, then: { header: HEADER, options: picks,
-    question: `Which effort for ${titled(name)}? ${isKept ? 'Claude Code keeps this model and effort as your default for new sessions.' : 'This model and effort are for this session, and the model only until you close the app.'}` } }
-}
-
-/** The question for a session that starts on `model` at `effort`, below the recommended setups; null to ask nothing. `locked`:
- *  managed settings own the option, so it doesn't offer to turn itself off. max_tier caps subagents and not the session, so it
- *  leaves nothing out here. `isKept`: Claude Code keeps what is picked for new sessions, as it does in a terminal and in no app. */
-export function question(setup: Setup, model: string, effort: string | null,
-  { flag = null, locked = false, isKept = true }: { flag?: string | null; locked?: boolean; isKept?: boolean } = {}): Question | null {
-  const { reg, input: { config } } = setup
-  const now = running(setup, model, effort)
-  if (!now || now.recommended) return null
-  const offers = [...config.session.keys()].map(name => offer(setup, now.model, name, flag, isKept)).filter(found => found !== null)
-  if (!offers.length) return null
-  const strongest = reg.strongest(offers.map(found => found.family))
-  const options = offers.map(({ efforts, ...choice }, i): Option => {
-    const floor = config.session.get(choice.family)!
-    return { ...choice, label: titled(choice.family) + remarks(!i ? 'Recommended' : choice.family === strongest && 'the strongest model',
-      above(floor, DEFAULT_EFFORT) && `at ${floor} effort${efforts.length > 1 ? ' or higher' : ''}`) }
-  })
-  const again: Question = { question: 'Ask about this again?', header: HEADER, options: [{ label: AGAIN }, { label: NEVER, check: 'off' }] }
-  return {
-    question: `This session is on ${named(now.model, now.effort)}, below the setups Model Router recommends for planning and handing out work. Which model should it run on?`,
-    header: HEADER, options: [...options, { label: `Stay on ${named(now.model, now.effort)}`, ...(locked ? {} : { then: again }) }],
-  }
 }

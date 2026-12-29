@@ -4,7 +4,7 @@
 
 # Model Router documentation
 
-Model Router is a Claude Code plugin. On Claude Code's default settings it runs ordinary requests on Sonnet and keeps Opus for hard work. It also helps Claude choose a model for each agent, inside the limits you set. New here? Start with the [README](../README.md) and the [questions](FAQ.md). For what it costs and solves, read [the newest benchmark](BENCHMARK_OPUS_5.6.md).
+Model Router is a Claude Code plugin. On the default settings of [most accounts](GUIDE.md#session-routing) it runs ordinary requests on Sonnet and keeps Opus for hard work. It also helps Claude choose a model for each agent, inside the limits you set. New here? Start with the [README](../README.md) and the [questions](FAQ.md). For what it costs and solves, read [the newest benchmark](BENCHMARK_OPUS_5.6.md).
 
 <!-- Cards, written by tools/docs_assets.py from PAGES in tools/docs_pages.py. -->
 <table>

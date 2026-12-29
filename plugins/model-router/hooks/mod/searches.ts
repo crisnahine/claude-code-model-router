@@ -1,10 +1,13 @@
 // A web search is a request of its own that no `turn.step` hears. Claude Code reads its model from a variable as the search begins, and without
 // one takes the agent's own, whatever the agent's requests are held to. So under `max_tier` the variable names a model inside while an agent searches.
-import type { EngineInterface } from 'claude-code'
+import type { EngineInterface, ToolCallResult } from 'claude-code'
 import { PRECEDENCE } from '../core/lists'
+import { noSearch, unheldSearch } from '../core/steps'
+import type { Hold } from '../core/steps'
 import { isDict } from '../core/text'
 import { look } from './live'
 import type { Live } from './live'
+import { topmost } from './machine'
 import { capOf, heldBy, hold, modelOf } from './requests'
 
 // The variable is the whole process's and outlives this load of the mod, so what it said before is kept where the next load finds it.
@@ -27,7 +30,7 @@ export function inLine<T>({ searches }: Live, change: () => Promise<T>): Promise
 export async function inSettings($: EngineInterface, live: Live, name: string): Promise<{ says: string | undefined; isKnown: boolean }> {
   await look($, live)
   const files = PRECEDENCE.map(source => live.seen.settings[source])
-  const says = files.map(file => (isDict(file) && isDict(file.env) ? file.env[name] : undefined)).find(value => value !== undefined && value !== null)
+  const says = topmost(live.seen, ({ env }) => (isDict(env) ? env[name] ?? undefined : undefined))
   return { says: says === undefined ? undefined : String(says), isKnown: files.every(isDict) }
 }
 
@@ -43,16 +46,30 @@ async function without($: EngineInterface, kept: Kept | null): Promise<string | 
   return kept && kept.set === now ? kept.was : now ?? null
 }
 
-/** The model an agent's search is to run on, or null where it may run as it is. What managed settings name stays. No request of the agent was held yet where
- *  the one that asked for the search went out before the limit did, so there its own model tells, and one that nothing tells counts as the strongest. */
-async function modelFor($: EngineInterface, live: Live, agentId: string | undefined, was: string | null): Promise<string | null> {
+/** What becomes of the variable for an agent's search: it names this model, since without that the search runs above the cap (`isOver`) or under the floor,
+ *  it stays as it is, or no model inside is open and the search is refused. */
+type Change = { to: string; isOver: boolean } | 'stays' | 'refused'
+
+/** What managed settings name stays. Where the lists close each model inside to what the variable names, the agent's own can still be one: `inherit`. */
+async function changeFor($: EngineInterface, live: Live, agentId: string | undefined, was: string | null): Promise<Change> {
   const named = was?.trim()
   const isNamed = !!named && named.toLowerCase() !== 'inherit'
-  const { held: last, first } = heldBy(live, agentId)
-  const model = isNamed ? named : last === undefined ? first ?? await modelOf($, agentId) ?? '' : null
-  const held = model === null ? last : await hold($, live, { model, first: null, sent: null, again: false })
+  const holdOf = (model: string): Promise<Hold> => hold($, live, { model, first: null, sent: null, again: false })
+  const theirs = isNamed ? await holdOf(named) : null
   const policy = live.seen.settings.policy as { env?: Record<string, unknown> } | undefined
-  return held && 'model' in held && !(isNamed && policy?.env?.CLAUDE_CODE_WEB_SEARCH_MODEL) ? held.model : null
+  if (isNamed && (!theirs || policy?.env?.CLAUDE_CODE_WEB_SEARCH_MODEL)) return 'stays'
+  if (theirs && 'model' in theirs) return { to: theirs.model, isOver: theirs.isOver }
+  // No request of the agent was held yet where the one that asked for the search went out before the limit did. A model that nothing tells counts as the strongest.
+  const { held: last, first } = heldBy(live, agentId)
+  const own = last === undefined ? await holdOf(first ?? await modelOf($, agentId) ?? '') : last
+  if (!own) return theirs ? { to: 'inherit', isOver: true } : 'stays'
+  return 'model' in own ? { to: own.model, isOver: own.isOver } : 'refused'
+}
+
+/** Sets the variable, once what it said before is kept, and says whether it is set. */
+async function write($: EngineInterface, kept: Kept): Promise<boolean> {
+  await $.state.set(KEPT, kept)
+  return !('deny' in await $.env.set('CLAUDE_CODE_WEB_SEARCH_MODEL', kept.set))
 }
 
 async function putBack($: EngineInterface, live: Live, kept: Kept | null): Promise<void> {
@@ -75,20 +92,25 @@ export async function giveBackLast($: EngineInterface, live: Live): Promise<void
 
 /** Runs an agent's search inside `max_tier`. Any other that begins meanwhile runs on that model too: the main conversation's, or that of an agent
  *  held to another one, which is inside the limits as well. */
-export async function heldSearch<T>($: EngineInterface, live: Live, agentId: string | undefined, run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-  if (!capOf(live)) return run()
+export async function heldSearch($: EngineInterface, live: Live, agentId: string | undefined, run: () => Promise<ToolCallResult>, signal?: AbortSignal): Promise<ToolCallResult> {
+  const cap = capOf(live)
+  if (!cap) return run()
   const { searches } = live
-  const isHeld = await inLine(live, async () => {
+  const outcome = await inLine(live, async (): Promise<'held' | 'stays' | 'refused' | 'unheld'> => {
     const was = await without($, searches.kept)
-    const model = await modelFor($, live, agentId, was)
-    if (model === null) return false
-    const kept = { was, set: model }
-    await $.state.set(KEPT, kept)
-    if ('deny' in await $.env.set('CLAUDE_CODE_WEB_SEARCH_MODEL', model)) return false
+    const change = await changeFor($, live, agentId, was)
+    if (typeof change === 'string') return change
+    const kept = { was, set: change.to }
+    if (!await write($, kept).catch(() => false)) {
+      await $.state.set(KEPT, searches.kept).catch(() => {})
+      return change.isOver ? 'unheld' : 'stays'
+    }
     Object.assign(searches, { kept, open: searches.open + 1 })
-    return true
-  }).catch(() => false)
-  if (!isHeld) return run()
+    return 'held'
+  }).catch(() => 'stays' as const)
+  if (outcome === 'refused') return { deny: noSearch(cap) }
+  if (outcome === 'unheld') return { deny: unheldSearch(cap) }
+  if (outcome === 'stays') return run()
   let isOver = false
   const over = async (): Promise<void> => {
     if (isOver) return

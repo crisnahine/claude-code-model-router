@@ -2,17 +2,23 @@
 
 <p align="center"><b>Opus for the hard work. Sonnet for the rest. No typing <code>/model</code> all day.</b></p>
 
-Model Router is a free Claude Code plugin that switches models for you. On Claude Code's default, Opus 5.6 at `medium` effort, ordinary requests run on Sonnet, which costs half as much per token.
+Model Router is a free Claude Code plugin that switches models for you. On Opus 5.6 at `medium` effort (how much Claude thinks), Claude Code's default on [most accounts](docs/GUIDE.md#session-routing), ordinary requests run on Sonnet, which costs half as much per token.
 
-**It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
-
-**Install it** in Claude Code, in a terminal or VS Code:
+**1. Install it** in Claude Code, in a terminal or VS Code:
 
 ```text
 /plugin install model-router --marketplace crisnahine/claude-code-model-router
 ```
 
-**Nothing to set if you never changed Claude Code's default**, Opus 5.6 at `medium` effort. There `session_routing`, which is at `auto`, sorts your prompts. If you saved a model or an effort above `medium`, or have another default, set it to `always` in `/config` ([VS Code, desktop app](docs/GUIDE.md#configuration)). In a conversation that is already open, type `/clear` first. No setting goes above your session's own model. Sonnet works at its own effort, also where yours is higher. With `off` your own conversations stay as they are.
+In a terminal, if you paste it, press `y`, then Enter on **Install for you**. VS Code asks the same two things. If the install ends by asking for `/reload-plugins`, run that. In the desktop app you [install it another way](docs/GUIDE.md#install-update-and-uninstall).
+
+**2. Nothing to set if you never changed Claude Code's default** and it is Opus 5.6 at `medium` effort ([not on every account](docs/GUIDE.md#session-routing)). If you saved a model or an effort above `medium`, or have another default, set `session_routing` to `always` in `/config`: type its name in the search there ([VS Code, desktop app](docs/GUIDE.md#configuration)).
+
+**3. See it work.** Type `/clear`, since a conversation that already had an answer keeps your model. Then ask for something ordinary, such as "List every TODO in this project." A line in the chat says: "This conversation runs on Sonnet: ordinary work." If none comes, `/model-router` says why.
+
+Your conversation never runs on a stronger model than your session's own. A session is one run of Claude Code. With `session_routing` at `off` your own conversations stay as they are.
+
+**It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` (one request, no chat) in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 
 <!--block chart-saving-->
 
@@ -25,15 +31,15 @@ Model Router is a free Claude Code plugin that switches models for you. On Claud
 
 <!--/block-->
 
-**What "won" means.** The same tasks ran with the plugin and on Opus alone. By [a rule fixed before the first paid run][rule], the plugin must cost less, on the average task and in dollars. It may solve fewer runs, but not provably fewer, and at most <!--f allowed-->10 in 100<!--/f--> fewer also with bad luck. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. With bad luck that could be <!--f worse-->2.9 in 100<!--/f--> fewer, which the rule allows.
+**What "won" means.** The same tasks ran with the plugin and on Opus alone. By [a rule fixed before the first paid run][rule], the plugin must cost less, on the average task and in dollars. It may solve fewer runs, if chance could explain the gap. Even counted with bad luck, the gap may be no more than <!--f allowed-->10 in 100<!--/f--> runs. With bad luck it solves <!--f worse-->2.9 in 100<!--/f--> fewer than Opus alone, which the rule allows.
 
-**Two ways to count.** The first figure, <!--f saved-->25% less<!--/f-->, counts each task the same. The second, <!--f saved_all-->16% less<!--/f-->, adds up the dollars, where a dear task counts for more. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
+**Two ways to count.** The first figure, <!--f saved-->25% less<!--/f-->, counts each task the same. The second, <!--f saved_all-->16% less<!--/f-->, adds up the dollars, so a costly task counts for more. Costs are at list price, and an unsolved run is charged one more run on Opus alone. [See every task][every task], or [read this before you quote us][doubts].
 
 The figures hold for the models named. We measure again when Claude has a new one, or we change a part that won. Model Router had won [the round before](docs/BENCHMARK_OPUS_5.6_2026-12-26.md) too, with an earlier build and on other tasks.
 
 ## What a request costs
 
-Five of the <!--f tasks-->48<!--/f--> tasks, the first of each kind by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->84<!--/f--> to <!--f words_to-->220<!--/f--> words, and nearly all name the pages that say what is right. The price is the cost until solved: the mean of <!--f each-->4<!--/f--> runs, where each unsolved one is charged one more run on Opus alone. <!--f requests_unsolved-->No side solved the lanes; a run there cost $1.24, $1.33 and $0.54.<!--/f-->
+Here are five of the <!--f tasks-->48<!--/f--> tasks. For each kind of work we took the first by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->84<!--/f--> to <!--f words_to-->220<!--/f--> words, and nearly all name the pages that say what is right. The price is the cost until solved: the mean of <!--f each-->4<!--/f--> runs, where each unsolved one is charged one more run on Opus alone. <!--f requests_unsolved-->No side solved the request to build lanes, in the table below. A run of it cost $1.24 on Opus alone, $1.33 with Model Router and $0.54 on plain Sonnet.<!--/f-->
 
 <!--block requests-->
 
@@ -80,7 +86,7 @@ By a rule fixed before the first paid run that is a win: it cost less in the Fab
 What speaks against it:
 
 - **The tasks don't show that you need Fable.** Plain Opus 5.6 solved them too, for <!--f agents_plain_opus_bill-->$45.89<!--/f-->.
-- **The plugin had met these tasks.** We had widened a line of the text by which Claude picks models, after reading sessions on them. So the round doesn't tell what it saves on other work.
+- **The plugin had met these tasks.** Before the round we had read sessions on these tasks, and then changed the plugin's guide for Claude in one line. So the round doesn't tell what it saves on other work.
 - **`xhigh` with the plugin is no saving against plain `medium`.** In [the earlier round on Fable](docs/BENCHMARK_FABLE_5.2.md), with an earlier version, a task cost <!--f fable_medium-->44% less<!--/f--> at `medium` and <!--f fable_xhigh-->70% less<!--/f--> at `xhigh`, each against the same effort without the plugin. But with it at `xhigh` the work cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at `medium` (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->).
 
 [Read this before you quote it](docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md#before-you-quote-this).
@@ -88,11 +94,11 @@ What speaks against it:
 ## What it is like to use
 
 - **You type as before.** No command, no model to pick.
-- **You see when it leaves your model.** A line in the chat says: "This conversation runs on Sonnet: ordinary work." The status line then names the model too. Until such a line comes, your session's own model answers. `/model-router` says which one it is now.
-- **You have the last word.** Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with `/model`. Your pick stands for that session, until you type `/model-router on`. In an app, choosing the model that your session already has [is no pick](docs/GUIDE.md#what-comes-before-session-routing). With `always`, a new session sorts your prompts again. In a terminal `/model` also saves your pick for new sessions, and `auto` leaves those alone until you choose the default there.
+- **You see when it leaves your model.** A line in the chat says so, and the status line then names the new one. Until such a line comes, your session's own model answers. `/model-router` says which one it is now.
+- **You have the last word.** Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with `/model`. Your pick stands for that session, until you type `/model-router on`. In an app, choosing the model that your session already has [is no pick](docs/GUIDE.md#what-comes-before-session-routing). With `always`, a new session sorts your prompts again. In a terminal, `Enter` in the `/model` list and `/model <name>` also save your pick for new sessions. `auto` leaves such sessions alone, until you choose **Default** in that list. Press `s` in that list to switch for this session only.
 - **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model, and not in `claude -p`. `always` acts in [nearly every session](docs/GUIDE.md#session-routing), unless you pick a model for it. In a Sonnet session hard work then stays on Sonnet, and in a Fable session it goes to Opus.
 - **A higher effort stays with your own model.** In a session at `xhigh`, ordinary work runs on Sonnet at Sonnet's own effort: `medium`, or the level you saved for it.
-- **In the desktop app** a model that you chose before the first prompt is no pick, since the app doesn't tell the plugin of it. Name it in that prompt: "Use fable for this."
+- **In the desktop app** a model that you chose before the first prompt doesn't count as picked, since the app doesn't tell the plugin of it. Name it in that prompt: "Use fable for this."
 - **If the sorting fails,** your session's own model does the work.
 
 ## Why not just use Sonnet?
@@ -146,7 +152,7 @@ When nothing names a model for an agent, it runs on your session's, in an Opus s
 - **A second try gets more:** your session's model, more effort, or a stronger model that you allow.
 - **Five agents come with it.** `scout` and `verifier` run on Haiku, `implementer` on Sonnet, and `architect` and `reviewer` on Opus.
 
-A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the model it ran on, why, and what it cost. It opens by itself in a wide terminal, and elsewhere with `/model-router view`.
+A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the model it ran on, why, and what it cost. It opens with each session, and in a narrow terminal with the button above the prompt. Its **look** button goes through [five pictures](docs/GUIDE.md#the-looks).
 
 ## Change it, or turn it off
 
@@ -155,10 +161,10 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
 | See what your agents cost and, with `session_routing` on, which models answered you | `/model-router usage` |
-| Turn all of it off for this session | `/model-router off` |
+| Turn all of it off until the next `/clear` or session | `/model-router off` |
 | Leave your own conversations alone | Set `session_routing` to `off` |
 | Turn all of it off for good | Set `routing_mode` to `off` |
-| Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router` |
+| Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router`. If you turned it on for single projects, [one more command](docs/GUIDE.md#install-update-and-uninstall) |
 
 The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
 
@@ -180,7 +186,7 @@ Two reasons for doubt: we measured our own plugin, and Claude wrote the tasks. T
 - `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
 - Mods, which are plugin code that runs inside Claude Code. Where your organization blocks them, `session_routing` does nothing, [less works](docs/GUIDE.md#where-mods-are-blocked), and you need Node.js 18 or later.
 
-This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began. CI also checks it on 2.1.355. In the desktop app you [install it another way](docs/GUIDE.md#install-update-and-uninstall).
+This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began. CI also checks it on 2.1.355.
 
 ## More
 
@@ -189,7 +195,7 @@ This version was checked on 2.1.358, the newest Claude Code in the terminal, VS 
 Found a bug, or have a question? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues).
 
 <p>
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.3.3"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.4.0"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="24" alt="Claude Code 2.1.355 or later"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="24" alt="license: Apache-2.0"></a>
 </p>

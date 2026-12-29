@@ -5,7 +5,7 @@ import { SLOWDOWN } from './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import type { Raw } from '../../plugins/model-router/hooks/core/world.ts'
 
-const { folderOf, isSame, joined, overrideOf, parsed, pathIn, serverOf, slashed, under, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { folderOf, hookModels, isSame, joined, overrideOf, parsed, pathIn, serverOf, slashed, under, upTo, worldOf } = await import('../../plugins/model-router/hooks/core/world.ts')
 const { Setup } = await import('../../plugins/model-router/hooks/core/setup.ts')
 const { routeCall } = await import('../../plugins/model-router/hooks/core/call.ts')
 
@@ -43,6 +43,22 @@ test('the user\'s own pin stands beside the one a project replaces it with', () 
   const { from } = world({ env: { [PIN]: 'claude-haiku-5-5' }, settings: { user: { env: { [PIN]: 'claude-opus-5-5' } }, project: { env: { [PIN]: 'claude-haiku-5-5' } } } })
   assert.deepEqual([...from(at).pins], [['opus', 'claude-haiku-5-5']])
   assert.deepEqual([...from(at).ownPins], [['opus', 'claude-opus-5-5']])
+})
+
+test('a word in ANTHROPIC_DEFAULT_MODEL that Claude Code passes over names no model, wherever it is set', () => {
+  const NAME = 'ANTHROPIC_DEFAULT_MODEL'
+  const named = (how: Parameters<typeof world>[0]) => {
+    const made = world(how)
+    const { isNamed, ownNames } = made.from(at)
+    return [isNamed, [...ownNames], (made.theirs.session ?? []).map(({ key }) => key)]
+  }
+  for (const word of ['default', 'inherit', 'opusplan', 'haiku', 'Haiku', ' haiku ', 'opusplan[1m]']) {
+    const env = { [NAME]: word }
+    for (const how of [{ env }, { env, settings: { user: { env } } }, { env, settings: { policy: { env } } }, { env, settings: { project: { env } } }]) assert.deepEqual(named(how), [false, [], []], JSON.stringify(how))
+    assert.equal(named({ env: { ANTHROPIC_MODEL: word } })[0], true, word)
+  }
+  for (const word of ['opus', 'best', 'claude-haiku-5-5']) assert.deepEqual(named({ env: { [NAME]: word } }), [true, [word], []])
+  assert.deepEqual(named({ env: { [NAME]: 'fable' }, settings: { project: { env: { [NAME]: 'fable' } } } }), [true, [], [NAME]])
 })
 
 test('a server is told from another by its provider and its address, and the name it gets says no address', () => {
@@ -121,6 +137,18 @@ test('what a project sets counts as its own only where nothing higher sets it', 
   assert.deepEqual(world({ settings: { project: { env: chain.env } } }).theirs, {}) // the session runs without it
 })
 
+test("the variable that has a page read is a project's only where it is the one that counts", () => {
+  const [OLD, HAIKU] = ['ANTHROPIC_SMALL_FAST_MODEL', 'ANTHROPIC_DEFAULT_HAIKU_MODEL']
+  const of = (env: Record<string, string>, mine: object = {}, project: object = env) => world({ env, settings: { user: { env: mine }, project: { env: project } } }).theirs
+  const file = '.claude/settings.json'
+  assert.deepEqual(of({ [OLD]: 'claude-opus-5-6' }), { pages: { key: OLD, model: 'claude-opus-5-6', file } })
+  assert.deepEqual(of({ [HAIKU]: 'claude-opus-5-6' }), { pages: { key: HAIKU, model: 'claude-opus-5-6', file } })
+  assert.deepEqual(of({ [OLD]: 'claude-haiku-5-5', [HAIKU]: 'claude-opus-5-6' }).pages, { key: OLD, model: 'claude-haiku-5-5', file }, 'the older name goes first')
+  assert.deepEqual(of({ [OLD]: 'claude-haiku-5-5', [HAIKU]: 'claude-opus-5-6' }, { [OLD]: 'claude-haiku-5-5' }, { [HAIKU]: 'claude-opus-5-6' }).pages, undefined, "the person's own counts")
+  assert.deepEqual(of({}, {}, { [OLD]: 'claude-opus-5-6' }), {}, 'the session runs without it')
+  assert.deepEqual(of({ CLAUDE_CODE_AUTO_MODE_MODEL: 'claude-opus-4-8' }), { checks: { model: 'claude-opus-4-8', file } })
+})
+
 test('an env that is no map leaves its source unread, and a number or a boolean in one counts as its text', () => {
   const pins = (project: object) => sorted(world({ env: { [MODEL]: 'haiku' }, settings: { project } }).around.projectPins)
   assert.deepEqual([pins({ env: 'x' }), pins({ env: null }), pins({}), pins({ env: {} })], [[MODEL], [MODEL], [], []])
@@ -190,15 +218,14 @@ test('a path from a shell or a tool of Windows reads as the project\'s own', () 
 
 test('an option left as it is, blank or misspelled keeps its default, and a cap weaker than the floor wins', () => {
   const of = (options: object, switched: string | null = null) => world({ options: { ...options }, switched }).options
-  const { mode, savedMode, delegation, sessionCheck, verifyGate, cap, floor, sessionFamily } = of({})
-  assert.deepEqual({ mode, savedMode, delegation, sessionCheck, verifyGate, cap, floor, sessionFamily },
-    { mode: 'auto', savedMode: 'auto', delegation: 'off', sessionCheck: 'off', verifyGate: true, cap: null, floor: null, sessionFamily: null })
-  const odd = of({ routing_mode: 'x', delegation: '', session_check: 5, max_tier: 'none', min_tier: '${user_config.min_tier}', verify_gate: 'x' })
-  assert.deepEqual([odd.mode, odd.delegation, odd.sessionCheck, odd.cap, odd.floor, odd.verifyGate], ['auto', 'off', 'off', null, null, true])
+  const { mode, savedMode, verifyGate, cap, floor, sessionFamily } = of({})
+  assert.deepEqual({ mode, savedMode, verifyGate, cap, floor, sessionFamily },
+    { mode: 'auto', savedMode: 'auto', verifyGate: true, cap: null, floor: null, sessionFamily: null })
+  const odd = of({ routing_mode: 'x', max_tier: 'none', min_tier: '${user_config.min_tier}', verify_gate: 'x' })
+  assert.deepEqual([odd.mode, odd.cap, odd.floor, odd.verifyGate], ['auto', null, null, true])
   assert.deepEqual(['no', '0', 'Off', 'false', 'yes'].map(verify_gate => of({ verify_gate }).verifyGate), [false, false, false, false, true])
-  assert.equal(of({ delegation: 'strict' }).delegation, 'off', 'a choice of 0.2.9')
-  const set = of({ routing_mode: ' OFF ', delegation: 'On', session_check: ' ASK ', max_tier: ' Opus ', min_tier: 'sonnet', verify_gate: false }, 'auto')
-  assert.deepEqual([set.mode, set.savedMode, set.delegation, set.sessionCheck, set.cap, set.floor, set.verifyGate], ['auto', 'off', 'on', 'ask', 'opus', 'sonnet', false])
+  const set = of({ routing_mode: ' OFF ', max_tier: ' Opus ', min_tier: 'sonnet', verify_gate: false }, 'auto')
+  assert.deepEqual([set.mode, set.savedMode, set.cap, set.floor, set.verifyGate], ['auto', 'off', 'opus', 'sonnet', false])
   assert.deepEqual([of({ max_tier: 'haiku', min_tier: 'opus' }), of({ min_tier: 'haiku' })].map(({ floor, floorIgnored }) => [floor, floorIgnored]), [[null, 'opus'], [null, null]])
   assert.equal(of({ max_tier: 'claude-opus-7' }).cap, null, 'only a name /config lists')
 })
@@ -256,4 +283,11 @@ test('what a project\'s files hold is weighed in linear time, however much it is
     for (const end of ['x', '\n x']) serverOf({ env: new Map([['ANTHROPIC_BASE_URL', `http://x${part.repeat(200_000 / part.length)}${end}`]]), settings: EMPTY })
     assert.ok(process.cpuUsage(start).user < 500_000 * SLOWDOWN, `a server of ${part}`)
   }
+})
+
+test('the models that hooks of a settings file name are found, whatever else stands there', () => {
+  const agent = { type: 'agent', model: 'opus' }
+  assert.deepEqual(hookModels({ Stop: [{ hooks: [agent, { type: 'prompt', model: 'haiku' }, { type: 'command', model: 'fable' }, { type: 'agent' }] }] }), ['opus', 'haiku'])
+  assert.deepEqual(hookModels({ Stop: 'x', PreToolUse: [{ hooks: agent }, null, { hooks: [null, agent] }] }), ['opus'])
+  for (const odd of [null, 'x', [agent], { Stop: agent }]) assert.deepEqual(hookModels(odd), [])
 })

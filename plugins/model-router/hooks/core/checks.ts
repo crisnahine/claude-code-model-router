@@ -378,7 +378,7 @@ function placed(group: Group | undefined): Group | undefined {
 }
 
 /** The first check in a command line, down to 3 shells inside shells. */
-export function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | null {
+function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | null {
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? []
   if (isWindows(where.root)) for (const command of commands) command.words = command.words.map(word => (BACKSLASHED.test(word) ? word.replaceAll('\\', '/') : word))
   const waits = commands.map(({ words }) => words[0]).lastIndexOf('wait')
@@ -406,9 +406,6 @@ export function checkIn(line: string, where: Where, posix: boolean, deep = 0): C
   }
   return first
 }
-
-/** Whether a line runs a check whatever was changed. A script that is one only since it was changed can be what rewrote other files. */
-export const isCheckAnyway = (line: string, where: Where, posix: boolean): boolean => checkIn(line, { ...where, changed: new Set() }, posix) !== null
 
 /** A call that was refused, never began or was cut off. */
 const REFUSED = /^(?:Permission (?:to use |for this (?:tool use|action) )|The user doesn't want to |This command requires approval|PreToolUse:\S+ hook error|<tool_use_error>|\[Tool call |Exit code 137\n(?:[^]*\n)?\[Request interrupted )/
@@ -455,7 +452,7 @@ const plain = (output: string): string =>
   (output.length > 40_000 ? `${output.slice(0, 20_000)}\n${output.slice(-20_000)}` : output).replace(/\u001B\[[\d;?]*[A-Za-z]/g, '').replaceAll('\r\n', '\n').replace(OWN, '')
 
 /** Whether a check's result says that nothing was checked. */
-export function neverRan({ commands, at, isLost }: Check, output: string, isError = false): boolean {
+function neverRan({ commands, at, isLost }: Check, output: string, isError = false): boolean {
   if (REFUSED.test(output)) return true
   const text = plain(output)
   const says = (list: readonly RegExp[], shown = text): boolean => list.some(one => one.test(text)) && !RAN.test(shown)
@@ -667,12 +664,24 @@ function showsPass(check: Check, output: string): boolean {
 }
 /** Whether a check that came back without an error leaves open how it went: it still runs, or its exit code is lost or can be that of a line
  *  without it, and its output doesn't show that it passed. */
-export const isOpen = (check: Check, output: string): boolean => BACKGROUND.test(output) || ((check.isLost || check.isElse) && !showsPass(check, output))
-/** The id of the background run that a result tells of. */
-export const backgroundOf = (output: string): string | null => BACKGROUND.exec(output)?.[1] ?? null
-/** Whether what an agent read of such a run's output file shows that the check ended and passed. Claude Code closes the file with the
- *  exit code, and its Read tool numbers the lines. */
-export function hasPassed(check: Check, read: string): boolean {
+const isOpen = (check: Check, output: string): boolean => BACKGROUND.test(output) || ((check.isLost || check.isElse) && !showsPass(check, output))
+/** What a finished command says of the check in it. `away`: the id of its run where it goes on in the background, so nothing shows yet how it went.
+ *  `isAnyway`: it is a check whatever was changed. A script that is one only since it was changed can be what rewrote other files. */
+export type Verdict = { check: Check; isPassed: boolean; away: string | null; isAnyway: boolean }
+/** Null where the line runs no check, or where its result says that nothing was checked. */
+export function verdictOn(line: string, { tool, output, isError = false }: { tool: string; output: string; isError?: boolean | undefined }, where: Where): Verdict | null {
+  const isPosix = tool === 'Bash'
+  const check = checkIn(line, where, isPosix)
+  if (!check || neverRan(check, output, isError)) return null
+  return { check, isPassed: !isError && !isOpen(check, output), away: BACKGROUND.exec(output)?.[1] ?? null, isAnyway: checkIn(line, { ...where, changed: new Set() }, isPosix) !== null }
+}
+/** Whether an agent's check settles the work before it. One that failed for the agent whose work it checks doesn't, since Claude has only that agent's
+ *  word on it. Nor does one that the agent leaves running, until it reads that it passed. */
+export const settles = ({ isPassed, away }: Verdict, hasChanged: boolean): boolean => isPassed || (!hasChanged && !away)
+/** Whether an agent that looked at `named` and read `read` there saw that its check in the background, the run `id`, ended and passed. Claude Code
+ *  closes the output's file with the exit code, and its Read tool numbers the lines. */
+export function sawPass(check: Check, id: string, named: string, read: string): boolean {
+  if (!named.includes(`${id}.output`)) return false
   const text = plain(read).replace(/^ *\d+\t/gm, '')
   const codes = [...text.matchAll(/^\[(?:exited with code (\d+)|killed)\]$/gm)].map(([, code]) => code)
   const own = text.replace(/^\[exited with code 0\]$/gm, '')

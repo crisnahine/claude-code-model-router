@@ -29,19 +29,31 @@ export type Sent = Meant & {
   given: { subagent_type?: unknown; name?: unknown; model?: unknown; effort?: unknown; description?: string } // as Claude made the call, with the agent's own name, and of its description a redo's mark alone
   cap?: string // the max_tier it went out under
   note?: string // what Claude reads beside the result
+  isTold?: true // its brief has the principle
+  takenBy?: string // the agent that has started and can be of this call
   agentId?: string // of a call in the background
   ranAs?: string // what that one said it would run on
 }
 /** Checks an agent left running in the background, by the id that names the output file, each with when it started. */
 export type Away = Readonly<Record<string, { check: Check; at: number }>>
-/** How an agent's last run ended. `isEmpty`: with no word of its own, which proves nothing of its model. `hasChanged`: that run or one before it changed the project's files.
- *  `isToldMoved`: Claude is told that it moved outside the limits. `stopped`: what Claude reads where the router stopped it for that,
- *  `stays` the model of one that never ran inside, on which a message would wake it, and `strayed` where it ran outside them to its end.
- *  `sent`: what its call went out with, where that was above the cap. */
-export type End = { at: number; ran: { model: string; effort: string | null; level: string | null } | null; answered: boolean; isEmpty?: true; hasChanged?: true; isToldMoved?: true; stopped?: string; stays?: string; strayed?: string; sent?: Pick<Sent, 'asked' | 'cap'>; away?: Away }
+/** How an agent's last run ended. */
+export type End = {
+  at: number
+  ran: { model: string; effort: string | null; level: string | null; isMoved?: true } | null
+  answered: boolean
+  isEmpty?: true // with no word of its own, which proves nothing of its model
+  hasChanged?: true // that run or one before it changed the project's files
+  isToldMoved?: true // Claude is told that it moved outside the limits
+  stopped?: string // what Claude reads where the router stopped it for that
+  names?: readonly string[] // the models its runs were on, that of the last one behind the others
+  strayed?: string // what Claude reads where it ran outside them to its end
+  by?: string // the one model, by its version, that every answer of that run came from
+  sent?: Pick<Sent, 'asked' | 'cap'> // what its call went out with, where that was outside them
+  away?: Away
+}
 /** A teammate, by the type it was started as. Claude Code lists it as running also while it waits for work. */
 type Mate = { type: string; isWorking: boolean }
-/** `other` where only a session's start has named the model: of `opusplan` it says Sonnet in plan mode too, where that runs Opus (measured on 2.1.358). */
+/** `other` where only a session's start has named the model: in plan mode `opusplan` and `haiku` run another than it says (measured on 2.1.358). */
 export const OPUSPLAN = 'opusplan'
 export type Session = {
   book: Book
@@ -57,9 +69,9 @@ export type Session = {
   ends: Readonly<Record<string, End>> // by agent
   mates: Readonly<Record<string, Mate>> // by agent
   shell: ShellLine | null // the last line about files that agents' shells changed
-  stood: { at: string; rule?: string | null } | null // the message the conversation ended with at the last prompt, and the rule that stood above it
+  stood: { at: string; rule?: string | null } | null // the message the conversation ended with at the last prompt, and the mark of the guide that stood above it
   process: string | null // the Claude Code it runs in
-  brought: readonly string[] // what Claude was told with that prompt, beside a rule
+  brought: readonly string[] // what Claude was told with that prompt, beside a guide
 }
 type Shared = { marks: Servers; told: number } // `told`: when a person was last told that the mod isn't running
 

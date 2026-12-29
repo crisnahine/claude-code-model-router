@@ -1,8 +1,7 @@
 // Where an agent ends whose call the user's rule `route: false` leaves as it came: the mod still holds each of its requests to the user's limits.
-import { closedName, endsOn, isChanged, mayHold, mayRise, routeCall } from './call'
+import { closedName, mayHold, mayRise, routeCall } from './call'
 import type { Call, Routed } from './call'
-import { builtInModel, movedText, runsAs, SESSION, surelyDecided } from './claude'
-import { bare } from './ids'
+import { builtInModel, movedText, runsAs, SESSION, surelyDecided, unrankedText } from './claude'
 import type { Setup } from './setup'
 import { holdStep } from './steps'
 import { plain } from './text'
@@ -16,7 +15,7 @@ const ANY = 'a-name-no-family-has'
 /** What the limits make of such an agent's requests, which ask for `model` where Claude Code has said it. Null for any other call, on the settings
  *  hooks' path, which holds no request, and where the agent runs as its call says. */
 export function sparedRun(setup: Setup, call: Call, { facts, decision }: Routed, model?: string): Spared | null {
-  const { reg, input: { parent, sessionModel, layers, isAliasOnly, options: { cap, floor } } } = setup
+  const { reg, input: { parent, layers, isAliasOnly, options: { cap, floor } } } = setup
   if (decision.because?.kind !== 'spared' || isAliasOnly || !(cap || floor)) return null
   const found = surelyDecided(reg, facts, setup.settings(), call.toolInput.model)
   // The family stands in a whole ID, since a setting that moves its alias is weighed already.
@@ -24,7 +23,7 @@ export function sparedRun(setup: Setup, call: Call, { facts, decision }: Routed,
   // Where nothing tells the model, what all that it may be come to is sure all the same. Under Fable, Explore runs on Opus or on Fable.
   const asks = named ? [named] : (builtInModel(reg, facts) === null ? ['opus', 'fable'] : [...reg.names, ANY]).map(name => (name === ANY ? name : `claude-${name}`))
   const ends = asks.map(asked => {
-    const from = reg.family(asked) ?? setup.placed(asked, bare(asked) === bare(sessionModel))
+    const from = setup.known(asked)
     const held = holdStep(setup, { layers, theirs: {}, around: call }, { model: asked, first: null, sent: null, again: false })
     if (!held || 'answer' in held) return { from, to: held ? null : from, isMoved: !!held }
     const moves = setup.byVariable()
@@ -52,28 +51,34 @@ export type End = Pick<Decision, 'level' | 'model' | 'effort' | 'reason'> & {
   isLeast: boolean // the agent may run at more than `effort`
 }
 
-/** The model whose alias the call goes out on though the lists leave it open in no form that is sure to start it here, null where there is none. */
-function unreached(setup: Setup, call: Call, { facts, decision, answer }: Routed): string | null {
-  const family = decision.model || decision.was
-  const goes = answer?.model ?? surelyDecided(setup.reg, facts, setup.settings(), call.toolInput.model)?.name
-  return family && bare(goes) === family && family !== setup.own() && setup.permitted().has(family) && !setup.isReached(family) ? family : null
+/** What moves the call off the model that the decision names, as the end of its reason; '' where nothing does. */
+function wayOf(setup: Setup, { facts, decision: { action }, answer, ends, orElse, mayStay }: Routed): string {
+  if (action === 'deny') return ''
+  const { reg, named, input: { parent } } = setup
+  const goes = action === 'rewrite' && answer?.model
+  const other = orElse && !mayStay ? setup.mayMove(ends!) : null
+  if (other) {
+    const to = other.to === undefined ? other.end : `${unrankedText(reg, other.to)}${named().runs.has(ends!) ? `, counted as ${other.end}` : ''}`
+    return `; ${goes ? `the call goes out as ${goes}, and ` : ''}modelOverrides runs one version of ${ends} on ${to}`
+  }
+  const runs = movedText(reg, facts, goes || parent)
+  const isLeft = surelyDecided(reg, facts, setup.settings(), answer?.dropModel ? null : goes || facts.toolInput.model)?.name === SESSION
+  return runs && goes ? `; the call goes out as ${goes}${runs}` : runs && isLeft ? `; its conversation runs ${plain(parent!)}${runs}` : ''
 }
 
 function oneEnd(setup: Setup, call: Call, routed: Routed): End {
-  const { decision, answer } = routed
+  const { decision, answer, ends, mayStay } = routed
   const { action, level, effort } = decision
   const [spared, most, top] = [sparedRun(setup, call, routed), mayHold(setup, call, routed), mayRise(setup, call, routed)]
   const listed = action === 'keep' && answer?.model
-  const lost = action === 'deny' || spared ? null : unreached(setup, call, routed)
-  const [goes, closed] = [action === 'rewrite' && answer?.model, closedName(setup, routed)]
-  const isUnsure = !!goes && setup.mayStay(goes)
-  const runs = goes ? movedText(setup.reg, routed.facts, goes) : ''
-  const moved = isUnsure ? runs.replace(', which modelOverrides runs', `, and modelOverrides runs one version of ${goes}`) : runs
+  const lost = mayStay && !spared ? decision.model || decision.was : null
+  const [goes, closed] = [answer?.model, closedName(setup, routed)]
+  const moved = spared ? '' : wayOf(setup, routed)
   const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, '')}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason
-  return { action: decision.isHeld || listed ? 'rewrite' : action, level, effort, model: action === 'deny' || lost ? null : spared ? spared.model : isUnsure ? goes : endsOn(setup.reg, routed),
-    reason: `${why}${moved && `; the call goes out as ${answer!.model}${moved}`}${listed ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed}` : ''}`
-      + `${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ''}${most ? `; where nobody chose its effort, it runs at ${most} at most, as the option agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
-    isChanged: isChanged(setup, routed) || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
+  return { action: decision.isHeld || listed ? 'rewrite' : action, level, effort, model: spared ? spared.model : lost ? null : ends,
+    reason: `${why}${moved}${listed ? `; availableModels names ${decision.model} in a form that doesn't open it here, so the router sends ${listed}` : ''}`
+      + `${lost ? `; availableModels or deniedModels may close the version that ${lost} runs here, and Claude Code then runs the agent on its conversation's model` : ''}${most ? `; where nobody chose its effort, it runs at ${most} at most, as agent_effort says` : ''}${top ? `; where it takes over more there, it runs at that, up to ${top}` : ''}`,
+    isChanged: routed.isChanged || (most ? null : false), isStopped: !!spared?.isStopped, isOpen: false, isEffortOpen: false, isLeast: !!top }
 }
 
 /** Where the call ends. The rule doesn't count for an agent whose file is a project's, so until something tells whose it is, only what holds both

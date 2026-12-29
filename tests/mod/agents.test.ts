@@ -196,6 +196,13 @@ test('a skill that forks is seen however its front matter spells it, and one tha
   for (const head of ['context: Fork', 'context: FORK # note', 'context: "Fork"', 'CONTEXT: fork', 'x: "a" b\ncontext: Fork', 'x: "a" b\nContext: fork']) assert.equal(skill(head).forks, false, head)
 })
 
+test('a skill that only a person can start, or that waits for a file, is told from one that Claude can', () => {
+  const how = (head: string): boolean[] => { const { typed, waits } = skillIn(`---\ndescription: x\n${head}\n---\nGo.\n`); return [typed, waits] }
+  assert.deepEqual(['x: y', 'disable-model-invocation: false', 'disable-model-invocation: true', 'paths: "*.ts"'].map(how), [[false, false], [false, false], [true, false], [false, true]])
+  assert.deepEqual(how('x: *a\n&a y: z'), [true, true], 'one that can\'t be read may be both')
+  assert.deepEqual(skillIn('Go.\n'), { name: null, forks: false, waits: false, typed: false, agent: null, model: null, effort: null }, 'a file with no front matter')
+})
+
 test('a skill\'s name that YAML reads as a number is the one Claude Code writes for it', () => {
   const name = (value: string) => skillIn(`---\nname: ${value}\ndescription: x\n---\n`).name
   for (const [value, own] of [['0x10', '16'], ['0o17', '15'], ['010', '10'], ['+7', '7'], ['-0', '0'], ['1.50', '1.5'], ['5.', '5'], ['.5', '0.5'], ['1e3', '1000'], ['1E2', '100'], ['1e21', '1e+21']] as const) assert.equal(name(value), own, value)
@@ -250,11 +257,25 @@ test('a file Claude Code skips for its hooks, or for YAML it can\'t take further
     'x: "\\ud800"', 'x: "\\q"', 'tools:\n  - "\\ud800"', 'x: a\0b', 'mcpServers:\n  - lab:\n      args: ["-y" "x"]', 'x:\n  a: |\n    b\n   c: d', 'x:\n  a: |\n    b\n# note\n    c', 'color:\n  a # x\n  b', 'color:\n  a: b: c', 'color:\n  "a" b', 'color: blue #\n x', 'x1: a: b',
   ]
   assert.deepEqual(loaded.filter(body => is(body) !== true), [])
+  assert.equal(is(hook(`${RUN}\ntimeout: 1`)), true)
   assert.deepEqual(skipped.filter(body => is(body) !== undefined), [])
   const [about, name] = [(value: string) => defines(`---\nname: dev\ndescription: ${value}\n---\n`, 'dev', true), (value: string) => defines(`---\nname: ${value}\ndescription: x\n---\n`, 'dev', true)]
   assert.deepEqual(['.inf', '.nan', '0x10', '"\\ud800"', 'Use when:'].filter(value => about(value) === true), [])
   // On YAML's first try the list is sound and this is a comment, and on the second it would be text.
   assert.equal(defines('---\nname: dev\ndescription: #12\nx: {k:1}\n---\n', 'dev', true), undefined)
   assert.deepEqual(['0b1', '"\\ud83d\\ude80 go"', 'Use it: when asked', 'Use it # so:'].filter(value => about(value) !== true), [])
+  const of = (lines: string) => defines(`---\nname: dev\n${lines}\n---\n`, 'dev', true)
+  assert.deepEqual(['description: |', 'description: |+', 'description: >+\n  x'].map(of), [false, undefined, true], 'an empty text, one that may hold blank lines, and one with words')
+  assert.deepEqual([256, 257].map(length => defines(`---\nname: ${'a'.repeat(length)}\ndescription: x\n---\n`, 'a'.repeat(length), true)), [true, false], 'the longest name')
   assert.deepEqual(['dev\u00a0', '\u00a0dev', 'dev\u2003', 'dev\v'].filter(value => name(value) === true), [], 'blanks that belong to the name')
+})
+
+test('the map or list of a hook reads the same on lines of its own as on one line', () => {
+  const is = (lines: string) => defines(`---\nname: dev\ndescription: x\nhooks:\n  PreToolUse:\n    - hooks:\n        - ${lines.replaceAll('\n', '\n          ')}\n---\n`, 'dev', true)
+  const [http, tool] = [(more: string) => is(`type: http\nurl: https://x.invalid/\n${more}`), (more: string) => is(`type: mcp_tool\nserver: a\ntool: b\n${more}`)]
+  for (const headers of ['headers: {A: b}', 'headers:\n  A: b', 'headers: {}']) assert.equal(http(headers), true, headers)
+  for (const list of ['allowedEnvVars: [A, B]', 'allowedEnvVars:\n  - A\n  - B', 'allowedEnvVars: []']) assert.equal(http(list), true, list)
+  for (const input of ['input: {a: b}', 'input:\n  a: b']) assert.equal(tool(input), true, input)
+  for (const wrong of ['headers: 3', 'headers:\n  - A', 'headers: {A: {b: c}}', 'allowedEnvVars:\n  A: b', 'allowedEnvVars:\n  - a: b']) assert.equal(http(wrong), undefined, wrong)
+  for (const wrong of ['input: abc', 'input:\n  - a']) assert.equal(tool(wrong), undefined, wrong)
 })

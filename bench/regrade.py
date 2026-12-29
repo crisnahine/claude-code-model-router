@@ -81,17 +81,23 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"no such task: {', '.join(unknown)}")
     with contextlib.ExitStack() as locks:  # held until the last file is written, else a row that a round adds meanwhile is lost
         paths = list(dict.fromkeys(path.resolve() for path in args.results))
+        if missing := [str(path) for path in paths if not path.is_file()]:  # before a lock makes a file of its own
+            parser.error(f"no such results file: {', '.join(missing)}")
         for path in paths:
             try:
                 locks.enter_context(rowfile.lock(path))
             except BlockingIOError:
                 parser.error(f"another process is writing {path}: grade its rows again once it has ended")
-        return grade_files({path: rowfile.read(path) for path in paths}, {name: tasks[name] for name in names})
+        try:
+            files = {path: rowfile.read(path) for path in paths}
+        except (OSError, ValueError) as exc:
+            parser.error(f"can't read the results: {exc}")
+        return grade_files(files, {name: tasks[name] for name in names})
 
 
 def grade_files(files: dict[Path, list[dict]], tasks: dict[str, dict]) -> int:
     """Grades the rows of `tasks` in each file again and writes the file anew where one changed."""
-    arms, left = Counter(), 0
+    arms, left, current = Counter(), 0, 0
     for path, rows in files.items():
         after = []
         for row in rows:
@@ -103,6 +109,8 @@ def grade_files(files: dict[Path, list[dict]], tasks: dict[str, dict]) -> int:
                 print(f"{where}: left as it was, since {why}")
             elif new is not row:
                 arms[row["config"], "graded"] += 1
+            elif row["task"] in tasks and row["grade"]["verdict"] != "stopped":
+                current += 1
             if new["passed"] != row["passed"]:
                 arms[row["config"], "solved" if new["passed"] else "failed"] += 1
                 print(f"{where}: {'failed to solved' if new['passed'] else 'solved to failed'}; before: "
@@ -114,6 +122,8 @@ def grade_files(files: dict[Path, list[dict]], tasks: dict[str, dict]) -> int:
     for config in sorted({config for config, _ in arms}):
         print(f"{config}: {arms[config, 'graded']} graded again, {arms[config, 'solved']} failed to solved, "
               f"{arms[config, 'failed']} solved to failed")
+    if current:
+        print(f"rows that have today's grade already: {current}")
     print(f"rows left as they were: {left}")
     return 0
 

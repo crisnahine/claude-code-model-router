@@ -2,12 +2,12 @@
 import type { AgentSpawnInput, AgentSpawnResult, ClassicResultOf, EngineInterface } from 'claude-code'
 import { counted, wanting } from '../core/book'
 import type { Want } from '../core/book'
-import { endsOn, isChanged, meantOf, routeCall, runOf, taskOf } from '../core/call'
+import { meantOf, routeCall, runOf, taskOf } from '../core/call'
 import type { Call, Routed } from '../core/call'
-import { bare } from '../core/ids'
+import { bare, inPlanMode } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
 import type { Asks } from '../core/lean'
-import { skillsNote, startNote } from '../core/notes'
+import { hasPrinciple, ROLE_AGENTS, skillsNote, startNote } from '../core/notes'
 import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
 import { Setup } from '../core/setup'
@@ -19,7 +19,7 @@ import { whyOf } from '../view/why'
 import { definitionFor } from './agents'
 import { began } from './board'
 import type { Desk } from './board'
-import { aroundOf, edit, look, loopOf, noteRun, offerOf, ownOf, OWN, remember, saidOf, switches, wantFor } from './live'
+import { aroundOf, edit, look, loopOf, noteRun, offerOf, ownOf, remember, saidOf, switches, wantFor } from './live'
 import type { Live, Look, Sent, Start } from './live'
 import { forkNote } from './names'
 import { count } from './storage'
@@ -39,16 +39,16 @@ function isMovedOn({ reg }: Setup, trace: Next['trace'], sent: string | undefine
 
 const isForked = (live: Live, { parentAgentId }: AgentSpawnInput): boolean => !!parentAgentId && !!live.loops.get(parentAgentId)?.isForked
 
-/** What the call finds from the conversation it comes from. A main one that was resumed counts as on the person's own model, but a fork takes the one that
- *  Claude Code put it on. In plan mode Claude Code names Sonnet for a main one on `opusplan`, though that one's
- *  requests go out on Opus, and so does an agent that takes over its model (measured on 2.1.355 and 2.1.358). */
+/** What the call finds from the conversation it comes from. In plan mode Claude Code names Sonnet for a main one on `opusplan` and Haiku for one on `haiku`,
+ *  though its requests, and those of an agent that takes over its model, go out on Opus and on Sonnet (measured on 2.1.358). */
 async function lookFrom($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<{ found: Look; from: Sent['from'] }> {
   const isNested = !!e.parentAgentId
-  // One that a skill's agent starts comes from the person's own model too, where that agent does.
+  // A resumed main one counts as on the person's own model, and so does a skill's agent that runs on it. A fork takes the model Claude Code put it on.
   const from = { parent: (isNested && !isForked(live, e)) || e.fork ? e.parentModel : ownOf(live, e.parentModel), isNested }
   const found = await look($, live, from)
   const [{ reg, input }, { model }] = [found.setup, live.turn]
-  if (!model || from.isNested || e.permissionMode !== 'plan' || reg.family(e.parentModel) !== 'sonnet' || reg.family(model) !== 'opus') return { found, from }
+  const planned = e.permissionMode === 'plan' ? inPlanMode(reg.family(e.parentModel)) : null
+  if (!model || !planned || from.isNested || reg.family(model) !== planned) return { found, from }
   return { found: { ...found, setup: new Setup({ ...input, parent: model, sessionModel: model }) }, from: { ...from, parent: model } }
 }
 
@@ -60,12 +60,12 @@ async function callOf($: EngineInterface, live: Live, e: AgentSpawnInput): Promi
   const inherits = kind === 'workflow' && e.model?.toLowerCase() === 'inherit' // the session's model, whatever the variable for agents says (measured on 2.1.358)
   const toolInput = { subagent_type: agent, prompt: e.prompt, description: e.description, ...(e.model && !inherits ? { model: e.model } : {}), ...(effort ? { effort } : {}) }
   // A workflow stage and a teammate can have a role no file defines.
-  const own = kind === 'subagent' || live.offers.has(agent) || OWN.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
+  const own = kind === 'subagent' || live.offers.has(agent) || ROLE_AGENTS.includes(agent) ? await definitionFor($, live.seen, agent, offerOf(live, agent)) : null
   const definition = inherits ? { ...own, model: null, modelUnread: false, inherits } : own
   return { found, from, call: { agent, toolInput, definition, kind, ...aroundOf(live, found.world, e.parentAgentId), last: lastRun(live.book.runs, taskOf(agent, toolInput), found.now) } }
 }
 
-/** Puts the agent that started in the view. The agents of a workflow share its call, so each stands for its own. One that runs in the cloud
+/** Puts the agent that started in the pane. The agents of a workflow share its call, so each stands for its own. One that runs in the cloud
  *  has no turn here, so nothing would tell of its end. */
 function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void {
   if (done.deny !== undefined || !done.agentId || (e.workflow && e.background)) return
@@ -73,20 +73,35 @@ function shows(desk: Desk, e: AgentSpawnInput, done: Spawned, now: number): void
   began(desk, agentId, e.workflow ? agentId : e.tool_use_id, { name: e.description, type: e.subagentType, model, now })
 }
 
+/** What the pane says of an agent that starts on `model`, and whose requests a limit sends on another one. */
+function heldRoute(setup: Setup, model: string, held: { model: string; isOver: boolean }, reason: string): Route {
+  const { cap, floor } = setup.input.options
+  // A name whose model nobody can tell stands for the family that it says itself, if any.
+  const ran = setup.byVariable().unranked.has(bare(model)) ? null : setup.requested(model)
+  const [kind, on, name] = held.isOver ? ['cap', cap, 'max_tier'] as const : ['floor', floor, 'min_tier'] as const
+  return { model: held.model, was: ran ?? setup.known(model) ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }
+}
+
+/** The same for one that no call started, such as the agent of a skill. Never throws. */
+export async function noteHeld($: EngineInterface, live: Live, desk: Desk, id: string, model: string, held: { model: string; isOver: boolean }): Promise<void> {
+  if (desk.calls.has(id) || desk.seen.get(id)?.call) return
+  try {
+    const { setup } = await look($, live)
+    const call = `held ${id}`
+    remember(desk.routes, call, heldRoute(setup, model, held, 'no Agent call started it'))
+    remember(desk.calls, id, call)
+  } catch {}
+}
+
 /** Where a fork goes: to its conversation's model, or to the one that the limits send its requests on in place of that. Where its first request would only be
  *  answered with why it stops, it doesn't start. */
 async function forkRoute($: EngineInterface, live: Live, e: AgentSpawnInput): Promise<Route | { deny: string }> {
   const { found: { setup, world }, from: { parent: model } } = await lookFrom($, live, e)
-  const { reg, input: { options: { cap, floor }, sessionModel } } = setup
   const reason = saidOf(live, setup, "a fork runs on its conversation's model")
   const held = holdStep(setup, world, { model, first: null, sent: null, again: false })
   if (held && 'answer' in held) return { deny: held.answer.replace('this agent stopped', "a fork can't start") }
   if (!held) return { model, why: saidOf(live, setup, whyOf({ because: { kind: 'caller' } })!), reason }
-  // Only a setting can tell which family a name such as a cloud deployment's is of.
-  const own = reg.family(model) ?? setup.placed(model, bare(model) === bare(sessionModel))
-  const isRaised = !cap || (!!own && reg.stronger(reg.family(held.model), own))
-  const [kind, on, name] = isRaised ? ['floor', floor, 'min_tier'] as const : ['cap', cap, 'max_tier'] as const
-  return { model: held.model, was: own ?? model, why: whyOf({ because: { kind, on: on! } }), reason: `${reason}, and ${name}, ${on}, holds each of its requests` }
+  return heldRoute(setup, model, held, reason)
 }
 
 /** The effort the agent's requests are to go out at, null where they go out as they are. What it takes over shows in each request, so there it is held. */
@@ -165,14 +180,13 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
     shows(desk, e, done, now)
     return done
   }
-  const { decision, answer } = routed
-  const changed = isChanged(setup, routed)
+  const { decision, answer, isChanged: changed } = routed
   void count($, now, day => called(day, { agent: call.agent, level: decision.level, changed, redoes: decision.escalatedFrom, held: decision.held }))
   void edit($, live, book => counted(book, changed, !!decision.escalatedFrom))
   if (answer?.deny !== undefined) return { deny: answer.deny }
 
   const model = answer?.dropModel ? undefined : answer?.model ?? e.model
-  const said = startNote(call.agent, world.options.verifyGate)
+  const said = startNote(call.agent, world.options.verifyGate, hasPrinciple(e.prompt))
   const prompt = said ? `${e.prompt}\n\n${said}` : e.prompt
   const want = wantOf(setup, routed)
   const run = runOf(setup, routed)
@@ -194,11 +208,11 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
         // A stage is never redone, and a fan-out of them would push out the runs that can be.
         runs: e.workflow ? book.runs : started(book.runs, agentId, { ...run, task: taskOf(call.agent, call.toolInput) }) }))
     }
-    // The view comes last, so where it fails nothing of the routing's own is lost.
+    // The pane comes last, so where it fails nothing of the routing's own is lost.
     const spared = sparedRun(setup, call, routed, done.deny === undefined ? done.model : undefined)
     // What an alias runs on by a setting is told where the agent did start on that. An override of one version may leave the alias where it was.
-    const lands = endsOn(setup.reg, routed)
-    const [ends, why] = [spared ? spared.model : setup.reg.family(startedOn) === lands ? lands : run.model, whyOf(spared ?? decision)]
+    const lands = setup.reg.family(startedOn)
+    const [ends, why] = [spared ? spared.model : lands && [routed.ends, routed.orElse].includes(lands) ? lands : run.model, whyOf(spared ?? decision)]
     const route: Route = { ...(ends ? { model: ends } : {}), ...(decision.was ? { was: decision.was } : {}),
       ...(run.effort ? { effort: run.effort } : {}), ...(why ? { why: saidOf(live, setup, why) } : {}), reason: saidOf(live, setup, spared?.reason ?? decision.reason) }
     if (id && done.deny === undefined) remember(desk.routes, id, route)
@@ -212,9 +226,12 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
 /** What the spawns under way with the prompt an agent's first text holds got. A workflow's agent and a teammate get theirs inside a text of
  *  Claude Code's own, with its lines indented or not. Of several that the text holds, the longest is its own. */
 function waitingFor(live: Live, text: string): Start[] {
+  const own = live.waiting.get(text)
+  if (own) return own
   const plain = (words: string): string => words.replace(/^[ \t]+/gm, '')
-  const held = [...live.waiting.keys()].filter(prompt => prompt.trim() && plain(text).includes(plain(prompt)))
-  return live.waiting.get(text) ?? live.waiting.get(held.sort((a, b) => b.length - a.length)[0] ?? text) ?? []
+  const said = plain(text)
+  const held = [...live.waiting.keys()].filter(prompt => prompt.trim() && said.includes(plain(prompt)))
+  return live.waiting.get(held.sort((a, b) => b.length - a.length)[0] ?? text) ?? []
 }
 
 /** What holds for an agent whose first run starts before its spawn has said its id: what its prompt finds, where every spawn with it got the same. */
@@ -228,7 +245,7 @@ export function firstRun($: EngineInterface, live: Live, agentId: string, text: 
   if (want && others.every(other => other?.effort === want.effort && other?.raiseOnly === want.raiseOnly && other?.most === want.most)) void edit($, live, book => wanting(book, agentId, want))
 }
 
-/** What a run ran at, as its last request carried it, for the redo that may follow. */
+/** What a run ran at, as Claude Code lists its last request, for the redo that may follow. The list names the model that answered (measured on 2.1.358). */
 export function ranAt({ reg }: Setup, model: string | null, effort: string | null) {
   const family = reg.family(model)
   return family ? { model: family, effort, level: reg.rung(family, effort) } : null

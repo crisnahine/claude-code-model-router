@@ -62,10 +62,10 @@ function timed($: any, { refuses = false, ms = 0, held = 0 } = {}) {
   return { store, how, took, settles }
 }
 const usage = (back = 0): string => `usage:${dayOf(Date.now(), back)}`
-const clear = { reason: 'clear', sessionId: 's1', resume: {} }
+const over = { reason: 'other', sessionId: 's1', resume: {} }
 
 test('a store that can\'t be written holds up nothing Claude waits for, and what a run showed counts all the same', async () => {
-  const { $, agent, fire } = await play()
+  const { $, agent, clear, fire } = await play()
   const { store, how, took, settles } = timed($, { refuses: true })
   assert.equal(await took(agent({})), 0)
   let report = async (): Promise<unknown> => null
@@ -75,10 +75,10 @@ test('a store that can\'t be written holds up nothing Claude waits for, and what
   let model: unknown
   assert.equal(await took(agent({ model: 'haiku' }).then(({ sent }) => { ({ model } = sent) })), 0)
   assert.equal(model, 'sonnet', 'after two errors, which only memory holds')
-  assert.equal(await took(fire('session.end', clear)), 0)
+  assert.equal(await took(clear()), 0)
   await settles()
   await agent({})
-  assert.ok(await took(fire('session.end', { ...clear, reason: 'other' })) <= REFUSES, 'the end of a session waits for one refusal at most')
+  assert.ok(await took(fire('session.end', over)) <= REFUSES, 'the end of a session waits for one refusal at most')
   await settles()
   assert.deepEqual(await store.keys(), [])
   how.refuses = false
@@ -99,7 +99,7 @@ test('a prompt that `session_routing: auto` sorts waits for no write either, als
     Object.assign(now, how)
     const waited: number[] = []
     for (const turnId of ['a', 'b', 'c']) {
-      if (turnId === 'c') await took(s.fire('session.end', clear))
+      if (turnId === 'c') await took(s.clear())
       await s.prompt('list it')
       await s.fire('turn.start', { text: 'list it', turnId })
       waited.push(await took(s.step({ index: 0, turnId })))
@@ -116,7 +116,7 @@ test('a write that finds the store\'s lock held by other sessions is tried again
   const { $, agent, fire } = await play()
   const { store, took, settles } = timed($, { held: 3 })
   assert.equal(await took(agent({ model: 'sonnet' })), 0, 'Claude waits for none of it')
-  const waited = await took(fire('session.end', { ...clear, reason: 'other' }))
+  const waited = await took(fire('session.end', over))
   assert.ok(waited >= 3 * HOLDS && waited < 4 * HOLDS, `${waited}`)
   assert.equal((await store.get(usage()) as any).agents['general-purpose'].calls, 1)
   await settles()
@@ -129,7 +129,7 @@ test('a write that loses to other sessions each time says nothing against the st
   await took(agent({ model: 'sonnet' }))
   await took($.clock.sleep(8 * (500 + HOLDS) + 100))
   assert.deepEqual([how.held, await store.keys()], [0, []], 'the first is lost, and the next is under way')
-  assert.ok(await took(fire('session.end', { ...clear, reason: 'other' })) > 0)
+  assert.ok(await took(fire('session.end', over)) > 0)
   const { calls, ranOn } = (await store.get(usage()) as any).agents['general-purpose']
   assert.deepEqual([calls, ranOn], [0, { sonnet: 1 }], 'the call is what the first held, and the run the second')
   await settles()
@@ -148,11 +148,10 @@ test('a reset of what earlier runs showed also drops what the store has refused 
 })
 
 test('a /clear waits for no write: what the old conversation used still lands, and nothing of the new one goes', async () => {
-  const { $, agent, fire, prompt, state } = await play()
+  const { $, agent, clear, prompt, state } = await play()
   const { store, took, settles } = timed($, { ms: 500 })
   await took(Promise.all(['a', 'b', 'c'].map(prompt => agent({ prompt }, { background: true }))))
-  assert.equal(await took(fire('session.end', clear)), 0)
-  state.held.clear()
+  assert.equal(await took(clear()), 0)
   assert.equal(await took(prompt('use opus for this')), 0)
   await settles()
   const { calls, priced } = (await store.get(usage()) as any).agents['general-purpose']

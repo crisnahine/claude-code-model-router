@@ -4,6 +4,8 @@ import type { Caught, EngineInterface } from 'claude-code'
 import { startedAs } from '../core/book'
 import { PRECEDENCE, THEIRS } from '../core/lists'
 import type { Source } from '../core/lists'
+import { isDict } from '../core/text'
+import type { Dict } from '../core/text'
 import { folderOf, isSame, isWindows, joined, OVERRIDES, overrideOf, OWN_MAX, PROJECT_MAX, slashed, upTo } from '../core/world'
 import type { Raw } from '../core/world'
 import type { Found } from './agents'
@@ -42,6 +44,9 @@ export type Seen = {
   shipped?: unknown
 }
 export const nothingSeen = (): Seen => ({ settings: {}, out: new Map(), slow: new Set(), files: new Map(), looks: new Map() })
+/** What `read` finds in the highest settings file where it finds anything. */
+export const topmost = <Said>({ settings }: Seen, read: (file: Dict) => Said | undefined): Said | undefined =>
+  PRECEDENCE.map(source => settings[source]).map(file => (isDict(file) ? read(file) : undefined)).find(said => said !== undefined)
 
 function readSource($: EngineInterface, seen: Seen, source: Source): Promise<void> {
   const read = $.settings.read({ source }).then(found => { seen.settings[source] = source === 'flag' && seen.chain ? { ...found, fallbackModel: seen.chain } : found }, () => { delete seen.settings[source] })
@@ -50,10 +55,10 @@ function readSource($: EngineInterface, seen: Seen, source: Source): Promise<voi
   return read
 }
 
-/** Waits until all `reads` are done, or for so long. */
+/** Waits until all `reads` are done, or for so long. With no time left, that is until the next turn of the clock, which takes no number below zero. */
 function within($: EngineInterface, ms: number, reads: readonly Promise<void>[]): Promise<void> {
   return new Promise(resolve => {
-    const timer = $.clock.after(ms, resolve)
+    const timer = $.clock.after(Math.max(0, ms), resolve)
     void Promise.all(reads).then(() => { timer.cancel(); resolve() })
   })
 }
@@ -81,6 +86,8 @@ async function variables($: EngineInterface): Promise<ReadonlyMap<string, string
     CLAUDE_CODE_SUBAGENT_EFFORT: $.env.get('CLAUDE_CODE_SUBAGENT_EFFORT'),
     CLAUDE_CODE_EFFORT_LEVEL: $.env.get('CLAUDE_CODE_EFFORT_LEVEL'),
     CLAUDE_CODE_WEB_SEARCH_MODEL: $.env.get('CLAUDE_CODE_WEB_SEARCH_MODEL'),
+    CLAUDE_CODE_AUTO_MODE_MODEL: $.env.get('CLAUDE_CODE_AUTO_MODE_MODEL'),
+    ANTHROPIC_SMALL_FAST_MODEL: $.env.get('ANTHROPIC_SMALL_FAST_MODEL'),
     ANTHROPIC_MODEL: $.env.get('ANTHROPIC_MODEL'),
     ANTHROPIC_DEFAULT_MODEL: $.env.get('ANTHROPIC_DEFAULT_MODEL'),
     ANTHROPIC_DEFAULT_HAIKU_MODEL: $.env.get('ANTHROPIC_DEFAULT_HAIKU_MODEL'),

@@ -17,6 +17,23 @@ SLOWDOWN = max(1.0, float(os.environ.get("MODEL_ROUTER_TEST_SLOWDOWN") or 1))
 TOO_DEEP = 1_000_000
 
 
+def for_each(rows: dict):
+    """Makes a test method into one test for each row, named after its key, so that `tools/run_tests.py` can run them side by side."""
+    def split(test):
+        class Rows:
+            def __set_name__(self, case, name):
+                delattr(case, name)
+                for key, row in rows.items():
+                    def one(self, row=row):
+                        test(self, row)
+                    one.__doc__ = test.__doc__
+                    named = f"{name}__{re.sub(r'[^0-9A-Za-z]+', '_', key)}"
+                    assert not hasattr(case, named), f"two rows are named {named}"
+                    setattr(case, named, one)
+        return Rows()
+    return split
+
+
 def alive(pid: int | str) -> bool:
     """Whether a process still runs on macOS or Linux. One that ended stays listed until its parent, or init, has collected it."""
     state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()

@@ -120,7 +120,8 @@ test('an override moves the one ID it names, and a variable the alias alone', ()
   assert.equal(goes({ floor: 'sonnet', ...weaker }, OPUS), 'sonnet')
   const pinned = { env: { ANTHROPIC_DEFAULT_FABLE_MODEL: HAIKU } }
   assert.equal(goes({ cap: 'sonnet', ...pinned }, FABLE), 'sonnet')
-  assert.equal(goes({ cap: 'sonnet', ...pinned }, 'fable'), null)
+  assert.equal(goes({ cap: 'sonnet', ...pinned }, 'fable'), 'sonnet', 'a bare word goes out as it stands')
+  assert.equal(goes({ floor: 'sonnet', env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: OPUS } }, 'haiku'), 'sonnet')
   assert.equal(goes({ cap: 'sonnet', ...pinned }, 'default'), 'sonnet')
   assert.equal(goes({ cap: 'sonnet', env: { ANTHROPIC_DEFAULT_OPUS_MODEL: HAIKU } }, 'best'), null)
 })
@@ -354,6 +355,8 @@ test('with min_tier alone a project takes no request above the session\'s model,
     ['their own Sonnet on Haiku', at(HAIKU, { user: env({ sonnet: HAIKU }) }), HAIKU, 'opus'],
     ['a chain', at(SONNET, { project: { fallbackModel: ['fable'] } }), { model: FABLE, first: SONNET }, 'stopped'],
     ['a chain with one inside', at(SONNET, { project: { fallbackModel: ['fable', 'opus', 'sonnet'] } }), { model: FABLE, first: OPUS }, 'sonnet'],
+    ['a chain, for a request under min_tier that is sent again', at(OPUS, { project: { fallbackModel: ['fable'] } }), { model: HAIKU, first: HAIKU, sent: 'sonnet', again: true }, 'stopped'],
+    ['the same with one inside', at(OPUS, { project: { fallbackModel: ['fable', 'opus'] } }), { model: HAIKU, first: HAIKU, sent: 'sonnet', again: true }, 'opus'],
     ['the person\'s chain', at(SONNET, { user: { fallbackModel: ['fable'] } }), { model: FABLE, first: SONNET }, null],
     ['a model that the call named', at(SONNET, { project: { fallbackModel: ['fable'] } }), { model: FABLE, first: FABLE, again: true }, null],
     ['with max_tier too', { ...at('team-x', { project: both }), cap: 'fable' }, 'team-x', 'fable'],

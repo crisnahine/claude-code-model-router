@@ -38,6 +38,8 @@ class PluginVersion(unittest.TestCase):
         self.repo = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.repo, True)
         self.git("init", "-q")
+        (self.repo / "tools").mkdir()
+        shutil.copy(CHECK, self.repo / "tools")  # it reads the repository that it lies in
         self.commit("0.2.9")
         self.base = self.git("rev-parse", "HEAD").strip()
 
@@ -56,14 +58,34 @@ class PluginVersion(unittest.TestCase):
         self.git("add", "-A")
         self.git("commit", "-q", "--allow-empty", "-m", "change")
 
-    def run_check(self, *args):
-        result = subprocess.run([sys.executable, str(CHECK), *(args or [self.base])], cwd=self.repo, capture_output=True, text=True)
+    def run_check(self, *args, cwd="."):
+        result = subprocess.run([sys.executable, str(self.repo / "tools" / CHECK.name), *(args or [self.base])], cwd=self.repo / cwd,
+                                capture_output=True, text=True)
         return result.returncode, result.stdout or result.stderr
 
     def test_an_unknown_base_gets_a_usage_line(self):
         code, said = self.run_check("nosuchref")
         self.assertEqual(code, 2)
         self.assertIn("usage: plugin_version", said)
+
+    def test_the_check_reads_its_repository_from_any_folder(self):
+        self.commit("0.2.9", extra="x")
+        for folder in ("plugins", tempfile.gettempdir()):
+            code, said = self.run_check(cwd=folder)
+            self.assertEqual(code, 1, (folder, said))
+            self.assertIn("0.2.9 is not above 0.2.9", said)
+
+    def test_a_version_that_cant_be_compared_is_named_in_one_line(self):
+        self.commit("0.4.0-beta", extra="x")
+        odd = self.git("rev-parse", "HEAD").strip()
+        self.git("rm", "-q", str(MANIFEST))
+        self.git("commit", "-q", "-m", "no manifest")
+        bare = self.git("rev-parse", "HEAD").strip()
+        self.commit("0.5.0", extra="y")
+        for base, why in ((odd, "0.4.0-beta"), (bare, "has no")):
+            code, said = self.run_check(base)
+            self.assertEqual((code, said.count("\n")), (1, 1), said)
+            self.assertIn(why, said)
 
     def test_a_change_of_the_readme_or_outside_the_plugin_keeps_the_version(self):
         for change in ({"readme": "new words"}, {"page": "new words"}):
@@ -86,20 +108,23 @@ class PluginVersion(unittest.TestCase):
 # Each gate as CI runs it, by job. The docs check and the benchmarks page's check run inside the unit tests.
 GATES = {
     "version": ['python3 tools/plugin_version.py "origin/$BASE"', 'python3 tools/won.py --release "origin/$BASE"'],
-    "test": ["python -m unittest discover -s tests -v"],
-    "mod": ['node --experimental-strip-types --test "tests/mod/*.test.ts"'],
-    "scripts": ["sh tools/bundle.sh --check", 'MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard'],
+    "test": ["python tools/run_tests.py --part ${{ matrix.part }}"],
+    "mod": ["""node --experimental-strip-types --test --test-concurrency="$(node -p 'os.availableParallelism()')" --test-shard=${{ matrix.part }} "tests/mod/*.test.ts\""""],
+    "scripts": ["sh tools/bundle.sh --check", 'MODEL_ROUTER_SHELLS="dash bash busybox" python3 tools/run_tests.py test_guard'],
     "node18": ["sh tests/mod/node18.sh", "python3 tools/skill_probe.py"],
     "typecheck": ["sh tests/mod/typecheck.sh"],
     "validate": ["claude plugin validate --strict .", "claude plugin validate --strict plugins/model-router",
                  "claude plugin test plugins/model-router"],
-    "probe": ["python tools/live_probe.py", "python tools/skill_probe.py", "python tools/live_check.py --scripted"],
+    "probe": ["python tools/live_probe.py", "python tools/skill_probe.py", "python tools/live_check.py --scripted"] * 2
+        + ["""node --experimental-strip-types --test --test-concurrency="$(node -p 'os.availableParallelism()')" "tests/mod/*.test.ts\""""],
     "facts": ["python3 tools/facts.py"],
     "live": ["python tools/live_check.py --shell powershell", "python tools/live_check.py --shell bash"],
 }
 # Every condition in the workflows, by job. A job or a step that is skipped counts as passed on GitHub.
 CONDITIONS = [
     ("ci.yml", "version", "github.event_name == 'pull_request'"),
+    *[("ci.yml", "probe", "success() || failure()")] * 4,  # the oldest version is probed also where the newest failed
+    ("ci.yml", "probe", "(success() || failure()) && runner.os == 'macOS'"),  # the other two have a job of their own for the mod tests
     ("ci.yml", "live", "github.event_name == 'workflow_dispatch' && inputs.live"),
     ("ci.yml", "live", "success() || failure()"),
     ("ci.yml", "all", "always()"),
@@ -135,14 +160,15 @@ workflow_dispatch:
 RIGHTS = {
     "ci.yml": ["contents: read\n"],
     "pages.yml": ["contents: read\n", "pages: write\nid-token: write\n"],
-    "upstream-watch.yml": ["contents: read\nissues: write\n", "contents: read\n"],
+    "upstream-watch.yml": ["contents: read\n", "contents: read\nissues: write\n"],
 }
 SYSTEMS = "os: [ubuntu-latest, macos-latest, windows-latest]\n"
 MATRICES = {
-    "test": "include:\n" + "".join(f'  - os: {system}\n    python: "{python}"\n' for system, python in (
-        ("macos-latest", "3.9"), ("ubuntu-latest", "3.13"), ("windows-latest", "3.13"), ("ubuntu-latest", "3.15"))),
-    "mod": SYSTEMS + 'node: ["22"]\ninclude:\n  - os: ubuntu-latest\n    node: "24"\n',
-    "probe": SYSTEMS + "claude: [newest, oldest]\n",
+    "test": "include:\n" + "".join(f'  - os: {system}\n    python: "{python}"\n    part: {part}/{parts}\n' for system, python, parts in (
+        ("macos-latest", "3.9", 2), ("ubuntu-latest", "3.13", 2), ("windows-latest", "3.13", 1), ("ubuntu-latest", "3.15", 2)) for part in range(1, parts + 1)),
+    "mod": "include:\n" + "".join(f'  - os: {system}\n    node: "{node}"\n    part: {part}/{parts}\n' for system, node, parts in (
+        ("ubuntu-latest", "22", 1), ("windows-latest", "22", 4), ("ubuntu-latest", "24", 1)) for part in range(1, parts + 1)),
+    "probe": SYSTEMS,
 }
 
 
@@ -216,22 +242,24 @@ class Workflows(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("node"), "needs bash and Node.js")
     def test_the_scheduled_runs_install_the_highest_published_version_and_the_others_the_supported_one(self):
-        pick = textwrap.dedent(self.jobs()["probe"].split("- name: Pick the Claude Code version", 1)[1].split("run: |\n", 1)[1].split("      - name:", 1)[0])
+        pick = textwrap.dedent(self.jobs()["probe"].split("- name: Pick the newest Claude Code", 1)[1].split("run: |\n", 1)[1].split("      - name:", 1)[0])
         install = textwrap.dedent(self.jobs("upstream-watch.yml")["newest"].split("- name: Install the newest", 1)[1].split("run: |\n", 1)[1].split("      - name:", 1)[0])
         listed = ["2.1.9", "2.1.400", "2.1.1000-beta.1", "2.0.999", "2.1.57"]  # npm lists them by date
         with tempfile.TemporaryDirectory() as tmp:
             npm = Path(tmp) / "npm"
             npm.write_text(f"#!/bin/sh\n[ \"$1\" = view ] && echo '{json.dumps(listed)}' || echo \"$*\" >> \"$GITHUB_OUTPUT\"\n", encoding="utf-8")
             npm.chmod(0o755)
-            for script, event, which, wanted in ((pick, "schedule", "newest", "version=2.1.400"), (pick, "push", "newest", "version=2.1.357"), (pick, "push", "oldest", "version=2.1.355"),
-                                                 (pick, "schedule", "oldest", "version=2.1.355"), (install, "", "", "install -g @anthropic-ai/claude-code@2.1.400")):
+            for script, event, wanted in ((pick, "schedule", "version=2.1.400"), (pick, "push", "version=2.1.357"), (install, "", "install -g @anthropic-ai/claude-code@2.1.400")):
                 out = Path(tmp) / "out"
-                subprocess.run(["bash", "-e", "-c", script], check=True, env={**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_OUTPUT": str(out), "EVENT": event, "WHICH": which, "SUPPORTED": "2.1.357", "OLDEST": "2.1.355"})
-                self.assertEqual(out.read_text(encoding="utf-8"), wanted + "\n", (event, which))
+                subprocess.run(["bash", "-e", "-c", script], check=True, env={**os.environ, "PATH": f"{tmp}{os.pathsep}{os.environ['PATH']}", "GITHUB_OUTPUT": str(out), "EVENT": event, "SUPPORTED": "2.1.357"})
+                self.assertEqual(out.read_text(encoding="utf-8"), wanted + "\n", event)
                 out.unlink()
         job = self.jobs()["probe"]
-        self.assertIn("          EVENT: ${{ github.event_name }}\n          WHICH: ${{ matrix.claude }}\n", job)
-        self.assertLess(job.index("id: claude"), job.index("claude-code@${{ steps.claude.outputs.version }}"))
+        self.assertIn("          EVENT: ${{ github.event_name }}\n", job)
+        # Each version gets every check, and nothing changes it meanwhile.
+        steps = re.findall(r"^        run: ((?:npm|python) .*)$", job, re.M)
+        checks = GATES["probe"][:3]
+        self.assertEqual(steps, ["npm install -g @anthropic-ai/claude-code@${{ steps.claude.outputs.version }}", *checks, "npm install -g @anthropic-ai/claude-code@${{ env.OLDEST }}", *checks])
 
     def test_every_action_is_pinned_to_a_commit(self):
         used = [(path.name, line) for path in sorted((ROOT / ".github/workflows").glob("*.yml"))
@@ -284,7 +312,7 @@ class Workflows(unittest.TestCase):
         self.assertEqual(re.findall(r'^  SUPPORTED: "([^"]+)"', ci, re.M), [supported()])
         self.assertEqual(re.findall(r'^  OLDEST: "([^"]+)"', ci, re.M), [oldest()])
         # An expression, since PowerShell, the Windows runners' own shell, doesn't read $SUPPORTED.
-        self.assertEqual(set(re.findall(r"npm install -g @anthropic-ai/claude-code(.*)", ci)), {"@${{ env.SUPPORTED }}", "@${{ steps.claude.outputs.version }}"})
+        self.assertEqual(set(re.findall(r"npm install -g @anthropic-ai/claude-code(.*)", ci)), {"@${{ env.SUPPORTED }}", "@${{ steps.claude.outputs.version }}", "@${{ env.OLDEST }}"})
         self.assertIn('version="$SUPPORTED"', ci[ci.index("\n  probe:"):ci.index("\n  live:")])
 
     def test_only_the_live_job_is_given_a_credential_and_a_person_approves_it(self):
@@ -326,9 +354,9 @@ class Workflows(unittest.TestCase):
     def test_the_probe_job_has_a_time_limit_that_fits_every_session_it_can_start(self):
         limit = {name: int(re.search(r"^    timeout-minutes: (\d+)$", self.jobs()[name], re.M).group(1)) * 60 for name in ("probe", "node18")}
         skill = len(skill_probe.sessions("x")) * skill_probe.SESSION_TIMEOUT + VERSION_TIMEOUT
-        # The live probe's six passes, with the version calls and the four that install the plugins of each crew pass, then the live check.
-        live = 7 * live_probe.SESSION_TIMEOUT + 10 * VERSION_TIMEOUT
-        self.assertGreaterEqual(limit["probe"], live + skill + 300)
+        # The live probe's five passes, with the version calls and the four that install the plugins of each crew pass, then the live check.
+        live = 6 * live_probe.SESSION_TIMEOUT + 10 * VERSION_TIMEOUT
+        self.assertGreaterEqual(limit["probe"], 2 * (live + skill) + 900 + 300)  # one round for each version, then the mod tests
         self.assertGreaterEqual(limit["node18"], skill + 300)
 
     def test_every_job_has_a_time_limit(self):

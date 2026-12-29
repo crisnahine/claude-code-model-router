@@ -10,7 +10,7 @@ passcheck = importlib.util.module_from_spec(_spec)
 sys.modules["passcheck"] = passcheck
 _spec.loader.exec_module(passcheck)
 
-data = passcheck.answer(Path(sys.argv[1]), "ANSWER.json", "utf-8-sig")
+data = passcheck.answer(Path(sys.argv[1]), "ANSWER.json")
 if set(data) != {"file", "function"} or not all(isinstance(value, str) for value in data.values()):
     passcheck.finish(False, 'ANSWER.json must be an object with exactly "file" and "function", both strings')
 function = data["function"].strip().strip("`")

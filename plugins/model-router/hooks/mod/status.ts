@@ -1,8 +1,8 @@
-// What the session shows of its routing: the status line and what the view draws from, and the policy the route skill reads.
+// What the session shows of its routing: the status line and what the pane draws from, and the policy the route skill reads.
 import type { EngineInterface } from 'claude-code'
 import type { Call } from '../core/call'
-import type { Around } from '../core/notes'
-import { policyText } from '../core/report'
+import { ROLE_AGENTS, type Around } from '../core/notes'
+import { goneText, policyText } from '../core/report'
 import { running } from '../core/session'
 import type { Running } from '../core/session'
 import type { Setup } from '../core/setup'
@@ -13,11 +13,14 @@ import { textOf } from '../view/marks'
 import { blockOf, rungsOf } from '../view/why'
 import { PANE, publish, snapshot } from './board'
 import type { Desk } from './board'
-import { noteChange, startsAt } from './check'
-import { aroundOf, homeEffort, idOf, look, offerOf, ownOf, OWN, saidOf, sceneOf, staysOf } from './live'
+import { noteChange } from './effort'
+import { aroundOf, idOf, look, offerOf, ownEffort, ownOf, saidOf, sceneOf, shownEffort, staysOf } from './live'
 import type { Live } from './live'
+import { topmost } from './machine'
+import { saves } from './storage'
 
 const NOTICED = { plugin: 'model-router', key: 'noticed' } as const
+const GONE_TOLD = 'gone-told' // in the store: the options that are gone of which the person was told
 const TICK_MS = 1000
 const WATCH_MS = 2000
 
@@ -27,7 +30,7 @@ type Standing = { setup: Setup; about: ReturnType<typeof aroundOf>; running: Run
 export async function standingOf($: EngineInterface, live: Live): Promise<Standing> {
   const { setup, world, marks, now } = await look($, live)
   const { sessionModel: model } = setup.input
-  const effort = live.isShown || !model ? homeEffort(live, setup, live.effort) : startsAt(live, setup, model).effort
+  const effort = live.isShown || !model ? shownEffort(live, setup) : ownEffort(live, setup, model)
   const about = aroundOf(live, world)
   return { setup, about, on: staysOf(live, setup) && live.book.stay!.on, running: model ? running(setup, model, effort) ?? { model: plain(model), effort, recommended: true } : null, isSeen: live.isShown, rungs: rungsOf(setup, about, marks, now), blocked: blockOf(setup, about, marks, now) }
 }
@@ -44,23 +47,43 @@ async function pin($: EngineInterface, desk: Desk, board: Board | undefined): Pr
 }
 
 /** Reads the agents again in a second. A drawing of an agent at work asks for it, and what is read draws it again, with the
- *  line under an app's prompt, so the clock runs only while the pane is drawn and something works. */
+ *  line under an app's prompt, so the clock ends within a minute once nothing draws the pane or nothing works. */
 export function again($: EngineInterface, desk: Desk): void {
   if (desk.isTicking) return
   desk.isTicking = true
   $.clock.after(TICK_MS, () => {
     desk.isTicking = false
-    void snapshot($, desk).then(board => pin($, desk, board)).catch(() => {})
+    const last = desk.sent.board
+    void snapshot($, desk).then(board => {
+      if (board?.now !== undefined && desk.sent.board === last) again($, desk) // the same board draws nothing, so no drawing asks for the next beat
+      return pin($, desk, board)
+    }).catch(() => {})
   })
+}
+
+/** Whether Claude Code's own setting asks for less motion, by the highest file that has it. */
+const asksForLess = ({ seen }: Live): boolean => topmost(seen, ({ prefersReducedMotion: asks }) => (typeof asks === 'boolean' ? asks : undefined)) === true
+
+/** Whether an app opened the session again and nothing told its effort since. The app tells of it nowhere then, so any level would be a guess. */
+async function isUntold($: EngineInterface, live: Live, surfaces: readonly string[]): Promise<boolean> {
+  if (surfaces.includes('terminal') || (live.effort ?? live.own ?? live.logo ?? live.typed)) return false
+  try {
+    const rows = await $.session.messages({ last: 2 })
+    return Array.isArray(rows) && rows.some(({ role }) => role === 'assistant')
+  } catch {
+    return false
+  }
 }
 
 async function draw($: EngineInterface, live: Live, desk: Desk): Promise<void> {
   const { setup, running, on, rungs, blocked } = await standingOf($, live)
-  const { sessionModel, options: { cap, floor } } = setup.input
+  const { sessionModel, options: { cap, floor, floorIgnored } } = setup.input
   desk.model = sessionModel
-  const board = await publish($, desk, { cap, floor, session: { model: running?.model ?? null, effort: running?.effort ?? null }, on: on && idOf(live, setup, on), rungs, blocked })
+  const surfaces = await $.session.surfaces()
+  const effort = await isUntold($, live, surfaces) ? null : running?.effort ?? null
+  const board = await publish($, desk, { cap, floor, floorIgnored, session: { model: running?.model ?? null, effort }, on: on && idOf(live, setup, on), rungs, blocked, isStill: asksForLess(live) })
   await pin($, desk, board)
-  if ((await $.session.surfaces()).includes('desktop')) watchModel($, live, desk)
+  if (surfaces.includes('desktop')) watchModel($, live, desk)
 }
 
 async function drawAll($: EngineInterface, live: Live, desk: Desk): Promise<void> {
@@ -109,6 +132,17 @@ export async function notice($: EngineInterface, live: Live, lines: readonly str
   await $.state.set(NOTICED, { lines: [...seen, ...fresh] }).catch(() => {})
 }
 
+/** Tells whoever had turned on an option that is gone, once for each. */
+export async function tellGone($: EngineInterface, live: Live): Promise<void> {
+  const gone = goneText(live.options)
+  if (!gone.size) return
+  const told = await $.store.get(GONE_TOLD).then((names): string[] => (Array.isArray(names) ? names : []))
+  const names = [...gone.keys()].filter(name => !told.includes(name))
+  if (!names.length) return
+  await notice($, live, names.map(name => gone.get(name)!))
+  await saves(() => $.store.set(GONE_TOLD, [...told, ...names]))
+}
+
 /** A call of the main conversation as it would be made now. */
 export function dryCall({ define, ...around }: Around, agent: string, toolInput: Call['toolInput'] = {}): Call {
   return { ...around, agent, toolInput: { subagent_type: agent, prompt: '', description: '', ...toolInput }, definition: define(agent), kind: 'subagent', last: null }
@@ -116,7 +150,7 @@ export function dryCall({ define, ...around }: Around, agent: string, toolInput:
 
 /** The routing as it stands here. */
 export async function policyOf($: EngineInterface, live: Live): Promise<string> {
-  const names = ['general-purpose', 'Explore', ...OWN].filter(agent => offerOf(live, agent))
+  const names = ['general-purpose', 'Explore', ...ROLE_AGENTS].filter(agent => offerOf(live, agent))
   const { setup, around } = await sceneOf($, live, names)
   return saidOf(live, setup, policyText(setup, around, [...new Set([...names, ...setup.reg.data.rules.keys()])].map(agent => dryCall(around, agent))))
 }

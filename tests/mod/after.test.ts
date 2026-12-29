@@ -48,6 +48,7 @@ test('an agent moved outside the limits is named once, on the last such model', 
   assert.match(movedOutside(made({ min_tier: 'sonnet' }).setup, 'a b', ['claude-sonnet-5-6', 'claude-haiku-5-5'])!, /^Model Router: an agent switched .* below the user's min_tier \(sonnet\)/)
   assert.equal(movedOutside(setup, 'x', ['claude-sonnet-5-6', 'claude-sonnet-5-5', 'claude-haiku-5-5']), null)
   assert.equal(movedOutside(setup, 'x', []), null)
+  assert.match(movedOutside(setup, 'x', ['my deployment', 'claude-opus-5-6'])!, /^Model Router: agent `x` was sent to a deployment and answered as opus, /, 'a name that isn\'t plain is not repeated')
 })
 
 test('only a model the agent moved to counts, by its family', () => {
@@ -66,6 +67,14 @@ test('only a model the agent moved to counts, by its family', () => {
   const shared = { ANTHROPIC_DEFAULT_SONNET_MODEL: 'corp-llm', ANTHROPIC_DEFAULT_OPUS_MODEL: 'corp-llm[1m]' }
   assert.equal(movedOutside(made({ min_tier: 'opus' }, shared).setup, 'x', ['corp-llm[1m]', 'corp-llm']), null)
   assert.match(movedOutside(made({ max_tier: 'sonnet' }, shared).setup, 'x', ['claude-sonnet-5-6', 'corp-llm[1m]', 'corp-llm'])!, /from sonnet to opus mid-run/)
+})
+
+test('an agent that moved to or from the session\'s own model is told by the family that session_family gives it', () => {
+  const on = (options: object) => made(options, {}, {}, {}, 'corp-llm').setup
+  assert.match(movedOutside(on({ max_tier: 'sonnet', session_family: 'opus' }), 'x', ['claude-sonnet-5-6', 'corp-llm'])!, /switched from sonnet to opus mid-run, above/)
+  assert.equal(movedOutside(on({ max_tier: 'sonnet', session_family: 'opus' }), 'x', ['corp-llm', 'claude-opus-5-6']), null, 'the model that answers to it')
+  assert.match(movedOutside(on({ max_tier: 'sonnet', session_family: 'sonnet' }), 'x', ['corp-llm', 'claude-opus-5-6'])!, /was sent to `corp-llm`, which is set as sonnet here, and answered as opus/)
+  assert.equal(movedOutside(on({ max_tier: 'sonnet' }), 'x', ['claude-sonnet-5-6', 'corp-llm']), null)
 })
 
 test('where a project\'s file holds too much to work through, an agent counts as outside whatever name its request asked for, but for one that managed settings pin', () => {

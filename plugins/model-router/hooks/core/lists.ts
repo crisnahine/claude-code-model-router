@@ -17,6 +17,13 @@ const OPENED: Readonly<Record<string, string>> = { best: 'opus', opusplan: 'sonn
 export const LIST = 'availableModels'
 export const MAPS = 'modelOverrides'
 export const UNSET = 'the unset ANTHROPIC_DEFAULT_OPUS_MODEL' // which takes a named `opus` to the conversation's own model on a cloud provider
+/** The keys of a settings file that choose an agent's model or effort. `isMove`: a project's can run a name on another model. `isWhole`: of several managed
+ *  sources the highest that sets it counts alone. `isUsual`: it is the effort where nothing else gives one, and holds no other to it. */
+export const KEYS: Readonly<Record<string, { isMove?: true; isWhole?: true; isUsual?: true }>> = {
+  [LIST]: { isMove: true, isWhole: true }, [MAPS]: { isMove: true, isWhole: true }, fallbackModel: { isWhole: true },
+  availableModelsMatch: {}, deniedModels: {}, modelSettings: {}, maxEffortLevel: {}, lockedEffortLevel: {}, effortLevel: { isUsual: true },
+}
+export const keysOf = (kind: 'isMove' | 'isWhole' | 'isUsual'): string[] => Object.keys(KEYS).filter(key => KEYS[key]![kind])
 const [ENTRIES, CHARS] = [200, 200]
 /** The IDs of one family that modelOverrides, or a list, may name for a look at each: a repository's can name any number. */
 export const TRIED = 200
@@ -89,8 +96,8 @@ export function layerOf(raw: Dict, policy: boolean): Layer {
   const { availableModels: allow, deniedModels: deny, availableModelsMatch: match, modelOverrides: map, modelSettings } = raw
   const given = new Map<string, string>()
   for (const [key, to] of Object.entries(isDict(map) ? map : {})) if (key && typeof to === 'string' && to.trim()) given.set(key, to.trim())
-  // Claude Code matches a key as written, so one with a capital, a space or a [1m] maps nothing (measured on 2.1.358).
-  const ids = new Map([...given].filter(([key]) => key === key.trim().toLowerCase() && !key.includes('[1m]')))
+  // Claude Code matches a key as written with the plain ID, so one with a capital, a space, a [1m] or a provider's form maps nothing (measured on 2.1.358).
+  const ids = new Map([...given].filter(([key]) => /^claude-[a-z0-9-]+$/.test(key)))
   const account = [...Object.entries(isDict(raw.env) ? raw.env : {}).filter(([name]) => ACCOUNT.test(name)), ...HELPERS.filter(key => key in raw).map(key => [key, raw[key]] as const)]
   const models = Object.entries(isDict(modelSettings) ? modelSettings : {}).filter(([key]) => key.length <= CHARS).slice(0, ENTRIES)
   return {
@@ -210,8 +217,9 @@ export class Lists {
 
   /** Whether an allow entry opens the alias of family `name` whatever version that runs. */
   private isNamed(name: string): boolean {
-    return this.effective().some(e => this.isOpening(e, name))
+    return this.named().has(name)
   }
+  private readonly named = lazy((): ReadonlySet<string> => new Set(this.reg.names.filter(name => this.effective().some(e => this.isOpening(e, name)))))
 
   /** Whether a mode among the allow entries opens family `name`. */
   private isByMode(name: string): boolean {
@@ -251,6 +259,10 @@ export class Lists {
    *  it, or all where none does. An entry may leave out `claude-`, which no model's ID does. None where they permit the alias as it is, or the user's pin
    *  for it. */
   versionsOf(name: string): { ids: readonly string[]; opens: boolean } {
+    return this.versionsBy().get(name)!
+  }
+  private readonly versionsBy = lazy(() => new Map(this.reg.names.map(name => [name, this.findVersions(name)])))
+  private findVersions(name: string): { ids: readonly string[]; opens: boolean } {
     const [entries, pin] = [this.entriesOf(name), this.pins.get(name)]
     if (this.isNamed(name) || entries.some(e => isAlias(e, name)) || this.isByMode(name) || (pin && this.takesPin(name, pin))) return { ids: [], opens: true }
     const { all, opening } = this.versions(name)
@@ -411,7 +423,7 @@ export class Lists {
    *  the lists permit the ID it is given for (measured on 2.1.358). */
   blocks(name: string): boolean {
     const isGiven = (): boolean => [...this.ids.values()].some(to => bare(to) === bare(name))
-    return (this.allow !== null && !this.allow.some(entry => isLike(entry, name)) && !isGiven()) || this.deny.some(entry => starts(entry, name, true))
+    return (this.allow !== null && !(bare(name) && this.names(name)) && !this.allow.some(entry => isLike(entry, name)) && !isGiven()) || this.deny.some(entry => starts(entry, name, true))
   }
   /** Whether they may: no entry surely permits it, or one may deny it. */
   mayBlock(name: string): boolean {

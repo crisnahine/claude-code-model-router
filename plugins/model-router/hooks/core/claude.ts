@@ -3,7 +3,7 @@ import { bare, plainly } from './ids'
 import { above, DEFAULT_EFFORT, highest, isEffort } from './levels'
 import type { Registry } from './registry'
 import { given, isPlain } from './text'
-import type { Decision, Definition, Facts, Moves, Settings } from './types'
+import type { Decision, Definition, Earlier, Facts, Moves, Settings } from './types'
 
 export const SESSION = 'session' // the session's model, where nothing says which that is
 const OWN: Readonly<Record<string, string>> = { 'web-fetch': 'haiku', 'claude-code-guide': 'haiku', 'statusline-setup': 'sonnet' }
@@ -151,11 +151,12 @@ export function surely(reg: Registry, facts: Facts, settings: Settings, model: u
   return ran === SESSION ? facts.parent : reg.has(ran) ? ran : null
 }
 
-/** What a run of a call shows of a model. `asked` is the family Claude Code gives the call. `version` is the name that decides it where that is
- *  another than the family's own: an exact ID, a name that a setting moves, `opusplan`, whose version can be another, or `default`, which can run several
- *  families. Its failure, or a run elsewhere, says nothing of the family. `isUnsure`: a run elsewhere says nothing either, since the call goes by its conversation's
- *  model, or by settings that may run it there. */
-export type Meant = { asked: string | null; version: string | null; isUnsure?: true }
+/** What a run of a call shows of a model. */
+export type Meant = {
+  asked: string | null // the family that Claude Code gives the call
+  version: string | null // the name that decides it where not the family's own, such as an exact ID: its failure says nothing of the family
+  isUnsure?: true // a run elsewhere says nothing either, since the conversation's model or a setting may have sent it there
+}
 
 /** What a call shows that goes out naming `model`, or none: nothing where it isn't sure which family Claude Code gives it. */
 export function meantBy(reg: Registry, facts: Facts, settings: Settings, model: unknown): Meant {
@@ -166,15 +167,17 @@ export function meantBy(reg: Registry, facts: Facts, settings: Settings, model: 
   return { asked, version: asked && alias !== asked ? name : null, ...(facts.policyUnread ? { isUnsure: true } : {}) }
 }
 
-/** The effort a call runs at as far as anyone here can tell, in Claude Code's order; null when none is set. */
-export function runsAt(effort: string | null, facts: Pick<Facts, 'toolInput' | 'teammate' | 'spawnerEffort' | 'turnEffort'>,
-                       definition: Definition | null, settings: Settings): string | null {
+/** What may set the effort of a call that the router names none for, in Claude Code's order. */
+export function effortsOf({ toolInput, definition, teammate, spawnerEffort, turnEffort }: Facts, settings: Settings): string[] {
+  const around = teammate ? [] : [spawnerEffort, turnEffort ?? settings.subagentEffort?.toLowerCase()]
+  return [toolInput.effort, definition?.effort, ...around].filter(given).map(String)
+}
+
+/** The effort a call runs at as far as anyone here can tell; null when none is set. */
+export function runsAt(effort: string | null, facts: Facts, settings: Settings): string | null {
   const env = (settings.effortLevel ?? '').toLowerCase()
   if (env) return isEffort(env) ? env : null // auto or unset sends no effort
-  const mate = facts.teammate
-  const chosen = [effort, facts.toolInput.effort, definition?.effort, mate ? null : facts.spawnerEffort,
-    mate ? null : facts.turnEffort, mate ? null : settings.subagentEffort]
-  return chosen.filter(given).map(value => String(value).toLowerCase()).find(isEffort) ?? null
+  return [...(effort ? [effort] : []), ...effortsOf(facts, settings)].map(value => value.toLowerCase()).find(isEffort) ?? null
 }
 
 /** What an agent on `model` takes over of its conversation's effort where it names none: null where nothing tells that effort, and undefined on
@@ -183,6 +186,15 @@ export function takenOver({ parent, sessionEffort, takes, isOtherVersion }: Pick
   if (!model || model !== parent || isOtherVersion) return undefined
   const most = takes.get(model)
   return most && above(sessionEffort, most) ? most : sessionEffort
+}
+
+/** The family the conversation runs on: on an ID that an override moves, what it moves to (measured on 2.1.358). */
+export const mainOn = (reg: Registry, facts: Facts): string | null => (facts.parentId && runsAs(reg, facts, facts.parentId)) || facts.parent
+
+/** The weakest family that the alias `name` may run on. The run that a redo climbs from shows where the one it was sent out on ends. */
+export function leastOf({ unsure, runs }: Pick<Moves, 'unsure' | 'runs'>, name: string, { as, model, isMoved }: Earlier): string {
+  const least = unsure.get(name)
+  return ((least || isMoved) && model && (as ?? model) === name ? model : least) ?? runs.get(name) ?? name
 }
 
 /** The most effort that one which the settings hooks write may take the place of: the turn's, else what the agent takes over, what is saved for the

@@ -64,6 +64,18 @@ class Record(unittest.TestCase):
         self.assertEqual(won.waiting(), [])
 
 
+class Broken(unittest.TestCase):
+    def test_a_broken_record_or_no_node_stops_with_one_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "bench").mkdir()
+            for text in ("{", "[]"):
+                (Path(tmp) / won.RECORD).write_text(text, encoding="utf-8")
+                with self.subTest(text=text), self.assertRaisesRegex(SystemExit, "bench/won.json"):
+                    won.read(Path(tmp))
+            with unittest.mock.patch.dict("os.environ", {"PATH": tmp}), self.assertRaisesRegex(SystemExit, "no node on PATH"):
+                won.fingerprints()
+
+
 class Tool(unittest.TestCase):
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())

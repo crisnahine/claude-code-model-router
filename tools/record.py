@@ -62,7 +62,6 @@ def books(config: Path) -> list[dict]:
     return kept
 
 
-def told(kept: list[dict]) -> list[str]:
-    """What the conversation was told, by its last book: the hand-off `note`, and that nothing had checked an agent's `work`."""
-    last = kept[-1] if kept else {}
-    return (["note"] if last.get("isNoted") is True else []) + (["work"] if _dict(last.get("work")).get("warned") else [])
+def warned(kept: list[dict]) -> bool:
+    """Whether the conversation was told that nothing had checked an agent's work, by its last book."""
+    return bool(kept) and bool(_dict(kept[-1].get("work")).get("warned"))

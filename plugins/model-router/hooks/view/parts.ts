@@ -1,41 +1,26 @@
-// From parts of a line to a surface's own elements, and the line that says where one call went.
-import type { Elements, RenderElement } from 'claude-code'
+// The parts of the lines that say where one call went, and why.
 import { costOf, moveOf, runsOn } from './ladder'
 import type { Route } from './ladder'
 import { chip, held, joined, lasted } from './marks'
-import type { Look, Part } from './marks'
-
-export type Kit = Elements[keyof Elements]
-type Wrap = 'wrap' | 'truncate-end'
-
-/** One line of text. The parts nest in one Text, so a surface lays them out as the one line they are. */
-export function line(kit: Pick<Kit, 'Text'>, parts: readonly Part[], wrap: Wrap = 'truncate-end'): RenderElement {
-  return kit.Text({
-    wrap,
-    children: parts.length ? parts.map(({ text, color, dim, strong, struck }) => kit.Text({
-      ...(color ? { color } : {}), ...(dim ? { dimColor: true } : {}), ...(strong ? { weight: 'semibold' as const } : {}), ...(struck ? { strikethrough: true } : {}),
-      children: text,
-    })) : ' ',
-  })
-}
+import type { Manner, Part } from './marks'
 
 /** Why a call runs where it does, in a few words: "from Opus: it only reads". */
-export function whyParts(route: Route | undefined, look: Look, runs?: string): Part[] {
+export function whyParts(route: Route | undefined, manner: Manner, runs?: string): Part[] {
   const move = moveOf(route, runs)
   const why = move?.isLater ? 'moved after the call' : route?.why // the call's own reason is for the model it went out with
   if (!move) return why ? [{ text: why, dim: true }] : []
-  return [{ text: 'from ', dim: true }, chip(move.from, look, true).at(-1)!, ...(why ? [{ text: `: ${why}`, dim: true as const }] : [])]
+  return [{ text: 'from ', dim: true }, chip(move.from, manner, true).at(-1)!, ...(why ? [{ text: `: ${why}`, dim: true as const }] : [])]
 }
 
-export const effortPart = (effort: string | undefined, look: Look): Part[] => (effort ? [{ text: held(`${effort} effort`, look), dim: true }] : [])
+export const effortPart = (effort: string | undefined, manner: Manner): Part[] => (effort ? [{ text: held(`${effort} effort`, manner), dim: true }] : [])
 
 /** The line under an Agent call: the model and its effort, why, and once it has run, for how long and at what cost. */
-export function callParts(route: Route | undefined, look: Look): Part[] {
+export function callParts(route: Route | undefined, manner: Manner): Part[] {
   const model = runsOn(route)
   if (!route || !model) return []
   const cost = costOf(route)
   return joined([
-    chip(model, look), whyParts(route, look), effortPart(route.effort, look),
-    route.ms === undefined ? [] : [{ text: held(lasted(route.ms), look), dim: true }], cost ? [{ text: held(route.unpriced ? cost : `${cost} est.`, look), dim: true }] : [],
-  ], look)
+    chip(model, manner), whyParts(route, manner), effortPart(route.effort, manner),
+    route.ms === undefined ? [] : [{ text: held(lasted(route.ms), manner), dim: true }], cost ? [{ text: held(route.unpriced ? cost : `${cost} est.`, manner), dim: true }] : [],
+  ], manner)
 }

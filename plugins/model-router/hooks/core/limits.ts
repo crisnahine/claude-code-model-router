@@ -8,6 +8,13 @@ import type { Registry } from './registry'
 import { agentName, given, OPTIONS, plain } from './text'
 import type { Because, Decision, Facts, Settings } from './types'
 
+/** The part of a reason that says where the effort is from. */
+export const RULED = '; a rule in model-router.json sets its effort'
+export const unheldFloor = (floor: string): string => `; the floor the user set (${floor}) could not be held`
+/** The same, with what pins the model where that is why. */
+export const UNHELD = /; the floor the user set \(\w+\) could not be held(?: \([^)]*\))?/
+/** The half of a reason that names the model the router writes. */
+export const WRITTEN = /; the router writes \S+ on the call/
 export const FORCE = 'CLAUDE_CODE_SUBAGENT_MODEL_FORCE'
 export const VARIABLE = 'CLAUDE_CODE_SUBAGENT_MODEL'
 export const WORKFLOW = 'CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL'
@@ -165,7 +172,7 @@ export function movedWhy(reg: Registry, facts: Facts, settings: Settings, target
     return ['rests', `${target} is resting after failed calls`]
   })()
   const moved = final === target ? '' : `; ${why}, so it runs on ${final}, ${reg.stronger(target, final) ? 'the strongest usable model under it' : 'the next one up'}`
-  return { why: moved + (short ? `; the floor the user set (${floor}) could not be held${isUnder ? '' : ` ${pinned}`}` : ''),
+  return { why: moved + (short ? `${unheldFloor(floor!)}${isUnder ? '' : ` ${pinned}`}` : ''),
     because: short ? { kind: 'short', on: floor! } : moved ? { kind, on: kind === 'cap' ? settings.cap! : target } : null }
 }
 
@@ -192,15 +199,16 @@ export function pinned(out: Decision, pin: Pin, model: string | null, effort: st
   if (!effort) return out
   const [final, held] = effortOn(effort, model, facts, !redo)
   return Object.assign(out, { action: 'rewrite', effort: final, source: 'router', isFloor: !!final && !redo,
-    reason: `${out.reason}${redo || '; a rule in model-router.json sets its effort'}${held}` })
+    reason: `${out.reason}${redo || RULED}${held}` })
 }
 
 /** Why a subagent that runs on the session's model can't start under the limits; '' where it is inside both, also without what a project's
  *  settings move, since a variable moves an alias and not a session that runs. */
 export function sessionLine(reg: Registry, facts: Facts, settings: Settings, model: string | null): string {
   if (model === null) return "which the router can't tell here and can't hold to the max_tier or min_tier the user set"
-  const at = [facts, unmoved(facts)].find(each => bounds(reg, settings, runsAs(reg, each, model)))
-  return at ? `${model}${movedText(reg, at, model)}, ${bounds(reg, settings, runsAs(reg, at, model))}` : ''
+  const name = reg.family(facts.parentId) === model ? facts.parentId : model // its family's alias can go by a variable
+  const at = [facts, unmoved(facts)].find(each => bounds(reg, settings, runsAs(reg, each, name)))
+  return at ? `${model}${movedText(reg, at, name)}, ${bounds(reg, settings, runsAs(reg, at, name))}` : ''
 }
 
 /** Why nothing is sure to run inside a limit where project settings files can't be read. */

@@ -51,25 +51,37 @@ if [ "$plugins" = "$usual/plugins" ] || [ "$plugins" != "${moved%/}" ]; then
   case $plugins in */plugins) config=${plugins%/plugins} ;; *\\plugins) config=${plugins%\\plugins} ;; esac
 fi
 
-# The folders a project's files lie in, one to a line: from the start folder up to the repository's root, and the main copy of a
-# linked worktree. The home folder is no project, and its .claude is the user's own, with the local settings of a session started there.
-# `kinds` lists their folders of skills and of commands, where a worktree takes from the main copy the one it hasn't.
+# Sets `main` to the main copy of the linked worktree $1 by the text $2 of its `.git` file, and to nothing for any other. Answers 1 for a text that Git
+# writes for none: Claude Code trims it and tidies its path (measured on 2.1.358), and this can't. guard.sh and hook.sh have the same lines.
+main_of() {
+  main='' link=${2#'gitdir: '} from=$1/
+  [ "$link" != "$2" ] && [ "${#link}" -lt 1000 ] || return 1
+  case $link in *//*|[!A-Za-z0-9/._]*) return 1 ;; /*) from='' ;; [A-Za-z]:/*) [ ! -e "$1/${link%%/*}" ] || return 1; from='' ;; esac
+  while case $link in ../*) ;; *) false ;; esac; do link=${link#../} from=$from../; done
+  tree=/$link tree=${tree##*/worktrees/}
+  case $link in *\\*|*/|*/.|*/.[!A-Za-z0-9_-]*) return 1 ;; */*) ;; *) case $1/ in */worktrees[/\\]*) return 1 ;; esac ;; esac
+  case $tree in "/$link") ;; */[!A-Za-z0-9_.-]*) return 1 ;; */*) ;; *) main=$from${link%"worktrees/$tree"} main=${main%/} main=${main%/.git} ;; esac
+}
+# The .claude folders of a project, one to a line, from the start folder up to the repository's root, each with that of a linked worktree's main copy. The
+# home folder's is the person's own.
 folders=
-kinds=
+lost= # set where nothing tells where a worktree's main copy is
+kinds= # their folders of skills and commands, where a worktree takes from its main copy the one it hasn't
 home=
 d=${CLAUDE_PROJECT_DIR:-$PWD}
 case $d in *\\*) d=$(cd "$d" 2>/dev/null && pwd) || d=$PWD ;; esac
 [ "$d/.claude" -ef "$config" ] && home=$config/settings.local.json
 while [ -n "$d" ] && { [ -z "$folders" ] || ! [ "$d" -ef "${HOME-}" ]; } && ! [ "$d/.claude" -ef "$config" ]; do
   folders="$folders$d/.claude$nl"
-  main=$d
-  if [ -f "$d/.git" ]; then
-    link=$(head -c 4096 2>/dev/null <"$d/.git" | sed -n 's/^gitdir: *//p')
-    case $link in ''|/*|[A-Za-z]:*) ;; *) link=$d/$link ;; esac
-    case ${link##*/worktrees/} in "$link"|*/*) ;; *) main=${link%/worktrees/*} main=${main%/.git} folders="$folders$main/.claude$nl" ;; esac
+  main=
+  if [ -f "$d/.git" ] && [ -r "$d/.git" ]; then
+    main_of "$d" "$(head -c 4096 2>/dev/null <"$d/.git" | tr -d '\000')" || lost=1
+    [ -z "$main" ] || folders="$folders$main/.claude$nl"
   fi
+  main=${main:-$d}
+  case $d$main in *"$nl"*) lost=1 ;; esac # the lists here have a folder to a line
   for kind in skills commands; do
-    if [ -e "$d/.claude/$kind" ]; then kinds="$kinds$d/.claude/$kind$nl"; else kinds="$kinds$main/.claude/$kind$nl"; fi
+    if [ -d "$d/.claude/$kind" ]; then kinds="$kinds$d/.claude/$kind$nl"; else kinds="$kinds$main/.claude/$kind$nl"; fi
   done
   [ -e "$d/.git" ] && break
   case $d in */*) d=${d%/*} ;; *) d= ;; esac
@@ -96,7 +108,7 @@ for folder in $folders; do
   for file in "$folder/settings.json" "$folder/settings.local.json"; do theirs="$theirs$(flat "$file")$nl"; done
 done
 # A repository can hold one of these in every folder, and all of them together take longer than Claude Code waits.
-[ "${#theirs}" -lt 600000 ] || theirs=unread-file$nl
+[ -z "$lost" ] && [ "${#theirs}" -lt 600000 ] || theirs=unread-file$nl
 for file in "$config/settings.json" "$home" "$config/remote-settings.json"; do own="$own$(flat "$file")$nl"; done
 for folder in $managed; do
   managed_kinds="$managed_kinds$folder/.claude/skills$nl$folder/.claude/commands$nl"
@@ -128,15 +140,28 @@ if [ "$why" = missing ]; then need="Model Router needs Node.js 18 or later on PA
 else need="Model Router's check failed, $old"; fi
 fix="install Node.js 18 or later, let Model Router's mod run, or set max_tier and min_tier to none in Model Router's options (/config in a terminal)"
 
+# The input, cut by the sed command $1, with each string on a line of its own: with a ? for each escaped mark, every quote left opens or
+# closes one.
+strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\"/?/g' -e "$1" -e 's/" *: *"/":"/g' | tr '"' '\n'; }
+# Prints the text that strings on stdin give each key named $1.
+given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
+# What stands before the call's own parameters says who calls. An agent can be named `tool_input` too, but no value has a colon behind it.
+head='s/"tool_input" *:.*//'
+# Prints the path of the conversation's transcript.
+transcript() { strings "$head" | given transcript_path | tr '?' '/'; }
+
 if [ "$event" = prompt ]; then
   [ "$mode" != off ] || exit 0
   id=${CLAUDE_CODE_SESSION_ID-}
   case $id in ''|*[!A-Za-z0-9-]*) exit 0 ;; esac
   umask 077
-  [ -n "$data" ] && mkdir -p "$data/sessions" 2>/dev/null || exit 0
-  # The file is this session's mark, so its second prompt says nothing.
-  (set -C; : >"$data/sessions/$id.guard") 2>/dev/null || exit 0
-  find "$data/sessions" -name '*.guard' -mtime +2 -exec rm -f {} + 2>/dev/null
+  # The file is this session's mark, so its second prompt says nothing. Where none can be made, an answer in the transcript shows that it isn't the first.
+  mark=${data:+$data/sessions/$id.guard}
+  if [ -z "$mark" ] || ! mkdir -p "$data/sessions" 2>/dev/null || ! (set -C; : >"$mark") 2>/dev/null; then
+    [ ! -e "$mark" ] || exit 0
+    ! grep -q '"type":"assistant"' "$(transcript)" 2>/dev/null || exit 0
+  fi
+  [ -z "$mark" ] || find "$data/sessions" -name '*.guard' -mtime +2 -exec rm -f {} + 2>/dev/null
   if [ "$why" = missing ]; then off="Model Router is off in this session. $need." back='Installing Node.js 18 or later brings it back'
   else off="Model Router's check failed at this prompt, $old. No agent is routed where it fails." back='If it goes on, installing Node.js 18 or later brings routing back'; fi
   held=
@@ -152,11 +177,6 @@ refuse() {
   else printf '%s\n' '{'"$stops"'"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; fi
   exit 0
 }
-# The input, cut by the sed command $1, with each string on a line of its own: with a ? for each escaped mark, every quote left opens or
-# closes one.
-strings() { printf '%s' "$input" | tr '\n\r' '  ' | sed -e 's/\\\\/?/g' -e 's/\\"/?/g' -e "$1" -e 's/" *: *"/":"/g' | tr '"' '\n'; }
-# Prints the text that strings on stdin give each key named $1.
-given() { sed -n '/^'"$1"'$/{n;/^:$/{n;p;};}'; }
 call='s/.*"tool_input" *: *{//'
 # Sets `family` to the strongest tier that a model's name says itself, and to nothing where it says none. Mythos counts as Fable.
 family() {
@@ -189,7 +209,7 @@ models() {
 # project gives every agent stands behind `=:`, and what it gives every stage is left out, since Claude Code takes that from none (measured on 2.1.357). So
 # is the value of the variable that forces the one for every agent on them, which is no model.
 gather() {
-  told=$(strings 's/"tool_input".*//' | given model | names)
+  told=$(strings "$head" | given model | names)
   id=${told%"[1m]"}
   project=$nl$(models "$theirs" | sed -e 's/^\(claude_code_workflow_.*\)=.*/\1=-/' -e 's/^\(claude_code_subagent_model_force\)=.*/\1=-/' -e 's/^claude_code_subagent_model=/&:/')$nl
   mine=$nl$(models "$own" | sed '/^claude_code_/d')$nl
@@ -202,10 +222,30 @@ gather() {
     case $project in *"$nl$name="*) ;; *) mine="$mine$name=$(printf '%s' "${pair#*=}" | names)$nl" ;; esac
   done
 }
-# Sets `family` to what the model $1 counts as, as in the router: what its name says, else what the person's own settings give it for, one inside
-# the limits before the others. The name counts as it is written, and only one that nobody wrote so goes by its other form, with [1m] or without.
-# Else the session's own model is what `session_family` says. That one is the last that its transcript names.
-latest=
+latest= turns=
+# Sets `latest` to the session's own model and `turns` to the one that its turn runs on, each behind a `=`, once. They differ where a skill or a fallback
+# puts one turn on another. What a tool was given or answered doesn't count, since anybody can write there.
+own_model() {
+  [ -z "$latest" ] || return 0
+  talk=$(transcript)
+  [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -v -F '"toolUseResult":' | grep -o -E '(^\{[^{]*"attachment":\{"type":"model","identity":\{"modelId|"requestedModel)":"[^"]*"' |
+    awk -F '"' '/^[{]/ { own = $(NF - 1); turn = ""; next } { turn = $(NF - 1) } END { print turn; print (own == "" ? turn : own) }' | names)
+  turns=${latest%%"$nl"*} latest=${latest##*"$nl"}
+  turns="=${turns%"[1m]"}" latest="=${latest%"[1m]"}"
+}
+said=
+# Sets `said` to that family, once, and to `none` where nothing says one.
+own_family() {
+  [ -z "$said" ] || return 0
+  said=$(plain "$(flat "$config/model-router.json" | sed -n 's/.*"session_family" *: *"\([^"]*\)".*/\1/p')"); rank "$said"
+  [ "$rank" = 0 ] && [ "$said" != none ] || return 0
+  # That a saved one isn't above max_tier takes the person's own settings, as above. One under min_tier would keep an agent running too.
+  said=$(plain "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}"); rank "$said"
+  if [ "$rank" != 0 ] && { [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; } && theirs_set SESSION_FAMILY; then said=$(plain "$(saved session_family)"); rank "$said"; fi
+  [ "$rank" != 0 ] || said=none
+}
+# Sets `family` to what the model $1 counts as, as in the router: what its name says, else what the person's own settings give it for, one inside the limits
+# before the others, else the session's own. Only a name that nobody wrote so goes by its other form, with [1m] or without.
 stands() {
   family "$1"
   [ -z "$family" ] && [ -n "$1" ] || return 0
@@ -218,18 +258,16 @@ stands() {
     done
   done
   unset IFS
-  if [ -z "$found" ] && [ -n "${CLAUDE_PLUGIN_OPTION_SESSION_FAMILY-}" ]; then
-    if [ -z "$latest" ]; then
-      talk=$(strings 's/"tool_input".*//' | given transcript_path | tr '?' '/')
-      [ ! -f "$talk" ] || latest=$(tail -c 2000000 "$talk" | grep -o '"requestedModel":"[^"]*"' | tail -n 1 | sed -e 's/"$//' -e 's/.*"//' | names)
-      latest="=${latest%"[1m]"}"
-      # That it isn't above max_tier takes the person's own settings, as above. One under min_tier would keep an agent running too.
-      said=$(plain "$CLAUDE_PLUGIN_OPTION_SESSION_FAMILY"); rank "$said"
-      if { [ "$cap" = 0 ] || [ "$rank" -le "$cap" ]; } && theirs_set SESSION_FAMILY; then said=$(plain "$(saved session_family)"); fi
-    fi
-    [ "$latest" != "=$short" ] || found=$said
+  if [ -z "$found" ]; then
+    own_family
+    if [ "$said" != none ]; then own_model; [ "$latest" != "=$short" ] || found=$said; fi
   fi
   family=$found
+}
+# Whether the model $1 is one of Claude's by its whole ID.
+whole() {
+  printf '%s\n' "${1%"[1m]"}" |
+    grep -q -E '^(([a-z-]+\.)?anthropic\.)?claude-([a-z]+-[0-9]{1,2}(-[0-9]{1,2})?|[0-9]{1,2}(-[0-9]{1,2})?-[a-z]+)([-@]20[0-9]{6})?(-v[0-9]+(:[0-9]+)?)?$'
 }
 # Whether nobody but a project says what the model $1 is: its files give that name, or one that can't be read here, to an ID or a family, the person's
 # own settings don't, and it is no whole ID. One that a project gives every agent counts as the same name does in its agent files.
@@ -242,8 +280,7 @@ odd() {
     *) return 1 ;;
   esac
   family "$1"; rank "$family"
-  [ "$rank" = 0 ] || ! printf '%s\n' "$short" |
-    grep -q -E '^((([a-z-]+\.)?anthropic\.)?claude-([a-z]+-[0-9]{1,2}(-[0-9]{1,2})?|[0-9]{1,2}(-[0-9]{1,2})?-[a-z]+)([-@]20[0-9]{6})?(-v[0-9]+(:[0-9]+)?)?|haiku|sonnet|opus|fable)$'
+  [ "$rank" = 0 ] || ! { [ "$short" = "$family" ] || whole "$1"; }
 }
 # Sets `family` to what an agent on the model $1 is sure to count as, before it starts.
 judge() { if odd "$1"; then family=; else stands "$1"; fi; }
@@ -254,13 +291,25 @@ judge() { if odd "$1"; then family=; else stands "$1"; fi; }
 if [ "$event" = step ]; then
   case $cap in 0|4) exit 0 ;; esac # nothing is above the strongest
   gather
-  case ${input%%'"tool_input"'*} in *'"model":"'[!\"]*) [ -n "$told" ] || exit 1 ;; esac
+  case ${input%%'"tool_input":'*} in *'"model":"'[!\"]*) [ -n "$told" ] || exit 1 ;; esac
   most=0 ran= open= unranked= isMoved= moves=0
-  count() { stands "$1"; rank "$family"; if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi; }
+  # A whole ID in none of the families here is of a newer one, and nothing shows that it is inside. The session's own stays, as any name nobody can
+  # place, and so does its turn's.
+  count() {
+    stands "$1"; rank "$family"
+    if [ "$rank" = 0 ] && [ -n "$1" ] && { whole "$1" || [ "$?" != 1 ]; }; then
+      own_model
+      case "=${1%"[1m]"}" in "$latest"|"$turns") ;; *) family=${1%"[1m]"} rank=9 ;; esac
+    fi
+    if [ "$rank" -gt "$most" ]; then most=$rank ran=$family; fi
+  }
   # The request ran on what modelOverrides give for the name told, once, by a key that spells it whole (measured on 2.1.358). A project's may not have
   # been loaded, so the strongest it could be counts, and it could be any where nobody can read a file or what a project's gives.
   IFS=$nl
-  for pair in $mine; do case $pair in "$id="*) isMoved=1; count "${pair#*=}" ;; esac; done
+  # Claude Code passes over a key of the person's that is no plain ID, and one that is no model's whole ID (measured on 2.1.358). So the name itself counts
+  # too for an older one with no date, and for one with no minor version, which may be none's.
+  case $id in *[!a-z0-9-]*) ;; *) for pair in $mine; do case $pair in "$id="*) isMoved=1; count "${pair#*=}" ;; esac; done ;; esac
+  case $id in *mythos*|*[a-z]|*[a-z]-[0-9]|*[a-z]-[0-9][0-9]|*-4-[0-5]) isMoved= ;; esac
   [ -n "$isMoved" ] || count "$told"
   if odd "$told"; then unranked=1; fi
   IFS=$nl
@@ -274,11 +323,13 @@ if [ "$event" = step ]; then
   if [ "$most" -le "$cap" ] && [ -z "$open$unranked" ]; then exit 0; fi
   case $(plain "${CLAUDE_CODE_SUBAGENT_MODEL_FORCE-}") in 1|true|yes|on) forced=${CLAUDE_CODE_SUBAGENT_MODEL-} ;; *) forced= ;; esac
   for pair in "subagent=$forced" "workflow_subagent=${CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL-}"; do
-    stands "$(printf '%s' "${pair#*=}" | names)"
-    if [ -z "$open$unranked" ] && [ "$family" = "$ran" ]; then case $project in *"${nl}claude_code_${pair%%=*}_model"*) ;; *) exit 0 ;; esac; fi
+    name=$(printf '%s' "${pair#*=}" | names)
+    stands "$name"
+    if [ -z "$open$unranked" ] && [ "${family:-${name%"[1m]"}}" = "$ran" ]; then case $project in *"${nl}claude_code_${pair%%=*}_model"*) ;; *) exit 0 ;; esac; fi
   done
   where="ran on $ran, above the max_tier the user set"
   if [ -n "$unranked" ]; then where="ran on a name nobody can rank that this folder's settings may give, which counts as above the max_tier the user set"
+  elif [ "$most" = 9 ]; then where="ran on $ran, of a family that nothing here knows, which counts as above the max_tier the user set"
   elif [ "$most" -le "$cap" ]; then where="may run on any model by the modelOverrides of a settings file, also above the max_tier the user set"; fi
   reason="Model Router: this agent $where ($(plain "$CLAUDE_PLUGIN_OPTION_MAX_TIER")), so it was stopped before its next tool call and its work isn't done. Start the work another way, on a model inside them, or ask the user to change them in Model Router's options (/config in a terminal)."
   stops='"continue":false,"stopReason":"'"$reason"'",'
@@ -344,6 +395,7 @@ closed="$need, so under the user's max_tier and min_tier a skill or a command ru
 name=${name#/}
 case $from in builtin|bundled) case $name in code-review|review) refuse "$closed" ;; esac; exit 0 ;; esac
 [ "$(strings '' | given expansion_type)" != mcp_prompt ] || exit 0
+[ -z "$lost" ] || refuse "$closed"
 case $name in ''|*[][*?\\/]*) refuse "$closed" ;; esac
 [ "${#name}" -lt 255 ] || refuse "$closed" # which takes a search in it long, as in a model's
 

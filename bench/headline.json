@@ -32,7 +32,7 @@
       "page": "docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md",
       "records": "bench/agents/runs.csv",
       "words": {
-        "llms": "- Benchmark of work with agents: a later round, of {agents_month}, compared a newer build, as installed and with no option changed, with Claude Code without the plugin. It had the same {agents_of} tasks, at medium effort in a Fable 5.2 session and in an Opus 5.6 session. By a rule fixed before the first paid run Model Router won it. In the Fable 5.2 session the work cost {agents_fable} per task on average with Model Router (95% range {agents_fable_range}). In the Opus 5.6 session it cost {agents_opus} (95% range {agents_opus_range}), but in dollars that isn't proven ({agents_opus_usd_range} a task). Each side solved {agents_fable_solved} of {agents_every} tasks, one run each, so these tasks can't show a loss of quality. One of them, a hard one, isn't in the cost. The tasks don't show that you need Fable, since plain Opus 5.6 solved them too, for {agents_plain_opus_bill}, against {agents_fable_bill} on Fable with Model Router. We had widened a line of its guide after reading sessions on these tasks, so the round doesn't tell what it saves on other work."
+        "llms": "- Benchmark of work with agents: a later round, of {agents_month}, compared a newer build, as installed and with no option changed, with Claude Code without the plugin. It had the same {agents_of} tasks, at medium effort in a Fable 5.2 session and in an Opus 5.6 session. By a rule fixed before the first paid run Model Router won it. In the Fable 5.2 session the work cost {agents_fable} per task on average with Model Router (95% range {agents_fable_range}). In the Opus 5.6 session it cost {agents_opus} (95% range {agents_opus_range}), but in dollars that isn't proven ({agents_opus_usd_range} a task). Each side solved {agents_fable_solved} of {agents_every} tasks, one run each, so these tasks can't show a loss of quality. One of them, a hard one, isn't in the cost. The tasks don't show that you need Fable, since plain Opus 5.6 solved them too, for {agents_plain_opus_bill}, against {agents_fable_bill} on Fable with Model Router. Before the round we had read sessions on these tasks, and then changed the plugin's guide for Claude in one line. So the round doesn't tell what it saves on other work."
       }
     },
     "claims": [
@@ -179,7 +179,7 @@
       "a-lane-for-each-buoy": "Build lanes, so one slow service blocks nobody",
       "review-auto-release": "Review a change that lets lab results out"
     },
-    "in_short": {"a-lane-for-each-buoy": "the lanes"},
+    "in_short": {"a-lane-for-each-buoy": "the request to build lanes, in the table below"},
     "elsewhere": {
       "words_from": {"value": 84, "from": "bench/always/tasks: the shortest request"},
       "words_to": {"value": 220, "from": "bench/always/tasks: the longest request"},
@@ -252,7 +252,7 @@
     "rule_stood": "[stood on GitHub](https://github.com/crisnahine/claude-code-model-router/pull/55#issuecomment-8121496116) since 13:31 UTC on 27 December",
     "reviews_stayed": "16 of 24",
     "requests": "5",
-    "requests_unsolved": "No side solved the lanes; a run there cost $1.24, $1.33 and $0.54.",
+    "requests_unsolved": "No side solved the request to build lanes, in the table below. A run of it cost $1.24 on Opus alone, $1.33 with Model Router and $0.54 on plain Sonnet.",
     "requests_saved": "4% less",
     "range_opus": "92.0% to 98.2%",
     "range_router": "92.0% to 98.2%",

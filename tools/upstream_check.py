@@ -27,7 +27,7 @@ HTTP_TIMEOUT = 30  # per request: each socket wait, and the body's download as a
 # Claude Code docs pages that describe the surfaces this plugin is built on, matched by slug prefix.
 WATCHED_PAGES = ("plugins", "sub-agents", "hooks", "skills", "model-config", "workflows",
                  "plugin-evals", "mcp", "settings", "agent-teams", "costs", "permission-modes", "permissions",
-                 "env-vars", "prompt-caching", "fast-mode", "advisor", "headless", "best-practices", "tools-reference",
+                 "env-vars", "prompt-caching", "fast-mode", "code-mode", "advisor", "headless", "best-practices", "tools-reference",
                  "errors", "amazon-bedrock", "managed-settings", "server-managed-settings", "worktrees", "cli-reference",
                  "setup")
 # The pages bench/prices.json and the registry's strengths and efforts come from.
@@ -196,6 +196,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json-out", type=Path, help="also write the changes, and whether any is pending, as JSON")
     args = parser.parse_args(argv)
     try:
+        # Both paths before the pages, which take a while to load.
+        reviewed = json.loads(args.baseline.read_text(encoding="utf-8"))
+        if args.json_out and not args.json_out.parent.is_dir():
+            raise ValueError(f"{args.json_out.parent} is not a folder")
         live = fetch()
     except (OSError, ValueError, http.client.HTTPException) as exc:
         # The refresh skill shows this line; a `!` command that exits non-zero aborts the skill instead.
@@ -204,14 +208,13 @@ def main(argv: list[str] | None = None) -> int:
         return int(fails)
     if args.write:
         # The docs changelog page can lag npm, where a release takes its version from, so a write never lowers it.
-        reviewed = json.loads(args.baseline.read_text(encoding="utf-8"))["claude_code_version"]
         baseline = {**{key: live[key] for key in ("pages", "watched", "aliases", "lifecycle")},
-                    "claude_code_version": max(reviewed, live["releases"][0]["version"], key=version_key)}
+                    "claude_code_version": max(reviewed["claude_code_version"], live["releases"][0]["version"], key=version_key)}
         args.baseline.write_text(json.dumps(baseline, indent=2, sort_keys=True) + "\n", encoding="utf-8")
         print(f"Baseline written for Claude Code {baseline['claude_code_version']} "
               f"({len(live['pages'])} docs pages, {len(live['watched'])} watched).")
         return 0
-    changes = diff(json.loads(args.baseline.read_text(encoding="utf-8")), live)
+    changes = diff(reviewed, live)
     if args.json_out:
         args.json_out.write_text(json.dumps({**changes, "pending": has_pending(changes)}, indent=2), encoding="utf-8")
     print(report(changes))

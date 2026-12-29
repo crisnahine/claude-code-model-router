@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Model Router for Claude Code: Opus for hard work, Sonnet for the rest</title>
-<meta name="description" content="A free Claude Code plugin that switches models for you. On its default settings ordinary requests run on Sonnet, and hard work stays on Opus. It won our benchmark against Opus alone: see what a task cost, and the limits.">
+<meta name="description" content="A free Claude Code plugin that switches models for you. On the default settings of most accounts ordinary requests run on Sonnet, and hard work stays on Opus. It won our benchmark against Opus alone: see what a task cost, and the limits.">
 <link rel="canonical" href="https://crisnahine.github.io/claude-code-model-router/">
 <link rel="alternate" type="text/markdown" href="https://raw.githubusercontent.com/crisnahine/claude-code-model-router/main/README.md" title="README in Markdown">
 <link rel="describedby" href="https://crisnahine.github.io/claude-code-model-router/llms.txt">
@@ -16,7 +16,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Model Router">
 <meta property="og:title" content="Model Router for Claude Code: Opus for hard work, Sonnet for the rest">
-<meta property="og:description" content="A free Claude Code plugin that switches models for you. On its default settings ordinary requests run on Sonnet, and hard work stays on Opus. It won our benchmark against Opus alone: see what a task cost, and the limits.">
+<meta property="og:description" content="A free Claude Code plugin that switches models for you. On the default settings of most accounts ordinary requests run on Sonnet, and hard work stays on Opus. It won our benchmark against Opus alone: see what a task cost, and the limits.">
 <meta property="og:url" content="https://crisnahine.github.io/claude-code-model-router/">
 <meta property="og:image" content="https://crisnahine.github.io/claude-code-model-router/assets/social-card.png">
 <meta property="og:image:width" content="1280">
@@ -24,7 +24,7 @@
 <meta property="og:image:alt" content="Model Router for Claude Code. Opus for the hard work, Sonnet for the rest: a race in a queue goes to Opus, a test for a function to Sonnet.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Model Router for Claude Code: Opus for hard work, Sonnet for the rest">
-<meta name="twitter:description" content="A free Claude Code plugin that switches models for you. On its default settings ordinary requests run on Sonnet, and hard work stays on Opus. It won our benchmark against Opus alone: see what a task cost, and the limits.">
+<meta name="twitter:description" content="A free Claude Code plugin that switches models for you. On the default settings of most accounts ordinary requests run on Sonnet, and hard work stays on Opus. It won our benchmark against Opus alone: see what a task cost, and the limits.">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -63,7 +63,7 @@
       "description": "A Claude Code plugin that helps choose a Claude model for each piece of work. With its option session_routing ordinary requests in an Opus session run on Sonnet, and hard work stays on Opus. For agents it gives Claude a guide for choosing the model of each subagent, teammate and workflow stage, gives a second try a stronger model or more effort, and asks for a check on code agents changed. It doesn't make Claude start agents. An independent open-source project by Cris Nahine, not made or endorsed by Anthropic.",
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Plugin for Claude Code",
-      "softwareVersion": "0.3.3",
+      "softwareVersion": "0.4.0",
       "datePublished": "2026-11-23",
       "softwareRequirements": "Claude Code 2.1.355 or later; Node.js 18 or later, only where an organization blocks mods",
       "installUrl": "https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall",
@@ -80,7 +80,7 @@
         "Leaves out a model that isn't available to you, for a day after two failed calls",
         "Asks once before a turn ends for the project's own check when an agent changed code that nothing has checked since",
         "Shows under each Agent call the model, the reason, the effort, the time and the cost",
-        "A pane that draws the session's agents on a ladder of the models, and a status line at the prompt",
+        "A pane that draws a small figure for each model over the list of the session's agents, and a status line at the prompt",
         "Adds up calls and Claude Code's cost estimate for each agent, and tokens for each model, with /model-router usage"
       ],
       "sameAs": ["https://github.com/crisnahine/claude-code-model-router"],
@@ -119,7 +119,7 @@ html { scroll-behavior: smooth; }
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
 /* Room for the header that stays on top, also where Shift+Tab scrolls up to a link. */
 @media (min-width: 901px) { html { scroll-padding-top: 72px; } }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 1.0625rem/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
 a { color: inherit; text-decoration-color: color-mix(in srgb, var(--route) 70%, transparent); text-underline-offset: 3px; }
 a:hover { color: var(--route); }
 :focus-visible { outline: 3px solid var(--route); outline-offset: 3px; border-radius: 6px; }
@@ -137,10 +137,10 @@ header.top { position: sticky; top: 0; z-index: 5; background: color-mix(in srgb
 header.top .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 64px; }
 .brand { display: flex; align-items: center; min-height: 44px; text-decoration: none; font-weight: 600; }
 .brand img { width: 196px; }
-nav.links { display: flex; gap: 6px; font-size: 15px; }
+nav.links { display: flex; gap: 6px; font-size: 0.9375rem; }
 nav.links a { text-decoration: none; color: var(--muted); display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px; }
 nav.links a:hover { color: var(--ink); }
-.gh { display: inline-flex; align-items: center; min-height: 44px; font-size: 15px; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--card); padding: 0 16px; border-radius: 999px; white-space: nowrap; }
+.gh { display: inline-flex; align-items: center; min-height: 44px; font-size: 0.9375rem; font-weight: 600; text-decoration: none; border: 1px solid var(--line); background: var(--card); padding: 0 16px; border-radius: 999px; white-space: nowrap; }
 @media (max-width: 900px) {
   header.top { position: static; }
   header.top .wrap { flex-wrap: wrap; height: auto; row-gap: 0; padding-top: 10px; padding-bottom: 4px; }
@@ -158,17 +158,17 @@ section li + li { margin-top: 10px; }
 .won { margin: 0 0 20px; }
 .then { margin: 14px 0 0; }
 .first { margin: 0 0 10px; }
-.eyebrow { font: 600 13px/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--route); margin: 0 0 18px; }
-h1 { font-size: clamp(32px, 4.4vw, 48px); line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 20px; }
-.scope { font-size: 16px; color: var(--muted); margin: 0 0 20px; max-width: 40em; }
-.lead { font-size: 20px; color: var(--muted); margin: 0 0 20px; max-width: 34em; text-wrap: balance; }
+.eyebrow { font: 600 0.8125rem/1 var(--mono); letter-spacing: 0.16em; text-transform: uppercase; color: var(--route); margin: 0 0 18px; }
+h1 { font-size: clamp(2rem, 4.4vw, 3rem); line-height: 1.1; letter-spacing: -0.02em; margin: 0 0 20px; }
+.scope { font-size: 1rem; color: var(--muted); margin: 0 0 20px; max-width: 40em; }
+.lead { font-size: 1.25rem; color: var(--muted); margin: 0 0 20px; max-width: 34em; text-wrap: balance; }
 .install { display: flex; background: var(--code-bg); color: var(--code-ink); border-radius: 14px; overflow: hidden; max-width: 620px; }
-.install code { background: none; color: inherit; font-size: 14px; line-height: 1.55; padding: 14px 18px; flex: 1; white-space: pre-wrap; overflow-wrap: break-word; }
-.install button { font: 600 14px var(--sans); border: 0; background: #1C2A42; color: #E7EDF6; padding: 0; min-width: 96px; cursor: pointer; }
+.install code { background: none; color: inherit; font-size: 0.875rem; line-height: 1.55; padding: 14px 18px; flex: 1; white-space: pre-wrap; overflow-wrap: break-word; }
+.install button { font: 600 0.875rem var(--sans); border: 0; background: #1C2A42; color: #E7EDF6; padding: 0; min-width: 96px; cursor: pointer; }
 .install button:hover { background: #26385A; }
 .install button:focus-visible { outline-color: #FFB23E; outline-offset: -6px; border-radius: 10px; }
 .cta { display: flex; flex-wrap: wrap; gap: 12px; margin: 22px 0 0; }
-.btn { font-weight: 600; font-size: 16px; text-decoration: none; padding: 11px 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); }
+.btn { font-weight: 600; font-size: 1rem; text-decoration: none; padding: 11px 20px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); }
 .btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
 .btn.primary:hover { color: var(--bg); opacity: 0.9; }
 .badges { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -177,36 +177,37 @@ h1 { font-size: clamp(32px, 4.4vw, 48px); line-height: 1.1; letter-spacing: -0.0
 
 section { padding: 64px 0; }
 section + section { border-top: 1px solid var(--line); }
-h2 { font-size: clamp(28px, 3.6vw, 38px); line-height: 1.15; letter-spacing: -0.015em; margin: 0 0 14px; }
-h3 { font-size: 20px; margin: 0 0 6px; line-height: 1.3; }
-.intro { color: var(--muted); font-size: 18px; max-width: 46em; margin: 0 0 32px; }
+h2 { font-size: clamp(1.75rem, 3.6vw, 2.375rem); line-height: 1.15; letter-spacing: -0.015em; margin: 0 0 14px; }
+h3 { font-size: 1.25rem; margin: 0 0 6px; line-height: 1.3; }
+.intro { color: var(--muted); font-size: 1.125rem; max-width: 46em; margin: 0 0 32px; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .grid.three { grid-template-columns: repeat(3, 1fr); }
 @media (max-width: 800px) { .grid, .grid.three { grid-template-columns: 1fr; } }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
-.card p { margin: 0; color: var(--muted); font-size: 16px; }
+.card p { margin: 0; color: var(--muted); font-size: 1rem; }
 .rung { display: block; width: 36px; height: 6px; border-radius: 3px; margin: 0 0 16px; }
 .figure { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 8px; margin: 0 0 14px; }
 figure { margin: 0 0 40px; }
-figcaption { color: var(--muted); font-size: 16px; max-width: 46em; }
+figcaption { color: var(--muted); font-size: 1rem; max-width: 46em; }
 .table { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 8px; margin: 24px 0; overflow-x: auto; }
 .table + h2 { margin-top: 56px; }
-table { width: 100%; border-collapse: collapse; font-size: 16px; }
+table { width: 100%; border-collapse: collapse; font-size: 1rem; }
 :is(th, td) { padding: 10px 12px; text-align: left; vertical-align: top; }
 tbody th { font-weight: 400; }
 tr:first-child th { font-weight: 600; }
-@media (max-width: 600px) { table { font-size: 14px; } :is(th, td) { padding: 8px 5px; } }
+@media (max-width: 600px) { table { font-size: 0.875rem; } :is(th, td) { padding: 8px 5px; } }
 tr + tr { border-top: 1px solid var(--line); }
 .steps { display: grid; gap: 40px; }
 .figure img { width: 100%; }
 /* A narrow screen scrolls a diagram sideways, since its words would be too small to read at the width of the screen. */
-@media (max-width: 760px) { .steps { grid-template-columns: minmax(0, 1fr); } .figure { overflow-x: auto; } .figure img { width: 920px; max-width: none; } }
+@media (max-width: 760px) { .steps { grid-template-columns: minmax(0, 1fr); } }
+@media screen and (max-width: 760px) { .figure { overflow-x: auto; } .figure img { width: 920px; max-width: none; } }
 .notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px 32px; }
-.notes p { margin: 0; color: var(--muted); font-size: 16px; }
+.notes p { margin: 0; color: var(--muted); font-size: 1rem; }
 @media (max-width: 900px) { .notes { grid-template-columns: 1fr; } }
 
 /* The plugin's display in a terminal. Marks and rails are drawn as cells, so they line up in any font. */
-.term { --row: 1.6em; --seam: #26344B; display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #0C1524; color: #E7EDF6; font: 12.2px/1.6 var(--mono); -webkit-text-size-adjust: none; text-size-adjust: none; }
+.term { --row: 1.6em; --seam: #26344B; display: grid; grid-template-columns: minmax(0, 1fr) auto; margin: 0 0 14px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; background: #0C1524; color: #E7EDF6; font: 0.7625rem/1.6 var(--mono); -webkit-text-size-adjust: none; text-size-adjust: none; }
 .term :is(.pane, .foot) > div { white-space: pre; }
 .term .call > div { white-space: pre-wrap; }
 .term .chat { padding: 14px 16px; }
@@ -218,40 +219,46 @@ tr + tr { border-top: 1px solid var(--line); }
 .term .foot { grid-column: 1 / -1; border-top: 1px solid var(--seam); }
 .term .foot > div { padding: 8px 16px; }
 .term .foot > div + div { border-top: 1px solid var(--seam); overflow: hidden; text-overflow: ellipsis; }
-.term i { display: inline-block; width: 1ch; height: var(--row); vertical-align: top; font-style: normal; text-align: center; background: center / 100% 1px no-repeat; }
-.term .n { background-image: linear-gradient(currentColor, currentColor); }
-.term .m { background-size: 100% 3px; }
-.term .t { background: linear-gradient(currentColor, currentColor) center / 100% 1px no-repeat, linear-gradient(currentColor, currentColor) bottom / 1px 50% no-repeat; }
-.term .v { background: linear-gradient(currentColor, currentColor) center / 1px 100% no-repeat; }
+.term i { display: inline-block; width: 1ch; height: var(--row); vertical-align: top; font-style: normal; text-align: center; }
+/* A cell of a figure, with those of its four quarters that are filled, an eye behind them, or a shut one. It reaches into the next, so that no line shows between them. */
+.term :is(.x, .lid) { box-sizing: content-box; padding: 0 1px 1px 0; margin: 0 -1px -1px 0; }
+.term .p { --row: 1.25em; line-height: var(--row); }
+.term .x { background: linear-gradient(var(--nw, #0000) 0 0) 0 0, linear-gradient(var(--ne, #0000) 0 0) 100% 0, linear-gradient(var(--sw, #0000) 0 0) 0 100%, linear-gradient(var(--se, #0000) 0 0) 100% 100%; background-size: 56% 56%; background-repeat: no-repeat; }
+.term .nw { --nw: currentColor; } .term .ne { --ne: currentColor; } .term .sw { --sw: currentColor; } .term .se { --se: currentColor; }
+.term .eye { background-color: #000; }
+.term .lid { background: linear-gradient(currentColor 0 0) 0 100% / 100% 75% no-repeat; }
 .term :is(.k1, .k2, .k3, .k4) { height: 1em; margin-top: 0.3em; background: linear-gradient(currentColor, currentColor) left bottom / calc(100% - 1px) var(--tall) no-repeat; }
 .term .k1 { --tall: 14%; } .term .k2 { --tall: 38%; } .term .k3 { --tall: 64%; } .term .k4 { --tall: 90%; }
 .term .h { color: #4FA398; } .term .s { color: #B1B9F9; } .term .o { color: #E08763; } .term .f { color: #AF87FF; }
-.term .w { color: #FFC107; } .term .g { color: #4EBA65; } .term .d { color: #9BA9BD; } .term .q { color: #3E4F6B; } .term .b { font-weight: 700; }
+.term .S { color: #7484F7; } .term .O { color: #D06A45; }
+.term .g { color: #4EBA65; } .term .d { color: #9BA9BD; } .term .b { font-weight: 700; }
 @media (max-width: 1100px) {
   .term { grid-template-columns: minmax(0, 1fr); }
   .term .pane { border-left: 0; border-top: 1px solid var(--seam); }
 }
 @media (max-width: 600px) {
-  .term { font-size: min(13px, calc((100vw - 34px) / 25.8)); }
+  .term { font-size: min(0.8125rem, calc((100vw - 34px) / 25.8)); }
   .term .big, .term .wide { display: none; }
   .term .small { display: block; }
   .term .chat { padding: 14px 12px; }
   .term .pane { padding: 14px 1ch 14px 0; }
   .term .foot > div { padding: 8px 0 8px 1ch; }
 }
-pre { background: var(--code-bg); color: var(--code-ink); padding: 16px 18px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: break-word; font: 14px/1.6 var(--mono); }
+pre { background: var(--code-bg); color: var(--code-ink); padding: 16px 18px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: break-word; font: 0.875rem/1.6 var(--mono); }
 pre code { background: none; padding: 0; color: inherit; }
 .faq details { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 0 20px; margin: 0 0 10px; }
 .faq summary { cursor: pointer; list-style: none; padding: 18px 28px 18px 0; position: relative; }
 .faq summary::-webkit-details-marker { display: none; }
-.faq summary::after { content: "+"; content: "+" / ""; position: absolute; right: 0; top: 14px; font: 600 22px var(--mono); color: var(--route); }
+.faq summary::after { content: "+"; content: "+" / ""; position: absolute; right: 0; top: 14px; font: 600 1.375rem var(--mono); color: var(--route); }
 .faq details[open] summary::after { content: "\2212"; content: "\2212" / ""; }
-.faq summary h3 { display: inline; font-size: 18px; }
+.faq summary h3 { display: inline; font-size: 1.125rem; }
 .faq p { margin: 0 0 18px; color: var(--muted); }
-footer { padding: 40px 0 56px; color: var(--muted); font-size: 15px; border-top: 1px solid var(--line); }
+footer { padding: 40px 0 56px; color: var(--muted); font-size: 0.9375rem; border-top: 1px solid var(--line); }
 footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: space-between; }
 footer nav { display: flex; flex-wrap: wrap; gap: 0 10px; }
 footer nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; }
+/* Forced colors drop backgrounds: the box keeps an edge, and the terminal drawing keeps its own colors. */
+@media (forced-colors: active) { .install, .install button { border: 1px solid transparent; } .term { forced-color-adjust: none; } }
 </style>
 </head>
 <body id="top">
@@ -277,16 +284,16 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <div class="say">
       <p class="eyebrow">Model Router, a free plugin for Claude Code</p>
       <h1>Opus for the hard work. Sonnet for the rest.</h1>
-      <p class="lead">No typing <code>/model</code> all day. On Claude Code's default, Opus 5.6 at <code>medium</code> effort, ordinary requests run on Sonnet, which costs half as much per token.</p>
-      <p class="won"><b>It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone</b>, run by <code>claude <span class="whole">-p</span></code> in a sandbox at <!--f effort-->medium<!--/f--> effort. With <code>session_routing</code> at <!--f setting--><code>always</code><!--/f-->, a task cost <b><!--f saved-->25% less<!--/f--></b> on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: <a href="#who">why not use that?</a></p>
+      <p class="lead">No typing <code>/model</code> all day. On Opus 5.6 at <code>medium</code> effort (how much Claude thinks), Claude Code's default on <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">most accounts</a>, ordinary requests run on Sonnet, which costs half as much per token.</p>
+      <p class="won"><b>It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone</b>, run by <code>claude <span class="whole">-p</span></code> (one request, no chat) in a sandbox at <!--f effort-->medium<!--/f--> effort. With <code>session_routing</code> at <!--f setting--><code>always</code><!--/f-->, a task cost <b><!--f saved-->25% less<!--/f--></b> on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: <a href="#who">why not use that?</a></p>
       <p class="scope">It helps pick a model for agents too. It doesn't make Claude start agents.</p>
       <p class="first"><b>Install it</b> in Claude Code, in a terminal or VS Code:</p>
       <div class="install">
         <code id="cmd">/plugin install <span class="whole">model-router</span> <span class="whole">--marketplace</span> crisnahine/claude-code-model-router</code>
-        <button type="button" id="copy" aria-label="Copy the install command">Copy</button>
+        <button type="button" id="copy" aria-label="Copy the install command" hidden>Copy</button>
         <span class="spoken" role="status" id="copied"></span>
       </div>
-      <p class="then"><b>Nothing to set if you never changed Claude Code's default</b>, Opus 5.6 at <code>medium</code> effort. There <code>session_routing</code>, which is at <code>auto</code>, sorts your prompts. If you saved a model or an effort above <code>medium</code>, or have another default, set it to <code>always</code> in <code>/config</code> (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration">VS Code, desktop app</a>). In a conversation that is already open, type <code>/clear</code> first. No setting goes above your session's own model. Sonnet works at its own effort, also where yours is higher. With <code>off</code> your own conversations stay as they are.</p>
+      <p class="then"><b>Nothing to set if you never changed Claude Code's default</b> and it is Opus 5.6 at <code>medium</code> effort (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">not on every account</a>). There <code>session_routing</code>, which is at <code>auto</code>, sorts your prompts <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">at a terminal or in an app</a>. If you saved a model or an effort above <code>medium</code>, or have another default, set <code>session_routing</code> to <code>always</code> in <code>/config</code> (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration">VS Code, desktop app</a>). After that change, type <code>/clear</code> in a conversation that is already open. No setting goes above the model of your session, which is your current run of Claude Code. Work on Sonnet uses Sonnet's own effort, even if you set yours higher. With <code>off</code> your own conversations stay as they are.</p>
       <div class="cta">
         <a class="btn primary" href="https://github.com/crisnahine/claude-code-model-router">View on GitHub</a>
         <a class="btn" href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_OPUS_5.6.md">See every task</a>
@@ -305,7 +312,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
 <section id="results">
   <div class="wrap">
     <h2>What does a request cost?</h2>
-    <p class="intro">Five of the <!--f tasks-->48<!--/f--> tasks, the first of each kind by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->84<!--/f--> to <!--f words_to-->220<!--/f--> words, and nearly all name the pages that say what is right. The price is the cost until solved: the mean of <!--f each-->4<!--/f--> runs, where each unsolved one is charged one more run on Opus alone. <!--f requests_unsolved-->No side solved the lanes; a run there cost $1.24, $1.33 and $0.54.<!--/f--> These five together cost <!--f requests_saved-->4% less<!--/f-->. Your mix of work decides what it comes to for you.</p>
+    <p class="intro">Here are five of the <!--f tasks-->48<!--/f--> tasks. For each kind of work we took the first by name, so nobody picked the winners. The real requests are longer, <!--f words_from-->84<!--/f--> to <!--f words_to-->220<!--/f--> words, and nearly all name the pages that say what is right. The price is the cost until solved: the mean of <!--f each-->4<!--/f--> runs, where each unsolved one is charged one more run on Opus alone. <!--f requests_unsolved-->No side solved the request to build lanes, in the table below. A run of it cost $1.24 on Opus alone, $1.33 with Model Router and $0.54 on plain Sonnet.<!--/f--> These five together cost <!--f requests_saved-->4% less<!--/f-->. Your mix of work decides what it comes to for you.</p>
     <div class="table">
 <!--block site-requests-->
 
@@ -333,11 +340,11 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
         <li><b>Sonnet costs half as much per token</b>, by Anthropic's list prices.</li>
         <li><b>Most of these tasks came out right on either.</b> In <!--f all_solved-->42 of the 48<!--/f--> every run was solved in all three kinds of session.</li>
         <li><b>It sorts before it runs.</b> Sonnet first sorts your prompt, in a short request of its own. Changes you describe, faults that show themselves, reviews that only say what is wrong, and answers from files or logs go to Sonnet. In this round <!--f reviews_stayed-->16 of 24<!--/f--> review runs stayed on Opus. A single look or command goes to Haiku. Security, access rights and shared state stay on Opus, also in a review. So do causes nobody has found, and a review that also mends what it finds. In doubt between two, the stronger one gets it. <!--f ran-->The measured build sorted prompts as this version does. <code>auto</code> sorts the same way where it acts.<!--/f--></li>
-        <li><b>You type as before, and have the last word.</b> When it leaves your session's model, a line in the chat says so, and the status line names the new one. Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with <code>/model</code>. Your pick stands for that session, until you type <code>/model-router on</code>. In an app, choosing the model that your session already has is no pick. With <code>always</code>, a new session sorts your prompts again. In a terminal <code>/model</code> also saves your pick for new sessions, and <code>auto</code> leaves those alone until you choose the default there.</li>
+        <li><b>You type as before, and have the last word.</b> When it leaves your session's model, a line in the chat says so, and the status line names the new one. Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with <code>/model</code>. Your pick stands for that session, until you type <code>/model-router on</code>. In an app, choosing the model that your session already has is no pick. With <code>always</code>, a new session sorts your prompts again. In a terminal, <code>Enter</code> in the <code>/model</code> list and <code>/model &lt;name&gt;</code> also save your pick for new sessions, and <code>auto</code> leaves those alone until you choose the default there. Press <code>s</code> in that list to switch for this session only.</li>
       </ul>
     </div>
-    <p><b>Two ways to count.</b> The first figure, <!--f saved-->25% less<!--/f-->, counts each task the same. The second, <!--f saved_all-->16% less<!--/f-->, adds up the dollars, where a dear task counts for more. Costs are at list price, and an unsolved run is charged one more run on Opus alone. The 95% range of the first is <!--f saved_range-->18% to 31%<!--/f-->.</p>
-    <p><b>What "won" means.</b> The same tasks ran with the plugin and on Opus alone. By <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/bench/always/RULES.md">a rule fixed before the first paid run</a>, the plugin must cost less, on the average task and in dollars. It may solve fewer runs, but not provably fewer, and at most <!--f allowed-->10 in 100<!--/f--> fewer also with bad luck. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. With bad luck that could be <!--f worse-->2.9 in 100<!--/f--> fewer, which the rule allows. <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_OPUS_5.6.md#before-you-quote-this">Read this before you quote us</a>.</p>
+    <p><b>Two ways to count.</b> The first figure, <!--f saved-->25% less<!--/f-->, counts each task the same. The second, <!--f saved_all-->16% less<!--/f-->, adds up the dollars, so a costly task counts for more. Costs are at list price, and an unsolved run is charged one more run on Opus alone. The 95% range of the first is <!--f saved_range-->18% to 31%<!--/f-->.</p>
+    <p><b>What "won" means.</b> The same tasks ran with the plugin and on Opus alone. By <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/bench/always/RULES.md">a rule fixed before the first paid run</a>, the plugin must cost less, on the average task and in dollars. It may solve fewer runs, if chance could explain the gap. Even counted with bad luck, the gap may be no more than <!--f allowed-->10 in 100<!--/f--> runs. It solved <!--f solved-->184 of 192<!--/f--> runs, and Opus alone <!--f solved_opus-->184<!--/f-->. With bad luck that could be <!--f worse-->2.9 in 100<!--/f--> fewer, which the rule allows. <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_OPUS_5.6.md#before-you-quote-this">Read this before you quote us</a>.</p>
   </div>
 </section>
 
@@ -387,6 +394,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <p class="intro">Run this in Claude Code, in a terminal or in VS Code. It installs the plugin for you in every project. The guide says how to <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall">install it in the desktop app</a>.</p>
 <pre><code>/plugin install model-router <span class="whole">--marketplace</span> crisnahine/claude-code-model-router</code></pre>
     <p>In a terminal, if you paste the command, press <code>y</code> to add the marketplace, then Enter on <b>Install for you</b>. If you type it out, it installs at once and asks nothing first. VS Code asks whether you trust the marketplace, then for whom to install: choose <b>Install for you</b>.</p>
+    <p><b>In a session that is already open</b>, run <code>/reload-plugins</code> if the install ends by asking for it. A conversation that already had an answer keeps your model until you type <code>/clear</code>.</p>
     <p><b>Then look at <code>session_routing</code>:</b> in a terminal, open <code>/config</code> and type <code>session_routing</code> in the search there. <code>auto</code>, the default, acts only in an Opus 5.6 session at <code>medium</code> effort or below, where nothing names a model, and not in <code>claude <span class="whole">-p</span></code>. A model you saved with <code>/model</code> counts as named. <code>always</code> acts in every session but one that runs as an agent (<code>claude <span class="whole">--agent</span></code>), unless you pick a model for it. After a change type <code>/clear</code>, or start a new session: a conversation that already had an answer stays on your model. In the desktop app a model that you chose before the first prompt is no pick: name it in that prompt.</p>
     <p>You need Claude Code 2.1.355 or later and <code>sh</code>, which macOS and Linux have. <code>claude <span class="whole">--version</span></code> shows the version in a terminal. The desktop app has a copy of its own: type <code>/status</code> in the Code tab. The VS Code panel has its own too, with the version number of the extension. On Windows, <code>sh</code> comes with Git for Windows, but its recommended setup leaves it off the <code>PATH</code>: add <code>C:\Program Files\Git\bin</code> there. Node.js 18 or later is needed only where your organization <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#where-mods-are-blocked">blocks mods</a>, which are plugin code that runs inside Claude Code. <code>session_routing</code> does nothing there. Without Node.js nothing is routed there at all, only your limits hold, and your first prompt says so. This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began.</p>
     <p>Then run <code>/model-router</code> to see that the plugin works, and how <code>session_routing</code> stands. To see that one at work, type an ordinary prompt in a new conversation: a line in the chat says "This conversation runs on Sonnet: ordinary work." To change something in a terminal, open <code>/config</code> and type the option's name in the search there: <code>max_tier</code> set to <code>sonnet</code> keeps agents off costly models, and <code>min_tier</code> set to <code>sonnet</code> keeps them off Haiku. The guide lists <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration">every setting by task</a>, and says where VS Code and the desktop app keep the options.</p>
@@ -398,110 +406,117 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <h2>It routes agents too</h2>
     <p class="intro">An agent is a helper that Claude starts for a part of the work. When nothing names a model for one, it runs on your session's own, in an Opus session even for a plain file search. Model Router changes that as installed. You see which model each agent ran on, why, for how long and at what cost. The drawings are for you alone: Claude doesn't read them, and they cost no tokens.</p>
     <p><b>What it costs.</b> In a Fable 5.2 session work with agents cost <!--f agents_fable-->50% less<!--/f--> per task on average, with no option changed (95% range <!--f agents_fable_range-->43% to 56%<!--/f-->). The agents then ran on Opus and Sonnet, and not on Fable. In an Opus 5.6 session it cost <!--f agents_opus-->13% less<!--/f--> (<!--f agents_opus_range-->2% to 23%<!--/f-->), but in dollars that isn't proven, so we claim no saving there. That was in <!--f agents_month-->December 2026<!--/f-->, at <code>medium</code> effort, on <!--f agents_of-->20<!--/f--> tasks that a command starting agents set off. By a rule fixed before the first paid run it is a win for Model Router. Each side solved <!--f agents_fable_solved-->21<!--/f--> of <!--f agents_every-->21<!--/f--> tasks, one run each, so these tasks can't show a loss of quality. One of them, a hard one, isn't in the cost.</p>
-    <p><b>What speaks against it.</b> The tasks don't show that you need Fable, since plain Opus 5.6 solved them too, for <!--f agents_plain_opus_bill-->$45.89<!--/f-->, against <!--f agents_fable_bill-->$49.21<!--/f--> on Fable with Model Router. We had widened a line of the plugin's guide after reading sessions on them, so the round doesn't tell what it saves on other work. And <code>xhigh</code> with Model Router is no saving against plain <code>medium</code>. In <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2.md">the earlier round on Fable</a>, with an earlier version of the plugin, it cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at <code>medium</code> (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->). <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md#before-you-quote-this">Read this before you quote it</a>.</p>
+    <p><b>What speaks against it.</b> The tasks don't show that you need Fable, since plain Opus 5.6 solved them too, for <!--f agents_plain_opus_bill-->$45.89<!--/f-->, against <!--f agents_fable_bill-->$49.21<!--/f--> on Fable with Model Router. Before the round we had read sessions on these tasks, and then changed the plugin's guide for Claude in one line. So the round doesn't tell what it saves on other work. And <code>xhigh</code> with Model Router is no saving against plain <code>medium</code>. In <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2.md">the earlier round on Fable</a>, with an earlier version of the plugin, it cost <!--f fable_cross-->1.01 times<!--/f--> as much as without it at <code>medium</code> (95% range <!--f fable_cross_range-->0.85 to 1.21<!--/f-->). <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md#before-you-quote-this">Read this before you quote it</a>.</p>
     <figure>
 <!-- What hooks/view draws of sample data in a terminal: the pane at 62 columns, and at 44 for a phone. tests/mod/view.test.ts compares the two, so change them together. -->
-<div class="term" role="img" aria-label="A Claude Code session on Opus at medium effort with six agents. A line under each agent call names its model and why, such as Haiku, from Opus: it only finds and reads, medium effort, 21 seconds, $0.004. The pane shows the models as a ladder of Fable, Opus, Sonnet and Haiku, with a mark for each agent: two on Opus, three on Sonnet, one on Haiku, and none on Fable. Below it each agent has its state, time and cost. The status line says: routing on, 2 working, 4 done, $0.765 estimated.">
+<div class="term" role="img" aria-label="A Claude Code session on Opus at medium effort with six agents. A line under each agent call names its model and why, such as Haiku, from Opus: it only finds and reads, medium effort, 21 seconds, $0.004. The pane shows four small figures, one for each model. Sonnet and Opus are awake, with one agent at work each. Haiku and Fable sleep, one with its agent done and one with none. Below them each agent has its state, time and cost. The status line says: routing on, 2 working, 4 done, $0.765 estimated.">
 <div class="chat">
 <div class="ask"><span class="d">❯</span> Retry failed webhook deliveries, and fix the flaky test.</div>
 <div class="call"><div><span class="g"><i class="c">●</i></span> <b>Explore</b>(find the webhook endpoint)</div>
-<div class="said"><span class="h"><i class="k1"></i> Haiku 5.5</span><span class="d"> · from </span><span class="o">Opus</span><span class="d">: it only finds and reads · medium effort · 21s · $0.004 est.</span></div></div>
+<div class="said"><span class="h"><i class="k1"></i></span> Haiku 5.5<span class="d"> · from Opus: it only finds and reads · medium effort · 21s · $0.004 est.</span></div></div>
 <div class="call"><div><span class="g"><i class="c">●</i></span> <b>Agent</b>(write the retry helper)</div>
-<div class="said"><span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort · 3m 4s · $0.118 est.</span></div></div>
+<div class="said"><span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it · medium effort · 3m 4s · $0.118 est.</span></div></div>
 <div class="call wide"><div><span class="g"><i class="c">●</i></span> <b>Agent</b>(fix the flaky webhook test)</div>
-<div class="said"><span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort · 1m 37s · $0.061 est.</span></div></div>
+<div class="said"><span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it · medium effort · 1m 37s · $0.061 est.</span></div></div>
 <div class="call wide"><div><span class="g"><i class="c">●</i></span> <b>Agent</b>(review the retry design)</div>
-<div class="said"><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · its conversation's model · medium effort · 4m 23s · $0.412 est.</span></div></div>
+<div class="said"><span class="o"><i class="k3"></i></span> Opus 5.6<span class="d"> · its conversation's model · medium effort · 4m 23s · $0.412 est.</span></div></div>
 <div class="call"><div><span class="d"><i class="c">●</i></span> <b>Agent</b>(Redo: fix the flaky webhook test)</div>
-<div class="said"><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, its conversation's model · medium effort</span></div></div>
+<div class="said"><span class="o"><i class="k3"></i></span> Opus 5.6<span class="d"> · a second try, its conversation's model · medium effort</span></div></div>
 <div class="call wide"><div><span class="d"><i class="c">●</i></span> <b>Agent</b>(update the API docs)</div>
-<div class="said"><span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort</span></div></div>
+<div class="said"><span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it · medium effort</span></div></div>
 </div>
 <div class="pane big">
 <div>  <span class="h"><i class="k1"></i></span><span class="s"><i class="k2"></i></span><span class="o"><i class="k3"></i></span><span class="f"><i class="k4"></i></span> <span class="b">Model Router</span>                              <span class="d">routing on</span></div>
-<div>  <span class="d">This session: </span><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d">, medium effort</span></div>
+<div>  <span class="d">This session: </span><span class="o"><i class="k3"></i></span> Opus 5.6<span class="d">, medium effort</span></div>
 <div> </div>
-<div>  <span class="f"><i class="k4"></i> Fable   </span><span class="q"><i class="n" style="width:36ch"></i></span></div>
-<div>  <span class="o"><i class="k3"></i> Opus    </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="w"><i class="n t"></i></span><span class="q"><i class="n" style="width:11ch"></i></span><span class="o b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:2ch"></i></span><span class="o"><i class="n m" style="width:1ch"></i></span><span class="o b"><i class="c">●</i></span><span class="q"><i class="n" style="width:16ch"></i></span>  2<span class="d">  $0.548</span></div>
-<div>  <span class="s"><i class="k2"></i> Sonnet  </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="w"><i class="v"></i></span><span class="q"><i class="n" style="width:3ch"></i></span><span class="s b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:3ch"></i></span><span class="s b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:10ch"></i></span><span class="s"><i class="n m" style="width:1ch"></i></span><span class="s b"><i class="c">●</i></span><span class="q"><i class="n" style="width:12ch"></i></span>  3<span class="d">  $0.213</span></div>
-<div>  <span class="h"><i class="k1"></i> Haiku   </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="h b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:32ch"></i></span>  1<span class="d">  $0.004</span></div>
+<div> </div>
+<div class="p">  <span class="d"><i class="x se"></i><i class="x sw se"></i> <i class="x sw se"></i><i class="x sw"></i>         </span><span class="S"><i class="x se"></i><i class="x sw"></i>  <i class="x se"></i><i class="x sw"></i>        </span><span class="O"><i class="x nw ne"></i><i class="x nw ne se"></i><i class="x nw ne sw se" style="width:2ch"></i><i class="x nw ne sw"></i><i class="x nw ne se"></i>          </span><span class="d"><i class="x se"></i><i class="x sw se"></i><i class="x nw ne sw se"></i><i class="x nw"></i></span></div>
+<div class="p">   <span class="d"><i class="x sw se"></i><i class="x nw ne sw se"></i><i class="x sw se"></i>          </span><span class="S"><i class="x ne se"></i><i class="x nw ne sw eye"></i><i class="x nw ne sw se" style="width:2ch"></i><i class="x nw ne se eye"></i><i class="x nw sw"></i>         </span><span class="O"><i class="x nw ne sw se"></i><i class="x nw ne se eye"></i><i class="x nw ne sw eye"></i><i class="x nw ne sw se"></i><i class="x ne"></i>        </span><span class="d"><i class="x sw se" style="width:2ch"></i><i class="x nw ne sw se" style="width:3ch"></i><i class="x sw se" style="width:2ch"></i></span></div>
+<div class="p">  <span class="d"><i class="x ne se"></i><i class="lid"></i><i class="x nw ne sw se"></i><i class="lid"></i><i class="x nw sw"></i>         </span><span class="S"><i class="x ne"></i><i class="x nw ne sw se"></i><i class="x nw ne sw"></i><i class="x nw ne se"></i><i class="x nw ne sw se"></i><i class="x nw"></i>        </span><span class="O"><i class="x se"></i><i class="x nw ne sw se" style="width:4ch"></i><i class="x sw"></i>         </span><span class="d"><i class="x ne se"></i><i class="lid"></i><i class="x nw ne sw se"></i><i class="lid"></i><i class="x nw sw"></i></span></div>
+<div>  <span class="d">Haiku         </span><span class="b">Sonnet        Opus          </span><span class="d">Fable</span></div>
+<div>  <span class="d">asleep        </span><span class="s b"><i class="c">●</i> </span><span class="b">1           </span><span class="o b"><i class="c">●</i> </span><span class="b">1           </span><span class="d">no agent</span></div>
+<div>  1<span class="d"> $0.004      </span>3<span class="d"> $0.213      </span>2<span class="d"> $0.548</span></div>
 <div> </div>
 <div>  <span class="b">2 working</span><span class="d"> · 4 done</span>                            <span class="b">$0.765</span><span class="d"> est.</span></div>
 <div> </div>
 <div>  <span class="s"><i class="c">●</i></span> <span class="b">update the API docs</span>                   <span class="d">    41s</span>    $0.034</div>
-<div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort</span></div>
+<div>    <span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it · medium effort</span></div>
 <div> </div>
 <div>  <span class="o"><i class="c">●</i></span> <span class="b">Redo: fix the flaky webhook test</span>      <span class="d"> 1m 12s</span>    $0.136</div>
-<div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, its conversation's model ·</span></div>
+<div>    <span class="o"><i class="k3"></i></span> Opus 5.6<span class="d"> · a second try, its conversation's model ·</span></div>
 <div>    <span class="d">medium effort</span></div>
 <div> </div>
-<div>  <span class="o"><i class="c">✓</i></span> <span class="b">review the retry design</span>               <span class="d"> 4m 23s</span>    $0.412</div>
-<div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · its conversation's model · medium effort</span></div>
+<div>  <span class="d"><i class="c">✓</i></span> <span class="b">review the retry design</span>               <span class="d"> 4m 23s</span>    $0.412</div>
+<div>    <span class="o"><i class="k3"></i></span> Opus 5.6<span class="d"> · its conversation's model · medium effort</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">✓</i></span> <span class="b">fix the flaky webhook test</span>            <span class="d"> 1m 37s</span>    $0.061</div>
-<div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort</span></div>
+<div>  <span class="d"><i class="c">✓</i></span> <span class="b">fix the flaky webhook test</span>            <span class="d"> 1m 37s</span>    $0.061</div>
+<div>    <span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it · medium effort</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">✓</i></span> <span class="b">write the retry helper</span>                <span class="d">  3m 4s</span>    $0.118</div>
-<div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it · medium effort</span></div>
+<div>  <span class="d"><i class="c">✓</i></span> <span class="b">write the retry helper</span>                <span class="d">  3m 4s</span>    $0.118</div>
+<div>    <span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it · medium effort</span></div>
 <div> </div>
-<div>  <span class="h"><i class="c">✓</i></span> <span class="b">find the webhook endpoint</span>             <span class="d">    21s</span>    $0.004</div>
-<div>    <span class="h"><i class="k1"></i> Haiku 5.5</span><span class="d"> · from </span><span class="o">Opus</span><span class="d">: it only finds and reads ·</span></div>
+<div>  <span class="d"><i class="c">✓</i></span> <span class="b">find the webhook endpoint</span>             <span class="d">    21s</span>    $0.004</div>
+<div>    <span class="h"><i class="k1"></i></span> Haiku 5.5<span class="d"> · from Opus: it only finds and reads ·</span></div>
 <div>    <span class="d">medium effort</span></div>
 <div> </div>
 <div>  <span class="d">Costs are Claude Code's own estimates.</span></div>
 <div> </div>
-<div>  [ turn routing off ]   [ close ]</div>
+<div>  [ turn routing off ]   [ look: cast ]   [ close ]</div>
 </div>
 <div class="pane small">
 <div>  <span class="h"><i class="k1"></i></span><span class="s"><i class="k2"></i></span><span class="o"><i class="k3"></i></span><span class="f"><i class="k4"></i></span> <span class="b">Model Router</span>            <span class="d">routing on</span></div>
-<div>  <span class="d">This session: </span><span class="o"><i class="k3"></i> Opus 5.6</span><span class="d">, medium effort</span></div>
+<div>  <span class="d">This session: </span><span class="o"><i class="k3"></i></span> Opus 5.6<span class="d">, medium effort</span></div>
 <div> </div>
-<div>  <span class="f"><i class="k4"></i> Fable   </span><span class="q"><i class="n" style="width:26ch"></i></span></div>
-<div>  <span class="o"><i class="k3"></i> Opus    </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="w"><i class="n t"></i></span><span class="q"><i class="n" style="width:11ch"></i></span><span class="o b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:2ch"></i></span><span class="o"><i class="n m" style="width:1ch"></i></span><span class="o b"><i class="c">●</i></span><span class="q"><i class="n" style="width:6ch"></i></span>  2</div>
-<div>  <span class="s"><i class="k2"></i> Sonnet  </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="w"><i class="v"></i></span><span class="q"><i class="n" style="width:3ch"></i></span><span class="s b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:3ch"></i></span><span class="s b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:10ch"></i></span><span class="s"><i class="n m" style="width:1ch"></i></span><span class="s b"><i class="c">●</i></span><span class="q"><i class="n" style="width:2ch"></i></span>  3</div>
-<div>  <span class="h"><i class="k1"></i> Haiku   </span><span class="q"><i class="n" style="width:3ch"></i></span><span class="h b"><i class="c">✓</i></span><span class="q"><i class="n" style="width:22ch"></i></span>  1</div>
+<div> </div>
+<div class="p">  <span class="d"><i class="x se"></i><i class="x sw se"></i> <i class="x sw se"></i><i class="x sw"></i>     </span><span class="S"><i class="x se"></i><i class="x sw"></i>  <i class="x se"></i><i class="x sw"></i>    </span><span class="O"><i class="x nw ne"></i><i class="x nw ne se"></i><i class="x nw ne sw se" style="width:2ch"></i><i class="x nw ne sw"></i><i class="x nw ne se"></i>      </span><span class="d"><i class="x se"></i><i class="x sw se"></i><i class="x nw ne sw se"></i><i class="x nw"></i></span></div>
+<div class="p">   <span class="d"><i class="x sw se"></i><i class="x nw ne sw se"></i><i class="x sw se"></i>      </span><span class="S"><i class="x ne se"></i><i class="x nw ne sw eye"></i><i class="x nw ne sw se" style="width:2ch"></i><i class="x nw ne se eye"></i><i class="x nw sw"></i>     </span><span class="O"><i class="x nw ne sw se"></i><i class="x nw ne se eye"></i><i class="x nw ne sw eye"></i><i class="x nw ne sw se"></i><i class="x ne"></i>    </span><span class="d"><i class="x sw se" style="width:2ch"></i><i class="x nw ne sw se" style="width:3ch"></i><i class="x sw se" style="width:2ch"></i></span></div>
+<div class="p">  <span class="d"><i class="x ne se"></i><i class="lid"></i><i class="x nw ne sw se"></i><i class="lid"></i><i class="x nw sw"></i>     </span><span class="S"><i class="x ne"></i><i class="x nw ne sw se"></i><i class="x nw ne sw"></i><i class="x nw ne se"></i><i class="x nw ne sw se"></i><i class="x nw"></i>    </span><span class="O"><i class="x se"></i><i class="x nw ne sw se" style="width:4ch"></i><i class="x sw"></i>     </span><span class="d"><i class="x ne se"></i><i class="lid"></i><i class="x nw ne sw se"></i><i class="lid"></i><i class="x nw sw"></i></span></div>
+<div>  <span class="d">Haiku     </span><span class="b">Sonnet    Opus      </span><span class="d">Fable</span></div>
+<div>  <span class="d">asleep    </span><span class="s b"><i class="c">●</i> </span><span class="b">1       </span><span class="o b"><i class="c">●</i> </span><span class="b">1       </span><span class="d">no agent</span></div>
+<div>  1<span class="d"> $0.004  </span>3<span class="d"> $0.213  </span>2<span class="d"> $0.548</span></div>
 <div> </div>
 <div>  <span class="b">2 working</span><span class="d"> · 4 done</span>          <span class="b">$0.765</span><span class="d"> est.</span></div>
 <div> </div>
 <div>  <span class="s"><i class="c">●</i></span> <span class="b">update the API docs</span></div>
-<div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it ·</span></div>
+<div>    <span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it ·</span></div>
 <div>    <span class="d">medium effort · 41s · $0.034</span></div>
 <div> </div>
 <div>  <span class="o"><i class="c">●</i></span> <span class="b">Redo: fix the flaky webhook test</span></div>
-<div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · a second try, its</span></div>
+<div>    <span class="o"><i class="k3"></i></span> Opus 5.6<span class="d"> · a second try, its</span></div>
 <div>    <span class="d">conversation's model ·</span></div>
 <div>    <span class="d">medium effort · 1m 12s · $0.136</span></div>
 <div> </div>
-<div>  <span class="o"><i class="c">✓</i></span> <span class="b">review the retry design</span></div>
-<div>    <span class="o"><i class="k3"></i> Opus 5.6</span><span class="d"> · its conversation's</span></div>
+<div>  <span class="d"><i class="c">✓</i></span> <span class="b">review the retry design</span></div>
+<div>    <span class="o"><i class="k3"></i></span> Opus 5.6<span class="d"> · its conversation's</span></div>
 <div>    <span class="d">model · medium effort · 4m 23s ·</span></div>
 <div>    <span class="d">$0.412</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">✓</i></span> <span class="b">fix the flaky webhook test</span></div>
-<div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it ·</span></div>
+<div>  <span class="d"><i class="c">✓</i></span> <span class="b">fix the flaky webhook test</span></div>
+<div>    <span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it ·</span></div>
 <div>    <span class="d">medium effort · 1m 37s · $0.061</span></div>
 <div> </div>
-<div>  <span class="s"><i class="c">✓</i></span> <span class="b">write the retry helper</span></div>
-<div>    <span class="s"><i class="k2"></i> Sonnet 5.6</span><span class="d"> · Claude picked it ·</span></div>
+<div>  <span class="d"><i class="c">✓</i></span> <span class="b">write the retry helper</span></div>
+<div>    <span class="s"><i class="k2"></i></span> Sonnet 5.6<span class="d"> · Claude picked it ·</span></div>
 <div>    <span class="d">medium effort · 3m 4s · $0.118</span></div>
 <div> </div>
-<div>  <span class="h"><i class="c">✓</i></span> <span class="b">find the webhook endpoint</span></div>
-<div>    <span class="h"><i class="k1"></i> Haiku 5.5</span><span class="d"> · from </span><span class="o">Opus</span><span class="d">: it only</span></div>
+<div>  <span class="d"><i class="c">✓</i></span> <span class="b">find the webhook endpoint</span></div>
+<div>    <span class="h"><i class="k1"></i></span> Haiku 5.5<span class="d"> · from Opus: it only</span></div>
 <div>    <span class="d">finds and reads · medium effort ·</span></div>
 <div>    <span class="d">21s · $0.004</span></div>
 <div> </div>
 <div>  <span class="d">Costs are Claude Code's own estimates.</span></div>
 <div> </div>
-<div>  [ turn routing off ]   [ close ]</div>
+<div>  [ turn routing off ]   [ look: cast ]</div>
+<div>  [ close ]</div>
 </div>
 <div class="foot"><div><span class="d">❯</span></div>
-<div class="status"><span class="h"><i class="k1"></i></span><span class="s"><i class="k2"></i></span><span class="o"><i class="k3"></i></span><span class="f"><i class="k4"></i></span> <span class="d">routing on · </span><span class="b">2 working</span><span class="d"><span class="wide"> · 4 done</span> · $0.765 est.</span></div></div>
+<div class="status"><span class="d"><i class="k1"></i></span><span class="s"><i class="k2"></i></span><span class="o"><i class="k3"></i></span><span class="d"><i class="k4"></i></span> <span class="d">routing on · </span><span class="b">2 working</span><span class="d"><span class="wide"> · 4 done</span> · $0.765 est.</span></div></div>
 </div>
       <figcaption>A session on Opus with six agents, as the plugin draws it from sample data. The marks: ●&nbsp;working, ✓&nbsp;done, ✗&nbsp;failed, ■&nbsp;stopped, ○&nbsp;waiting, or its end isn't known. Costs are Claude Code's own estimates, not your bill.</figcaption>
     </figure>
     <div class="notes">
       <div><h3>The line under each call</h3><p>The model, the reason, the effort, and once the agent has run, its time and cost. "from Opus" means the call would have run on Opus without the router, or that the agent was moved off Opus after the call. With routing off there is no line.</p></div>
-      <div><h3>The pane</h3><p>A ladder of the models, the strongest on top. An agent that was moved hangs from the model it would have had. Pick an agent in the list for the full reason. The pane opens with the session where the terminal is wide enough, and <code>/model-router view</code> opens or closes it.</p></div>
+      <div><h3>The pane</h3><p>A figure for each model. It is awake while an agent works on that model, and asleep when none does. An agent that is moved to another model goes over their heads as a parcel. Pick an agent in the list for the full reason. Its button "look" goes through five pictures. The pane opens with the session, where a terminal is wide enough, and <code>/model-router view</code> opens or closes it.</p></div>
       <div><h3>The status line</h3><p>Whether routing is on, how the agents stand and what they cost so far. The desktop app and VS Code show the same facts in their own look (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#in-a-session">guide</a>).</p></div>
     </div>
   </div>
@@ -557,21 +572,21 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
     <h2>Questions about Model Router</h2>
     <p class="intro">More answers. All of them are in <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/FAQ.md">docs/FAQ.md</a>.</p>
 <!-- FAQ, written by tools/docs_assets.py from docs/FAQ.md. -->
-<details open><summary><h3>What is Model Router?</h3></summary><p>A free, open-source plugin for Claude Code that helps choose a Claude model for each piece of work. For the agents that Claude starts, it helps Claude choose, holds that choice to your limits, and shows you what ran and why. With the option <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing"><code>session_routing</code></a> it also picks the model of your own conversation: in an Opus session Sonnet for ordinary requests, and Opus for the hard ones. By default it does so where you never changed Claude Code's own default, Opus 5.6 at <code>medium</code> effort. It needs Claude Code 2.1.355 or later (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall">install it</a>). It is an independent project by Cris Nahine, not made or endorsed by Anthropic.</p></details>
-<details><summary><h3>Can Claude Code switch models by itself?</h3></summary><p>By mode, but not by how hard a request is: its <a href="https://code.claude.com/docs/en/model-config">docs on models</a> name no such choice. <code>/model opusplan</code> runs Opus in plan mode and Sonnet outside it. Claude Code can also go to another model when yours isn't available. Model Router adds the choice by request. With <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing"><code>session_routing</code></a> on, a short request to Sonnet sorts your prompts by the work they ask for. Ordinary work then runs on Sonnet, and hard work stays on Opus. From there a conversation only moves up to a stronger model, until <code>/clear</code> or a compaction.</p></details>
+<details open><summary><h3>What is Model Router?</h3></summary><p>A free, open-source plugin for Claude Code that helps choose a Claude model for each piece of work. For the agents that Claude starts, it helps Claude choose, holds that choice to your limits, and shows you what ran and why. With the option <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing"><code>session_routing</code></a> it also picks the model of your own conversation: in an Opus session Sonnet for ordinary requests, and Opus for the hard ones. By default it does so at a terminal or in an app, where you never changed Claude Code's own default and it is Opus 5.6 at <code>medium</code> effort (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">not on every account</a>). It needs Claude Code 2.1.355 or later (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall">install it</a>). It is an independent project by Cris Nahine, not made or endorsed by Anthropic.</p></details>
+<details><summary><h3>Can Claude Code switch models by itself?</h3></summary><p>By mode, but not by how hard a request is: its <a href="https://code.claude.com/docs/en/model-config">docs on models</a> name no such choice. <code>/model opusplan</code> runs Opus in plan mode and Sonnet outside it. Claude Code can also go to another model when yours isn't available. Model Router adds the choice by request. With <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing"><code>session_routing</code></a> on, a short request to Sonnet sorts your prompts by the work they ask for. Ordinary work then runs on Sonnet, and hard work stays on Opus. From there a conversation only moves up to a stronger model, until <code>/clear</code> or a compaction. Anthropic has <a href="https://support.claude.com/en/articles/18415222">a model router of its own</a>, in beta for the Claude app on Enterprise plans, with a choice called "auto". It doesn't run in Claude Code, and this plugin has nothing to do with it.</p></details>
 <details><summary><h3>Does it pick the model, or does Claude?</h3></summary><p>For an agent Claude does, since Claude knows the work. The plugin gives it a short guide: Haiku to find single things and run checks, Sonnet to make complete lists, apply written rules and write to a clear brief (the task as Claude words it for the agent). The rest gets no model, so it runs on your session's own. In a Fable session Claude names Opus for it. The plugin never reads the brief to decide. It moves one agent by itself: the built-in Explore goes to Haiku when its call names no model (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#who-decides-the-model">who decides</a>).</p></details>
 <details><summary><h3>Why did an agent run on Sonnet when I wanted Opus?</h3></summary><p>There are three usual reasons. Claude took the work for something that written rules, given files or a clear brief settle. Or the agent's own file or a rule names Sonnet. Or <code>max_tier</code> caps every agent. The line under the call says which. To get Opus, say so in your prompt, such as "Use opus for the review.", or <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#override-files">write a rule for the agent</a>. Neither goes past <code>max_tier</code>: raise that one instead.</p></details>
-<details><summary><h3>Does it make Claude start more agents?</h3></summary><p>No. Claude decides that. Where it starts none, the plugin as installed only adds its guide and the descriptions of its five agents to what Claude reads. Where <code>session_routing</code> moved your conversation to another model, it also tells Claude which one that is. If you want Claude told once, on long work, what agents are good for, set <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#delegation"><code>delegation</code></a> to <code>on</code>.</p></details>
+<details><summary><h3>Does it make Claude start more agents?</h3></summary><p>No. Claude decides that. Where it starts none, the plugin only gives Claude more to read: its guide and the descriptions of its five agents. Where <code>session_routing</code> moved your conversation to another model, it also tells Claude which one that is. If you want an agent, ask for one in your prompt.</p></details>
 <details><summary><h3>How can I spend less in Claude Code?</h3></summary><p>It depends on your work. If nearly all of it is ordinary, type <code>/model sonnet</code>: that was the cheapest in our benchmark. If you do small and hard jobs in separate, short conversations, use Model Router: in our benchmark of single requests, with <code>session_routing</code> at <code>always</code>, a task cost 25% less on average than on Opus alone. If Claude starts agents in a Fable session, install the plugin: that work cost 50% less per task there. The next answer has the ranges and the limits. Claude Code's own docs also advise <code>/clear</code> between unrelated tasks, and a lower effort for simple ones (<a href="https://code.claude.com/docs/en/costs">costs</a>).</p></details>
-<details><summary><h3>Does it save money?</h3></summary><p>In our benchmark of December 2026 it did, with the option <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing"><code>session_routing</code></a> at <code>always</code>. Each run was one request to <code>claude -p</code>, in a sandbox. Against Opus alone a request in an Opus 5.6 session cost 25% less on average (95% range 18% to 31%). All 48 requests together cost 16% less in dollars. It solved 184 of 192 runs, and Opus alone 184. Long conversations weren't measured. The measured build sorted prompts as this version does. <code>auto</code> sorts the same way where it acts. That is the default, and it acts only in <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">the sessions it is for</a>. Those are at a terminal or in an app, where we haven't measured it. Where it doesn't act we claim no saving in an Opus session: our two rounds on work with agents, <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_0.3.1.md">one</a> and <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md">the other</a>, found no proven difference in cost there. In a Fable 5.2 session work with agents cost 50% less per task on average, with no option changed (95% range 43% to 56%). The agents then ran on Opus and Sonnet, and not on Fable. In an Opus 5.6 session it cost 13% less (2% to 23%), but in dollars that isn't proven, so we claim no saving there. That was in December 2026, at <code>medium</code> effort, on 20 tasks that a command starting agents set off. By a rule fixed before the first paid run it is a win for Model Router. Each side solved 21 of 21 tasks, one run each, so these tasks can't show a loss of quality. One of them, a hard one, isn't in the cost. The tasks don't show that you need Fable, since plain Opus 5.6 solved them too, for $45.89, against $49.21 on Fable with Model Router. We had widened a line of the plugin's guide after reading sessions on them, so the round doesn't tell what it saves on other work. And <code>xhigh</code> with Model Router is no saving against plain <code>medium</code>. In <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2.md">the earlier round on Fable</a>, with an earlier version of the plugin, it cost 1.01 times as much as without it at <code>medium</code> (95% range 0.85 to 1.21). <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md">The round's page</a> has every task and what to know before you quote it.</p></details>
+<details><summary><h3>Does it save money?</h3></summary><p>In our benchmark of December 2026 it did, with the option <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing"><code>session_routing</code></a> at <code>always</code>. Each run was one request to <code>claude -p</code>, in a sandbox. Against Opus alone a request in an Opus 5.6 session cost 25% less on average (95% range 18% to 31%). All 48 requests together cost 16% less in dollars. It solved 184 of 192 runs, and Opus alone 184. Long conversations weren't measured. The measured build sorted prompts as this version does. <code>auto</code> sorts the same way where it acts. That is the default, and it acts only in <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">the sessions it is for</a>. Those are at a terminal or in an app, where we haven't measured it. Where it doesn't act we claim no saving in an Opus session: our two rounds on work with agents, <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_0.3.1.md">one</a> and <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md">the other</a>, found no proven difference in cost there. In a Fable 5.2 session work with agents cost 50% less per task on average, with no option changed (95% range 43% to 56%). The agents then ran on Opus and Sonnet, and not on Fable. In an Opus 5.6 session it cost 13% less (2% to 23%), but in dollars that isn't proven, so we claim no saving there. That was in December 2026, at <code>medium</code> effort, on 20 tasks that a command starting agents set off. By a rule fixed before the first paid run it is a win for Model Router. Each side solved 21 of 21 tasks, one run each, so these tasks can't show a loss of quality. One of them, a hard one, isn't in the cost. The tasks don't show that you need Fable, since plain Opus 5.6 solved them too, for $45.89, against $49.21 on Fable with Model Router. Before the round we had read sessions on these tasks, and then changed the plugin's guide for Claude in one line. So the round doesn't tell what it saves on other work. And <code>xhigh</code> with Model Router is no saving against plain <code>medium</code>. In <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2.md">the earlier round on Fable</a>, with an earlier version of the plugin, it cost 1.01 times as much as without it at <code>medium</code> (95% range 0.85 to 1.21). <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md">The round's page</a> has every task and what to know before you quote it.</p></details>
 <details><summary><h3>Can I trust work a cheaper model did?</h3></summary><p>Trust the check, since an agent's report is only a claim. When an agent changed code and no check has run on it since, Claude is asked once to run the project's own. A document or an answer brings no such ask, so ask for a review where you want one. Code that your own conversation changes brings no such ask either, even while <code>session_routing</code> runs that conversation on a cheaper model. So ask Claude to run your tests there too. To keep agents off Haiku, set <code>min_tier</code> to <code>sonnet</code>.</p></details>
 <details><summary><h3>What happens when an agent gets it wrong?</h3></summary><p>Claude sends the call again, marked as a redo. The new run goes to your session's own model, in a Fable session to Opus first. If it was there already, it gets more effort, or a stronger model that your <code>max_tier</code> allows. It stays inside your limits (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#redo">redo</a>).</p></details>
-<details><summary><h3>Does it change the main conversation's model?</h3></summary><p>Yes, where you never changed Claude Code's default, Opus 5.6 at <code>medium</code> effort. There <code>session_routing</code>, which is at <code>auto</code>, runs your conversation on a cheaper model where that suits the work, and a line in the chat says so. Where you saved a model or an effort above <code>medium</code>, it leaves your conversation alone unless you set the option to <code>always</code>. To turn it off everywhere, set it to <code>off</code>. In a terminal, after <code>/model-router check on</code>, a new session on a model or effort too low for planning also brings one question, and your pick there switches the model and the effort (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#the-session-check">session check</a>). A model that you pick stands for that session, until you type <code>/model-router on</code>. The desktop app doesn't tell the plugin what you chose before the first prompt, so name it in that prompt. With <code>always</code>, a new session sorts your prompts again. In a terminal <code>/model</code> also saves your pick for new sessions, and <code>auto</code> leaves those alone until you choose the default there (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">session routing</a>).</p></details>
-<details><summary><h3>Which model versions does it use?</h3></summary><p>It asks for <code>haiku</code>, <code>sonnet</code>, <code>opus</code> or <code>fable</code>, and Claude Code picks the version, so a new one needs no plugin update. On a cloud provider that can be an older one, and you can <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#third-party-providers">set the version yourself</a>. One exception: <code>session_routing</code> at <code>auto</code> acts only on Opus 5.6. On a newer Opus it does nothing until an update of the plugin adds that one.</p></details>
+<details><summary><h3>Does it change the main conversation's model?</h3></summary><p>Yes, at a terminal or in an app, where you never changed Claude Code's default and it is Opus 5.6 at <code>medium</code> effort (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">not on every account</a>). There <code>session_routing</code>, which is at <code>auto</code>, runs your conversation on a cheaper model where that suits the work, and a line in the chat says so. Where you saved a model or an effort above <code>medium</code>, or a project's settings name a model, it leaves your conversation alone unless you set the option to <code>always</code>. It also stands aside in <code>claude -p</code>. To turn it off everywhere, set it to <code>off</code>. A model that you pick stands for that session, until you type <code>/model-router on</code>. The desktop app doesn't tell the plugin what you chose before the first prompt, so name it in that prompt. With <code>always</code>, a new session sorts your prompts again. In a terminal, <code>Enter</code> in the <code>/model</code> list and <code>/model &lt;name&gt;</code> also save your pick for new sessions. <code>auto</code> leaves such sessions alone, until you choose <strong>Default</strong> in that list (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">session routing</a>). Press <code>s</code> in that list to switch for this session only.</p></details>
+<details><summary><h3>Which model versions does it use?</h3></summary><p>It asks for <code>haiku</code>, <code>sonnet</code>, <code>opus</code> or <code>fable</code>, and Claude Code picks the version, so a new one needs no plugin update. On a cloud provider that can be an older one, and you can <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#third-party-providers">set the version yourself</a>. One exception: <code>session_routing</code> at <code>auto</code> acts only on Opus 5.6, in <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#session-routing">the sessions it is for</a>. On a newer Opus it does nothing until an update of the plugin adds that one.</p></details>
 <details><summary><h3>Does anything leave my machine?</h3></summary><p>The plugin opens no network connection of its own. The guide and its notes go to your model provider with the conversation, like everything Claude reads. When an agent's context is full, the plugin can ask that provider for its summary <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/SECURITY.md#what-it-sends">in Claude Code's place</a>. Where <code>session_routing</code> acts, it also sends your prompts there, with the end of Claude's last answer, for Sonnet to sort. The records it keeps stay on your machine. They hold each agent call's short description, but no prompt and no brief (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/SECURITY.md#what-it-stores">what it stores</a>).</p></details>
-<details><summary><h3>What if my organization blocks mods?</h3></summary><p>A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. One that runs outside them all the same is stopped at its next tool call. <code>session_routing</code>, the pane, the status line and <code>/model-router</code> are gone. Without Node.js only your limits hold (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#where-mods-are-blocked">the full comparison</a>). Where your organization blocks plugin hooks too, nothing of the plugin runs and no limit holds. Nobody tells you then, but <code>/plugin</code> shows it with <code>mod off</code>.</p></details>
+<details><summary><h3>What if my organization blocks mods?</h3></summary><p>A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. If an agent still runs outside your limits, it is stopped at its next tool call. <code>session_routing</code>, the pane, the status line and <code>/model-router</code> are gone. Without Node.js only your limits hold (<a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#where-mods-are-blocked">the full comparison</a>). Where your organization blocks plugin hooks too, nothing of the plugin runs and no limit holds. Nobody tells you then, but <code>/plugin</code> shows it with <code>mod off</code>.</p></details>
 <details><summary><h3>What happens on an older Claude Code?</h3></summary><p>Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplace, and name the version it needs. Versions before 2.1.271 can't load it either, and say that its manifest is invalid. Versions 2.1.271 to 2.1.322 load it without a check, but it isn't supported there. Run <code>claude update</code> first. The <code>stable</code> update channel is about a week behind, and <code>claude install latest</code> takes you off it. With Homebrew, use the <code>claude-code@latest</code> cask. With WinGet, run <code>winget upgrade Anthropic.ClaudeCode</code>. With apt, dnf or apk, upgrade from <a href="https://code.claude.com/docs/en/setup#install-with-linux-package-managers">the <code>latest</code> repository</a>.</p></details>
-<details><summary><h3>How do I turn it off?</h3></summary><p>For this session, run <code>/model-router off</code>. For every session, set <code>routing_mode</code> to <code>off</code> in <code>/config</code>, or <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration">where your app keeps the options</a>. Your limits and the checks stop too. To leave only your own conversation alone, set <code>session_routing</code> to <code>off</code>. To unload or remove the plugin, see <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall">install, update and uninstall</a>.</p></details>
+<details><summary><h3>How do I turn it off?</h3></summary><p>For this conversation, run <code>/model-router off</code>. It is on again after <code>/clear</code> and in a new session. For good, set <code>routing_mode</code> to <code>off</code> in <code>/config</code>, or <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#configuration">where your app keeps the options</a>. Your limits and the checks stop too. For one project, run <code>claude plugin disable model-router@claude-code-model-router --scope local</code> in its folder, in your shell. To leave only your own conversation alone, set <code>session_routing</code> to <code>off</code>. To unload or remove the plugin, see <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/GUIDE.md#install-update-and-uninstall">install, update and uninstall</a>.</p></details>
 <!-- End of FAQ. -->
   </div>
 </section>
@@ -580,12 +595,12 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
 <footer>
   <div class="wrap">
     <div class="badges">
-      <img src="assets/badge-version.svg" width="144" height="28" alt="version 0.3.3">
+      <img src="assets/badge-version.svg" width="144" height="28" alt="version 0.4.0">
       <img src="assets/badge-claude-code.svg" width="254" height="28" alt="Claude Code 2.1.355 or later">
       <img src="assets/badge-node.svg" width="305" height="28" alt="Node.js 18 or later, only where mods are blocked">
       <img src="assets/badge-license.svg" width="180" height="28" alt="license: Apache-2.0">
     </div>
-    <span>Model Router, Apache-2.0 license, not made or endorsed by Anthropic, by <a href="https://github.com/crisnahine">Cris Nahine</a>. Version 0.3.3, released <time datetime="2026-12-28">2026-12-28</time>.</span>
+    <span>Model Router, Apache-2.0 license, not made or endorsed by Anthropic, by <a href="https://github.com/crisnahine">Cris Nahine</a>. Version 0.4.0, released <time datetime="2026-12-29">2026-12-29</time>.</span>
     <nav aria-label="Project">
       <a href="https://github.com/crisnahine/claude-code-model-router">GitHub</a>
       <a href="https://github.com/crisnahine/claude-code-model-router/blob/main/docs/README.md">Documentation</a>
@@ -595,6 +610,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; padd
   </div>
 </footer>
 <script>
+document.getElementById("copy").hidden = false;
 document.getElementById("copy").addEventListener("click", function () {
   var button = this, text = document.getElementById("cmd").textContent;
   var spoken = document.getElementById("copied");
