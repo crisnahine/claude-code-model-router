@@ -23,6 +23,8 @@ type Kept = { rows: Input[]; state: Input; turns: number; usd: number }
 const USUAL_IDS: Record<string, string> = { haiku: 'claude-haiku-5-5', sonnet: 'claude-sonnet-5-6', opus: 'claude-opus-5-6', fable: 'claude-fable-5-2' }
 /** The list of agents as Claude Code has it, which the rule for choosing a model stands under. */
 export const LIST = 'Available agent types for the Agent tool:\n- claude: Does it. (Tools: *)'
+/** Words of the line that asks for a check of an agent's change. */
+export const ASKS = 'no check has passed on it since'
 /** Where the health record keeps what a session with no address of its own sees. */
 export const USUAL = serverOf({ env: new Map(), settings: {} })
 type Played = { sent: Input; steps: Input[]; id: string; context: string[]; deny?: string; result: Input; report: (how?: Input) => Promise<string[]>; completes: () => Promise<unknown> }
