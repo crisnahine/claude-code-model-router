@@ -234,7 +234,8 @@ export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInp
   Object.assign(live.turn, { steps: index + 1, model })
   if (live.isAsked && live.turn.chosen === 'no') live.turn.chosen = 'unknown'
   live.isAsked = false
-  if (index === 0 && live.turn.chosen === 'no') { // no skill began it, so an effort that changed since the last prompt is the person's
+  // An effort that changed since the last prompt is the person's. A command can set one and not say so, as /team-onboarding does (measured on 2.1.358).
+  if (index === 0 && live.turn.chosen === 'no' && live.turn.args === undefined) {
     if (live.pick?.model === model && live.pick.effort !== effort) noteTheirs(live)
     live.pick = { isTheirs: false, ...live.pick, model, effort }
   }

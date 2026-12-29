@@ -346,6 +346,9 @@ test('a level that they chose and took back to the one before stands too, and so
   await skill.loads('deep', { effort: 'max' })
   await skill.says(list, { effort: 'max' }, { start: skill.typed('deep') })
   assert.equal(await skill.says(list), 'medium')
+  await skill.loads('own') // one of Claude Code's own that doesn't say so, such as /team-onboarding
+  await skill.says(list, { effort: 'low' }, { start: skill.typed('own') })
+  assert.equal(await skill.says(list), 'medium')
   await skill.says(`${list} ultrathink`, { effort: 'max' })
   assert.equal(await skill.says(list), 'medium')
   // The logo tells of the level before the next request, and of `auto` while /effort runs.
