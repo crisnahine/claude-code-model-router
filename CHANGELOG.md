@@ -151,6 +151,7 @@ This release gives the pane five looks to choose from, opens it in every new ses
 - Where mods are blocked, an effort variable in managed settings no longer lets an agent start under your `min_tier` where a project's lists leave no model that is sure to stay inside. The call is refused there, as it is without that variable.
 - Where mods are blocked, a skill whose agent you didn't let start no longer costs the next agent of a workflow its sentence on a real check. The plugin took that agent for the skill's.
 - On Windows with mods blocked, a repository that another user made no longer counts as your project beyond the folder you start in, as on macOS and Linux.
+- Where mods are blocked and `max_tier` is set, a check that fails once no longer stops an agent that may go on. It could where `sh` is bash 5, most of all on a busy machine.
 - Without Node.js you now read that Model Router is off also where the plugin's data folder takes no file. No message came there.
 
 #### The pages
@@ -176,6 +177,7 @@ This release gives the pane five looks to choose from, opens it in every new ses
 - The hash of a benchmark check covers all that can change its verdict. A test compares each generated task with what its generator writes.
 - [The bench page](bench/README.md#renewing-the-figures) says what the scripts of a new round must answer. The table of all rounds is in `bench/all_rounds.py`, and a file in `docs/assets` that nothing names fails a test.
 - The benchmark and the repository's tools mend small faults: two tasks take a helper file, a third fails scores cut to whole numbers, a grade ends what graded code started, and a wrong path ends in a sentence.
+- `tools/run_tests.py` runs the Python tests side by side. CI shares its longest jobs between machines, and takes a third of the time.
 - The watch over upstream gives the right to write issues only to the job that writes one, and Dependabot proposes a new version of an action after seven days.
 
 ## 0.3.3 - 2026-12-28

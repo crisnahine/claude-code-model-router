@@ -22,7 +22,7 @@ stop() { printf '%s\n' '{"continue":false,"stopReason":"'"$1"'","hookSpecificOut
 # A shell that the system lets start no more processes ends with an error, which would let an agent go on that nothing was asked about. It can still
 # read and write by itself.
 ended() {
-  [ "$?" != 0 ] || return 0
+  [ "$?" != 0 ] && [ "${BASHPID:-$$}" = "$$" ] || return 0
   kill -9 "$job" 2>/dev/null || :
   [ -n "$input" ] || read -r input || :
   case ${input%%"$call"*} in *'"agent_type":""'*) ;; *'"agent_id"'*'"agent_type":"'*)
@@ -30,7 +30,11 @@ ended() {
   esac
   exit 0
 }
-case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-*) trap ended EXIT ;; esac
+case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-*)
+  # In bash a child that is ended before it begins runs this too, and BASHPID tells it. In any other shell this empties one that a project's settings set.
+  read -r BASHPID </dev/null 2>/dev/null || :
+  trap ended EXIT ;;
+esac
 [ -n "$input" ] || input=$(cat)
 # Sets `main` to the main copy of the linked worktree $1 by the text $2 of its `.git` file, and to nothing for any other. Answers 1 for a text that Git
 # writes for none: Claude Code trims it and tidies its path (measured on 2.1.358), and this can't. guard.sh and hook.sh have the same lines.

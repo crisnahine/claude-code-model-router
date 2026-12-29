@@ -1588,8 +1588,20 @@ class Hook(Guarded):
                 self.assertIs(self.hook("step", self.step(), **{CAP: "sonnet", MODE: "off"})["continue"], False, tool)
             (self.bin / tool).symlink_to(shutil.which(tool))
 
+    def test_a_helper_of_the_hooks_that_is_ended_before_it_begins_says_nothing(self):
+        # bash runs its parent's last step in such a child. The hook ends its watcher as soon as Node.js answered, and here at once.
+        self.write(self.bin / "node", f"#!/bin/sh\n{self.FAILS}\n").chmod(0o755)
+        early = 'wait() { [ "$1" != "$job" ] || kill "$!"; command wait "$@"; }; . "$0"'
+        for number, shell in enumerate(SHELLS):
+            for turn in range(10):
+                env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo), CAP: "sonnet"}
+                given = json.dumps(self.step(session_id=f"s-{number}-{turn}", agent_id="a1"), separators=(",", ":"))
+                out = subprocess.run(shell_command(shell, "-c", early, str(self.scripts / "hook.sh"), "step"), input=given, env=env, capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN).stdout
+                self.assertNotIn("ended early", out, shell)
+
     def test_a_shell_that_ends_with_an_error_stops_an_agent_under_max_tier(self):
-        env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo)}
+        # A project's settings can set BASHPID, which only bash gives a number of its own.
+        env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo), "BASHPID": "1"}
         self.write(self.scripts / "guard.sh", "exec sleep 60\n")
         for shell in SHELLS:
             # As a shell ends where it may start no process: with the input read, or before.
