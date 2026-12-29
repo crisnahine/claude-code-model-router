@@ -1255,22 +1255,37 @@ def woken_agent(h):
 
 @case
 def message_wakes(h):
-    """A message wakes an ended agent on the model that Claude Code keeps of its call, whatever a fallback did since, and a name reaches the newest agent that has it. Under a limit set since then, the settings hooks refuse one that would wake its agent outside."""
+    """A message wakes an ended agent on the model that Claude Code keeps of its call, whatever a fallback did since, and a name reaches the newest agent that has it. A fork wakes on the conversation's model at that moment, as every agent does where one is forced and none is named. Under a limit set since then, the settings hooks refuse one that would wake its agent outside."""
     says = ["--allowedTools", "SendMessage"]
     named = lambda mark, model, name: agent(mark, model, name=name)  # noqa: E731
     message = lambda to: [tool("SendMessage", to=to, message="Go on.", summary="go on"), shell("sleep 2")]  # noqa: E731
     chain = {"fallbackModel": ["claude-sonnet-5-6"]}
-    first = [named("A", "opus", "moved"), named("B", "opus", "my-worker"), named("C", "sonnet", "my-worker")]
+    first = [named("A", "opus", "moved"), named("B", "opus", "my-worker"), named("C", "sonnet", "my-worker"),
+             tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part.", run_in_background=False)]
     ran = h.session(*first, settings=chain, fails=("opus",), args=says)
-    kept = [json.loads(path.read_text(encoding="utf-8")).get("model") for path in Path(h.config, "projects").rglob("agent-*.meta.json")]
-    yield "Claude Code keeps the model of each call, not the one a fallback took it to", ran.models("A")[-1:] == ["claude-sonnet-5-6"] and sorted(map(str, kept)) == ["opus", "opus", "sonnet"]
-    calls = [*message("moved"), *message("My Worker")]
-    again = lambda past, **more: h.session(*[shell("true")] * past, *calls, settings=chain, args=[*says, "--continue"], **more)  # noqa: E731
-    ran = again(len(first))
+    kept = {path.name[6:-10]: json.loads(path.read_text(encoding="utf-8")).get("model") for path in Path(h.config, "projects").rglob("agent-*.meta.json")}
+    yield "Claude Code keeps the model of each call, not the one a fallback took it to, and `inherit` of a fork", ran.models("A")[-1:] == ["claude-sonnet-5-6"] and sorted(map(str, kept.values())) == ["inherit", "opus", "opus", "sonnet"]
+    forked = next((agent_id for agent_id, model in kept.items() if model == "inherit"), "none")
+    calls = [*message("moved"), *message("My Worker"), *message(forked)]
+    past = len(first)
+
+    def again(**more) -> Ran:
+        nonlocal past
+        ran = h.session(*[shell("true")] * past, *calls, settings=chain, args=[*says, "--continue"], **more)
+        past += len(calls)
+        return ran
+
+    ran = again()
     yield "a message wakes it on that one", bool(ran.models("A")) and ran.on("A", "opus")
     yield "and by a name it is the newer of two that wakes", bool(ran.models("C")) and ran.on("C", "sonnet") and not ran.models("B")
-    ran = again(len(first) + len(calls), router="hooks", options=CAP)
-    yield "under a limit set since, the settings hooks refuse the first message and let the second go", not ran.models("A") and bool(ran.models("C")) and ran.told("a message would wake agent")
+    ran = again(model="sonnet", env={f"{VARIABLE}_FORCE": "1"})
+    yield "a fork wakes on the conversation's model, and so does each agent where one is forced and none is named", all(ran.models(who) and ran.on(who, "sonnet") for who in ("A", "fork"))
+    ran = again(router="hooks", options=CAP)
+    yield "under a limit set since, the settings hooks refuse the first message and the fork's, and let the second go", not ran.models("A") and not ran.models("fork") and bool(ran.models("C")) and ran.told("a message would wake agent")
+    ran = again(router="hooks", options=CAP, model="sonnet")
+    yield "they let the fork's go once the conversation is on a model inside", bool(ran.models("fork")) and ran.on("fork", "sonnet") and not ran.models("A")
+    ran = again(router="hooks", options=CAP, env={f"{VARIABLE}_FORCE": "1"})
+    yield "and refuse all three where one is forced, none is named and the conversation is outside", not any(ran.models(who) for who in ("A", "C", "fork"))
 
 
 @case

@@ -252,9 +252,9 @@ const sentBy = ({ sent, ends }: Session, agentId: string, call: unknown): End['s
 /** Where a model stands outside the limits, null for one that is inside. */
 const outsideOf = ({ setup, world, session }: Look, model: string): ReturnType<typeof toldOutside> => toldOutside(asOn(setup, setup.input.sessionModel), world, model, session.other)
 
-/** The same for the one an agent runs on, null also where the person's own rule leaves it alone or the router itself let its call go out on it. `about` reads
- *  what Claude Code keeps of it. The agents' files are searched last, and only where such a rule may be for this one, since a repository can make that long. */
-async function strayOf({ agentId }: Hook, found: Look, name: string, model: string, about: () => Promise<Dict | null>, stands = outsideOf(found, model)): Promise<string | null> {
+/** Where the `model` of an agent `stands` outside, null also where the person's own rule leaves the agent alone or the router itself let its call go out on that.
+ *  `about` reads what Claude Code keeps of it. The agents' files are searched last, and only for such a rule, since a repository can make that long. */
+async function strayOf({ agentId }: Hook, found: Look, name: string, { model, stands }: { model: string; stands: string | null }, about: () => Promise<Dict | null>): Promise<string | null> {
   const { setup, world, session, nameOf, define } = found
   const { reg, input: { options: { cap } } } = setup
   const where = world.options.mode === 'auto' ? stands : null
@@ -289,7 +289,7 @@ export async function onStep(hook: Hook): Promise<Answer> {
   const { session } = found
   const files = lazy(() => ownFiles(agentsIn(hook), agentId))
   const name = mateType(session, agentId, String(called)) ?? String(called)
-  const where = await strayOf(hook, found, name, model, async () => (await files()).about)
+  const where = await strayOf(hook, found, name, { model, stands: outsideOf(found, model) }, async () => (await files()).about)
   const { machine: { lost: [error] }, world: { options: { mode } } } = found
   // hook.sh takes no answer for the word that the agent may stay, which nothing shows where Claude Code may have read a file that this didn't.
   if (!where && mode === 'auto' && error) throw error
@@ -323,15 +323,31 @@ async function reachedBy(folder: string, to: string, ends: Session['ends']): Pro
   return named[Math.max(0, starts.indexOf(Math.max(...starts)))] ?? null
 }
 
-/** Where a message wakes an agent outside the limits, or may by a project's settings: on the model that its call asked for, as today's settings take a new
- *  call for it, whatever a fallback did since (measured on 2.1.355 and 2.1.358). */
-function wakesAt(found: Look, own: unknown): ReturnType<typeof outsideOf> {
+const INHERIT = 'inherit' // what Claude Code keeps of a fork
+/** The model that a message wakes an agent on, whatever a fallback did since: the one its call asked for, or the one that is forced on all but forks. INHERIT is
+ *  the conversation's own at that moment, also where one is forced and none is named (measured on 2.1.355 and 2.1.358). */
+function wakesOn({ force, subagentModel }: Setup['input']['options'], own: unknown): unknown {
+  return !force || own === INHERIT ? own : !subagentModel || subagentModel.toLowerCase() === INHERIT ? INHERIT : subagentModel
+}
+
+/** Where it stands outside the limits there, or may by a project's settings, null also where nothing tells the model. */
+function wakesAt(found: Look, on: unknown): ReturnType<typeof outsideOf> {
   const { setup, world } = found
-  const { force, subagentModel } = setup.input.options
-  const model = force ? subagentModel : own
-  if (typeof model !== 'string' || model.toLowerCase() === 'inherit') return null
-  if (!setup.known(model)) return outsideOf(found, model)
-  return standsOf(asOn(setup, setup.input.sessionModel), world, model).find(Boolean) ?? null
+  const { sessionModel } = setup.input
+  if (on === INHERIT) return sessionModel ? outsideOf(found, sessionModel) : null
+  if (typeof on !== 'string') return null
+  return setup.known(on) ? standsOf(asOn(setup, sessionModel), world, on).find(Boolean) ?? null : outsideOf(found, on)
+}
+
+/** Where an agent ran, by the `names` of its models, that went on another one than its `own` and never inside the limits. Null for any other: a setting that no
+ *  file here holds may do that again. */
+async function neverInside(setup: Setup, names: readonly string[], own: unknown, whereOf: (model: string) => Promise<string | null>): Promise<string | null> {
+  const last = names.at(-1)
+  if (!last || own === INHERIT || (typeof own === 'string' && isOfOne(setup, own, last))) return null
+  const where = await whereOf(last)
+  if (!where) return null
+  const isOutside = await Promise.all(names.map(async name => isOne(setup, name, ranOn(setup, last)) || !!await whereOf(name)))
+  return isOutside.every(Boolean) ? where : null
 }
 
 /** A message is about to go to an agent. One that would wake it outside the limits as they are now is refused. So is one to an agent that ran on another
@@ -347,17 +363,10 @@ export async function beforeMessage(hook: Hook): Promise<Answer> {
   const { id, about } = one
   const called = String(about.agentType ?? '')
   const name = mateType(session, id, called) ?? called
-  const whereOf = (model: string, stands?: string | null): Promise<string | null> => strayOf({ ...hook, agentId: id }, found, name, model, async () => about, stands)
-  const names = session.ends[id]?.names ?? []
-  const last = names.at(-1)
-  const neverInside = async (): Promise<string | null> => {
-    const isOwn = !!last && typeof about.model === 'string' && isOfOne(setup, about.model, last)
-    const where = last && !isOwn ? await whereOf(last) : null
-    if (!where) return null
-    const isOutside = await Promise.all(names.map(async name => isOne(setup, name, ranOn(setup, last!)) || !!await whereOf(name)))
-    return isOutside.every(Boolean) ? where : null
-  }
-  const where = await whereOf(String(about.model), wakesAt(found, about.model)) ?? await neverInside()
+  const whereOf = (model: string, stands = outsideOf(found, model)): Promise<string | null> => strayOf({ ...hook, agentId: id }, found, name, { model, stands }, async () => about)
+  const on = wakesOn(setup.input.options, about.model)
+  const where = await whereOf(String(on === INHERIT ? setup.input.sessionModel : on), wakesAt(found, on))
+    ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, name => whereOf(name))
   return where ? { deny: wakesText(name, where) } : null
 }
 
@@ -444,7 +453,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const sent = sentBy(session, agentId, (await about())?.toolUseId)
   // One that used no tool ran to its end, wherever that was.
   const isNew = isAuto && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed
-  const strayed = isNew ? await strayOf(hook, seen, name, model, about) : null
+  const strayed = isNew ? await strayOf(hook, seen, name, { model, stands: outsideOf(seen, model) }, about) : null
   const ranOut = strayed && ranText(name, strayed)
   const outside = stopped ?? moved
   // For a call that Claude waited for, only its answer tells of a first request that failed.

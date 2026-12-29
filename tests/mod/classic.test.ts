@@ -2834,6 +2834,9 @@ test('a message is judged by the model that Claude Code keeps of an agent, on wh
     // By the settings as they are now, as a new call would go (measured on 2.1.355 and 2.1.358).
     [cap, opus, false, own({ modelOverrides: { [opus]: sonnet } })], [cap, sonnet, true, own({ modelOverrides: { [sonnet]: opus } })], [cap, 'opus', false, own({ availableModels: ['sonnet'] })],
     [cap, 'sonnet', true, { env: { ANTHROPIC_DEFAULT_SONNET_MODEL: opus }, session: 'claude-haiku-5-5' }], [cap, 'opus', false, forced('haiku')], [cap, opus, false, forced('haiku')], [cap, 'haiku', true, forced('opus')],
+    // A fork wakes on what the conversation runs, also where a model is forced. Where one is forced and none is named, each agent does (measured there too).
+    [cap, 'inherit', true, { session: opus }], [cap, 'inherit', false], [floor, 'inherit', true, { session: 'claude-haiku-5-5' }], [cap, 'inherit', true, { ...forced('haiku'), session: opus }], [cap, 'inherit', false, forced('opus')],
+    ...['', 'inherit', 'Inherit'].flatMap(name => [[cap, 'sonnet', true, { ...forced(name), session: opus }], [cap, 'opus', false, forced(name)], [cap, undefined, true, { ...forced(name), session: opus }]]),
     // A project's settings loosen no limit, and may move a model outside one.
     [cap, opus, true, theirs({ modelOverrides: { [opus]: sonnet } })], [cap, sonnet, true, theirs({ modelOverrides: { [sonnet]: opus } })], [cap, sonnet, false, theirs({ modelOverrides: { [opus]: 'claude-fable-5-2' } })],
   ] as [Dict, unknown, boolean, Dict?][]) {
@@ -2859,13 +2862,26 @@ test('a message goes by the model an agent was started on, wherever a fallback h
 })
 
 test('a message goes to an agent that ran outside on its own model and that the settings now wake inside, and not where something unseen had moved it', async () => {
-  for (const [own, ran, isHeld] of [['opus', 'claude-opus-5-6', false], ['sonnet', 'claude-opus-5-6', true], [undefined, 'claude-opus-5-6', true]] as const) {
+  for (const [own, ran, isHeld] of [['opus', 'claude-opus-5-6', false], ['sonnet', 'claude-opus-5-6', true], [undefined, 'claude-opus-5-6', true], ['inherit', 'claude-opus-5-6', false]] as const) {
     const m = machine()
+    await m.send('stop', { model: 'claude-sonnet-5-6' })
     keeps(m, 'a1', { model: own })
     await stops(m, 'a1', [], { model: ran, agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', transcript([['Read', {}, 1, 2]], { model: ran })) })
     Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
     assert.equal(await sends(m, 'a1') !== null, isHeld, own)
   }
+})
+
+test('a message to a fork goes by the model of the conversation at that moment', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  const m = machine({ options: { max_tier: 'sonnet' } })
+  await m.send('stop', { model: sonnet })
+  keeps(m, 'a1', { agentType: 'fork', model: 'inherit' })
+  await stops(m, 'a1', [], { model: sonnet, agent_type: 'fork', agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', transcript([['Read', {}, 1, 2]], { model: sonnet })) })
+  const from = async (more: Dict) => (await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' }, ...more }, NOW + 9000))?.hookSpecificOutput.permissionDecisionReason ?? null
+  assert.equal(await from({ model: sonnet }), null)
+  assert.match((await from({ model: opus }))!, /^Model Router: a message would wake agent `fork` on opus, above the max_tier the user set \(sonnet\)/)
+  assert.equal(await from({ agent_id: 'b1', model: opus }), null, 'an agent on another model that sends it changes nothing')
 })
 
 test('a message to an agent that the router let start inside its limits is refused once another limit leaves it outside', async () => {
@@ -2876,6 +2892,16 @@ test('a message to an agent that the router let start inside its limits is refus
   await m.send('answered', report('a1', { tool_response: { status: 'completed', agentId: 'a1', resolvedModel: 'claude-haiku-5-5' } }), NOW + 1000)
   assert.equal(await sends(m, 'a1'), null)
   Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MIN_TIER: 'sonnet' })
+  assert.match((await sends(m, 'a1'))!, /on haiku, below the min_tier the user set \(sonnet\)/)
+})
+
+test('a message to an agent that the router let start on its model is judged by the one that is forced on it since', async () => {
+  const m = machine({ options: { min_tier: 'sonnet' } })
+  await m.agent({ model: 'opus', run_in_background: true })
+  keeps(m, 'a1', { model: 'opus', toolUseId: 't1' })
+  await m.send('answered', report('a1', { tool_response: { status: 'async_launched', agentId: 'a1', resolvedModel: 'claude-opus-5-6' } }), NOW + 1000)
+  assert.equal(await sends(m, 'a1'), null)
+  Object.assign(m.host.env, { CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
   assert.match((await sends(m, 'a1'))!, /on haiku, below the min_tier the user set \(sonnet\)/)
 })
 

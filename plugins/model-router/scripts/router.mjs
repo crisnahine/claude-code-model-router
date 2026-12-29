@@ -5726,7 +5726,7 @@ async function wholeLog(path, since, calls = Infinity) {
 }
 var sentBy = ({ sent, ends: ends2 }, agentId, call) => (typeof call === "string" ? sent[call] : void 0) ?? Object.values(sent).find((one) => one.agentId === agentId) ?? ends2[agentId]?.sent;
 var outsideOf = ({ setup, world, session }, model) => toldOutside(under2(setup, setup.input.sessionModel), world, model, session.other);
-async function strayOf({ agentId }, found, name, model, about, stands = outsideOf(found, model)) {
+async function strayOf({ agentId }, found, name, { model, stands }, about) {
   const { setup, world, session, nameOf: nameOf3, define } = found;
   const { reg, input: { options: { cap } } } = setup;
   const where = world.options.mode === "auto" ? stands : null;
@@ -5751,7 +5751,7 @@ async function onStep(hook) {
   const { session } = found;
   const files = lazy(() => ownFiles(agentsIn2(hook), agentId));
   const name = mateType(session, agentId, String(called)) ?? String(called);
-  const where = await strayOf(hook, found, name, model, async () => (await files()).about);
+  const where = await strayOf(hook, found, name, { model, stands: outsideOf(found, model) }, async () => (await files()).about);
   const { machine: { lost: [error] }, world: { options: { mode } } } = found;
   if (!where && mode === "auto" && error) throw error;
   if (!where) return null;
@@ -5774,13 +5774,24 @@ async function reachedBy(folder, to, ends2) {
   const starts2 = named3.length > 1 ? await Promise.all(named3.map(async ({ id }) => (await logOf(join6(folder, `agent-${id}.jsonl`))).startedAt)) : [];
   return named3[Math.max(0, starts2.indexOf(Math.max(...starts2)))] ?? null;
 }
-function wakesAt(found, own2) {
+var INHERIT = "inherit";
+function wakesOn({ force, subagentModel }, own2) {
+  return !force || own2 === INHERIT ? own2 : !subagentModel || subagentModel.toLowerCase() === INHERIT ? INHERIT : subagentModel;
+}
+function wakesAt(found, on) {
   const { setup, world } = found;
-  const { force, subagentModel } = setup.input.options;
-  const model = force ? subagentModel : own2;
-  if (typeof model !== "string" || model.toLowerCase() === "inherit") return null;
-  if (!setup.known(model)) return outsideOf(found, model);
-  return standsOf(under2(setup, setup.input.sessionModel), world, model).find(Boolean) ?? null;
+  const { sessionModel } = setup.input;
+  if (on === INHERIT) return sessionModel ? outsideOf(found, sessionModel) : null;
+  if (typeof on !== "string") return null;
+  return setup.known(on) ? standsOf(under2(setup, sessionModel), world, on).find(Boolean) ?? null : outsideOf(found, on);
+}
+async function neverInside(setup, names, own2, whereOf) {
+  const last = names.at(-1);
+  if (!last || own2 === INHERIT || typeof own2 === "string" && isOfOne(setup, own2, last)) return null;
+  const where = await whereOf(last);
+  if (!where) return null;
+  const isOutside = await Promise.all(names.map(async (name) => isOne(setup, name, ranOn2(setup, last)) || !!await whereOf(name)));
+  return isOutside.every(Boolean) ? where : null;
 }
 async function beforeMessage(hook) {
   const given2 = hook.input.tool_input;
@@ -5793,17 +5804,9 @@ async function beforeMessage(hook) {
   const { id, about } = one;
   const called = String(about.agentType ?? "");
   const name = mateType(session, id, called) ?? called;
-  const whereOf = (model, stands) => strayOf({ ...hook, agentId: id }, found, name, model, async () => about, stands);
-  const names = session.ends[id]?.names ?? [];
-  const last = names.at(-1);
-  const neverInside = async () => {
-    const isOwn2 = !!last && typeof about.model === "string" && isOfOne(setup, about.model, last);
-    const where2 = last && !isOwn2 ? await whereOf(last) : null;
-    if (!where2) return null;
-    const isOutside = await Promise.all(names.map(async (name2) => isOne(setup, name2, ranOn2(setup, last)) || !!await whereOf(name2)));
-    return isOutside.every(Boolean) ? where2 : null;
-  };
-  const where = await whereOf(String(about.model), wakesAt(found, about.model)) ?? await neverInside();
+  const whereOf = (model, stands = outsideOf(found, model)) => strayOf({ ...hook, agentId: id }, found, name, { model, stands }, async () => about);
+  const on = wakesOn(setup.input.options, about.model);
+  const where = await whereOf(String(on === INHERIT ? setup.input.sessionModel : on), wakesAt(found, on)) ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, (name2) => whereOf(name2));
   return where ? { deny: wakesText(name, where) } : null;
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {
@@ -5867,7 +5870,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const about = async () => typeof input.agent_transcript_path === "string" ? aboutAgent(dirname4(input.agent_transcript_path), agentId) : null;
   const sent = sentBy(session, agentId, (await about())?.toolUseId);
   const isNew = isAuto2 && !moved && !found && !!model && !last?.isToldMoved && !last?.strayed;
-  const strayed = isNew ? await strayOf(hook, seen2, name, model, about) : null;
+  const strayed = isNew ? await strayOf(hook, seen2, name, { model, stands: outsideOf(seen2, model) }, about) : null;
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
   const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name;
