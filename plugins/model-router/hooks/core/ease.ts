@@ -43,7 +43,7 @@ const SINCE = {
   cache: 'this model can lose its prompt cache with each new one',
   unread: "this conversation can't be read",
   none: 'Claude Code sends no effort level',
-  ultra: 'ultracode was on at the last prompt',
+  ultra: 'ultracode was on at the last prompt, and only as long as it stays on',
   plan: 'plan mode is on',
 } as const
 /** How the option stands for this conversation, whose own effort is `effort`, in a line for the person. */

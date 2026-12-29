@@ -548,7 +548,7 @@ test('/model-router says what the option does with the next prompt, and why wher
     [{ model: HAIKU }, 'no model weaker than Haiku is open'], [{ model: FABLE, options: { ...on, min_tier: 'opus' } }, 'no model weaker than Opus is open'], [{ model: 'my-own-model' }, "the name of this session's model doesn't tell which one it is"],
   ] as [Dict, string][]) assert.equal(await line(how), nothing(why), JSON.stringify(how))
   const reminder = (s: Dict) => s.row('<system-reminder>\nUltracode is on: do it well.\n</system-reminder>', { isBeside: true })
-  assert.equal(await line(saved, reminder), nothing('ultracode was on at the last prompt'))
+  assert.equal(await line(saved, reminder), nothing('ultracode was on at the last prompt, and only as long as it stays on'))
   assert.equal(await line(saved, s => s.state.set('engine.mode', 'plan')), nothing('plan mode is on'))
   assert.equal(await line({}, async s => { await list(s); s.$.session.messages = async () => ({ deny: 'no' }) }), nothing("this conversation can't be read"))
   assert.equal(await line({}, s => { s.$.session.info = async () => ({ agentType: 'reviewer' }); return s.starts() }), nothing('this session runs as an agent'))
