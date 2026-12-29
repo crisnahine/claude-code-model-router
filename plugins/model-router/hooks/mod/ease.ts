@@ -50,7 +50,7 @@ async function isOrdinary($: EngineInterface, live: Live, setup: Setup, turn: Tu
     await sort($, live, setup, { asks, last, own, from, least: null }, signal)
   }
   const to = goesTo(setup, choices, own, turn.sorted ?? null, args ?? asks)
-  live.sortedTo = to
+  if (!turn.isKept) live.sortedTo = to
   return setup.reg.stronger(judgeOf(choices, own), to)
 }
 
@@ -80,9 +80,9 @@ async function isEased($: EngineInterface, live: Live, turn: Turn, e: TurnStepIn
 /** `next` for the requests that go out for `e`. None is changed after an answer that a safety classifier stopped: where the next is stopped too, Claude Code goes on with
  *  an older model at the effort of that request (measured on 2.1.358). */
 export function eased($: EngineInterface, live: Live, e: TurnStepInput, next: Sends): Sends {
-  if (!isOn(live) || !isPersons(live)) return next
   const { turn } = live
   if (turn.began === undefined && turn.asks !== undefined) [turn.from, live.sortedTo] = [live.sortedTo, undefined]
+  if (!isOn(live) || !isPersons(live)) return next
   turn.began ??= e.effort
   const sends = async function* (at: TurnStepInput): AsyncGenerator<any, TurnStepResult, unknown> {
     const isLower = await isEased($, live, turn, e, at, next.signal).catch(() => false)

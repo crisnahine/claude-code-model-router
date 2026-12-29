@@ -162,6 +162,24 @@ test('the question tells what the conversation was at, by the last prompt', asyn
   await s.rewind({ rows: [...s.engine.messages] }); await s.rest()
   await s.says('sonnet: go on')
   assert.equal(at(), 'opus')
+  // A message typed over a turn is never sorted either, nor is a prompt while the routing is off.
+  for (const when of ['over a turn', 'as it is sorted', 'while off']) {
+    const s: Awaited<ReturnType<typeof talk>> = await talk({ sorts: async () => { if (when === 'as it is sorted' && s.asked.length === 2) await s.prompt('design it', { turnId: 't2' }); return { isAnswered: true, text: 'sonnet', model: SONNET, usage: {} } } })
+    await s.says('sonnet: list it')
+    if (when === 'while off') {
+      await s.fire('command.run', { command: 'model-router', args: 'off' })
+      await s.says('opus: design it')
+      await s.fire('command.run', { command: 'model-router', args: 'on' })
+    } else {
+      await s.begins('sonnet: list it')
+      await s.goes({ index: 0 }, { usage: null })
+      if (when === 'over a turn') await s.prompt('design it', { turnId: 't2' })
+      await s.goes({ index: 1 })
+      await s.ends()
+    }
+    await s.says('sonnet: go on')
+    assert.match(s.asked.at(-1)!.system, /under way on opus/, when)
+  }
   // Nothing tells after a resume, so it counts as hard work.
   const other = await talk()
   other.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'y', toolUses: [] })
