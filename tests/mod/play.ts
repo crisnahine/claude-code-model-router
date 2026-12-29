@@ -240,7 +240,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: wired(e.model), effort } }) // listed once the reply begins, its own model too where a hook moved the request
       if (e.agentId !== undefined) ranAt.set(e.agentId, { model: e.model, effort })
       const done: Input = { answer: 'ok', stopReason: 'end_turn', usage: { model: wired(e.model), input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
-      if (at && isHeld && done.usage !== null) at.effort = effort
+      if (at && isHeld) at.effort = effort
       if (at) at.isOpen ||= done.stopReason === 'refusal' || (!!wasOpen && (!isHeld || done.usage === null))
       return done
     }
