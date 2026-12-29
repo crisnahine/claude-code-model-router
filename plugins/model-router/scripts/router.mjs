@@ -3126,13 +3126,13 @@ function failed(marks, name, error, now) {
   return { ...marks, [name]: fails >= 2 ? around(mark, cause, now) : mark };
 }
 function ran(marks, { asked: name, version: version2, isUnsure, was }, ranAs, family, now) {
-  if (!name) return marks;
+  if (!name || version2) return marks;
   const shown2 = plain(ranAs);
   const mark = marks[name];
   if (family === name) {
     return mark?.ranAs === shown2 && !mark.fails && !mark.substituted && !mark.until ? marks : { ...marks, [name]: { ...mark, ranAs: shown2, fails: 0, substituted: 0, until: 0 } };
   }
-  if (family === was || version2 || isUnsure) return marks;
+  if (family === was || isUnsure) return marks;
   const substituted = (mark?.substituted ?? 0) + 1;
   return { ...marks, [name]: substituted >= 2 ? around({ ...mark, substituted }, `ran as ${shown2} instead`, now) : { ...mark, substituted } };
 }

@@ -11,6 +11,7 @@
 - **A model you picked is no longer lost when you resume twice.** After `claude --continue` in a conversation that the router had moved to Sonnet, a `/resume` of one where you picked Sonnet yourself ran on Opus.
 - `/model-router usage` no longer shows a cost below zero where an agent went on with a model that has no known price.
 - A project's command whose text begins like Claude Code's answer to `/model` no longer counts as a model you picked.
+- After two failures in a row of `opus`, `sonnet`, `haiku` or `fable`, that name is now left out for the whole day, also when a run on one exact version such as `claude-opus-5-5` goes well meanwhile.
 - The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 
 ## 0.4.0 - 2026-12-29

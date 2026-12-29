@@ -100,13 +100,13 @@ export function failed(marks: Marks, name: string, error: string, now: number): 
 
 /** A call ran on `family`'s `ranAs`. `was` is the model it would have run on had the pick never arrived. */
 export function ran(marks: Marks, { asked: name, version, isUnsure, was }: Meant & { was: string | null }, ranAs: string, family: string, now: number): Marks {
-  if (!name) return marks
+  if (!name || version) return marks // one exact version tells nothing of what the alias runs
   const shown = plain(ranAs)
   const mark = marks[name]
   if (family === name) {
     return mark?.ranAs === shown && !mark.fails && !mark.substituted && !mark.until ? marks : { ...marks, [name]: { ...mark, ranAs: shown, fails: 0, substituted: 0, until: 0 } }
   }
-  if (family === was || version || isUnsure) return marks
+  if (family === was || isUnsure) return marks
   const substituted = (mark?.substituted ?? 0) + 1
   return { ...marks, [name]: substituted >= 2 ? around({ ...mark, substituted }, `ran as ${shown} instead`, now) : { ...mark, substituted } }
 }

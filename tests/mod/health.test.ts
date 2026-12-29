@@ -107,3 +107,15 @@ test('two runs on another family rest a model only where Claude Code would surel
     assert.deepEqual(Object.keys(health).filter(name => health[name]!.until), rests ? [rests] : [], JSON.stringify([ranAs, machine, input]))
   }
 })
+
+test('a run on an exact version clears nothing that was held against the alias', async () => {
+  const s = await play({ model: 'claude-fable-5-2' })
+  const fails = "There's an issue with the selected model (claude-opus-5-6). (error type model_not_found, HTTP 404)"
+  const until = async () => Object.values(await s.store.get('health') as Record<string, Record<string, { until?: number }>>)[0]!.opus?.until ?? 0
+  await s.agent({ model: 'opus', description: 'one' }, { fails })
+  await s.agent({ model: 'claude-opus-5-5', description: 'exact' })
+  await s.agent({ model: 'opus', description: 'two' }, { fails })
+  assert.ok(await until() > 0, 'the second failure of the alias rests it')
+  await s.agent({ model: 'claude-opus-5-5', description: 'exact again' })
+  assert.ok(await until() > 0, 'and it goes on resting')
+})
