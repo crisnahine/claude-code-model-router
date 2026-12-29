@@ -108,9 +108,9 @@ class PluginVersion(unittest.TestCase):
 # Each gate as CI runs it, by job. The docs check and the benchmarks page's check run inside the unit tests.
 GATES = {
     "version": ['python3 tools/plugin_version.py "origin/$BASE"', 'python3 tools/won.py --release "origin/$BASE"'],
-    "test": ["python -m unittest discover -s tests -v"],
+    "test": ["python tools/run_tests.py --part ${{ matrix.part }}"],
     "mod": ['node --experimental-strip-types --test "tests/mod/*.test.ts"'],
-    "scripts": ["sh tools/bundle.sh --check", 'MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard'],
+    "scripts": ["sh tools/bundle.sh --check", 'MODEL_ROUTER_SHELLS="dash bash busybox" python3 tools/run_tests.py test_guard'],
     "node18": ["sh tests/mod/node18.sh", "python3 tools/skill_probe.py"],
     "typecheck": ["sh tests/mod/typecheck.sh"],
     "validate": ["claude plugin validate --strict .", "claude plugin validate --strict plugins/model-router",
@@ -161,8 +161,8 @@ RIGHTS = {
 }
 SYSTEMS = "os: [ubuntu-latest, macos-latest, windows-latest]\n"
 MATRICES = {
-    "test": "include:\n" + "".join(f'  - os: {system}\n    python: "{python}"\n' for system, python in (
-        ("macos-latest", "3.9"), ("ubuntu-latest", "3.13"), ("windows-latest", "3.13"), ("ubuntu-latest", "3.15"))),
+    "test": "include:\n" + "".join(f'  - os: {system}\n    python: "{python}"\n    part: {part}/{parts}\n' for system, python, parts in (
+        ("macos-latest", "3.9", 2), ("ubuntu-latest", "3.13", 2), ("windows-latest", "3.13", 1), ("ubuntu-latest", "3.15", 2)) for part in range(1, parts + 1)),
     "mod": SYSTEMS + 'node: ["22"]\ninclude:\n  - os: ubuntu-latest\n    node: "24"\n',
     "probe": SYSTEMS + "claude: [newest, oldest]\n",
 }

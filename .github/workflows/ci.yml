@@ -59,15 +59,28 @@ jobs:
           # The oldest that the tools support, since macOS brings it.
           - os: macos-latest
             python: "3.9"
+            part: 1/2
+          - os: macos-latest
+            python: "3.9"
+            part: 2/2
           - os: ubuntu-latest
             python: "3.13"
+            part: 1/2
+          - os: ubuntu-latest
+            python: "3.13"
+            part: 2/2
           - os: windows-latest
             python: "3.13"
+            part: 1/1
           # To catch what a later Python removes.
           - os: ubuntu-latest
             python: "3.15"
+            part: 1/2
+          - os: ubuntu-latest
+            python: "3.15"
+            part: 2/2
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -79,7 +92,7 @@ jobs:
         with:
           node-version: "22"
       - name: Unit tests
-        run: python -m unittest discover -s tests -v
+        run: python tools/run_tests.py --part ${{ matrix.part }}
 
   mod:
     strategy:
@@ -118,10 +131,9 @@ jobs:
       - name: The bundle is what its source builds to
         run: sh tools/bundle.sh --check
       - name: The shell scripts under dash and BusyBox
-        working-directory: tests
         run: |
           { command -v dash && command -v busybox; } || { sudo apt-get update && sudo apt-get install -y dash busybox; }
-          MODEL_ROUTER_SHELLS="dash bash busybox" python3 -m unittest -v test_guard
+          MODEL_ROUTER_SHELLS="dash bash busybox" python3 tools/run_tests.py test_guard
 
   node18:
     # The settings hooks on the oldest Node.js the docs promise. The mod runs inside Claude Code and needs none.

@@ -15,7 +15,7 @@ Branch from `main`. To try a change in a session, run `claude --plugin-dir ./plu
 Every change passes these before it is merged:
 
 ```bash
-python3 -m unittest discover -s tests
+python3 tools/run_tests.py
 node --experimental-strip-types --test "tests/mod/*.test.ts"
 sh tests/mod/typecheck.sh
 sh tools/bundle.sh --check
