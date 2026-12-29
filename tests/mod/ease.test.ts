@@ -196,6 +196,8 @@ test('a level typed with /effort stands, at a terminal, in -p, after /clear and 
   const next = await talk()
   next.row(typedRow('xhigh')); next.row(said('xhigh'))
   assert.deepEqual([await next.says('sonnet: list it'), next.asked.length], ['xhigh', 0])
+  await next.clear(); await next.rest()
+  assert.equal(await next.says('sonnet: list it'), 'xhigh', 'also once a /clear took them away')
   // Where the rows can't be read, nothing tells whose it is.
   const shut = await talk()
   shut.$.session.messages = async () => ({ deny: 'no' })
