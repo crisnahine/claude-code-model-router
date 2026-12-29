@@ -105,6 +105,12 @@ test('the question that session_routing asks is the only one, and where that ask
   // The conversation stays on Opus from here on, so routing asks nothing.
   await s.begins('sonnet: list it')
   assert.deepEqual([await s.goes(), s.asked.length], [[OPUS, 'medium'], 3])
+  // Kept on Opus, a Fable session gives routing's question no name for ordinary work.
+  const level = { effortLevel: 'xhigh' }
+  const fable = await talk({ model: FABLE, options: always, settings: { user: { modelSettings: { [OPUS]: level, [FABLE]: level } } }, sorts: async (e: Dict) => ({ isAnswered: true, text: /design/.test(e.prompt) || !/- sonnet:/.test(e.system) ? 'opus' : 'sonnet', model: SONNET, usage: {} }) })
+  assert.deepEqual([await fable.says('list it'), await fable.says('design it'), fable.asked.length], ['medium', 'xhigh', 2])
+  await fable.begins('rename it')
+  assert.deepEqual([await fable.goes(), fable.asked.length], [['opus', 'medium'], 4])
   // A level saved for Sonnet too would else hold there.
   const saved = await talk({ options: always, settings: { user: { modelSettings: { [SONNET]: { effortLevel: 'high' } } } } })
   assert.equal(await saved.says('sonnet: list it'), 'medium')

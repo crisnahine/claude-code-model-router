@@ -264,7 +264,7 @@ export async function sort($: EngineInterface, live: Live, setup: Setup, { asks,
   }
   const name = reply?.isAnswered ? namedIn(setup, reply.text, own) : null
   const why = !reply ? 'refused' : reply.isAnswered ? 'no clear answer' : reply.reason
-  turn.sorted = name
+  if (choices.some(([one]) => setup.reg.stronger(judgeOf(choicesOf(setup), own), one))) turn.sorted = name // else its list had no name for ordinary work
   $.ui.log(`Model Router: the prompt was sorted as ${name ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })
   return { name, why: name ? 'hard' : unsorted(why) }
 }
