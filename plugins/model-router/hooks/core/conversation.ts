@@ -171,7 +171,8 @@ export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isP
   if (moved) return `${is}. ${moved}`
   if (none) return `${is}, but no prompt chooses a model here, since ${none}.`
   if (least === null) return `${is}. Your next prompt chooses the model of this conversation.`
-  const why = stay ? stay.why : 'late'
+  // Claude Code can have put the session on another model by itself, which no reason on record speaks of.
+  const why = !stay ? 'late' : stay.on === own ? stay.why : undefined
   const it = why === 'late' ? 'This conversation had an answer before any prompt was sorted, so it' : why ? `${WHY[why]}, so this conversation` : 'This conversation'
   return `${is}. ${it} stays on ${titled(own!)}. After \`/clear\` your next prompt is sorted.`
 }
