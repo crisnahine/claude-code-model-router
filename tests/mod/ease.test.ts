@@ -131,10 +131,10 @@ test('a prompt that names a stronger model, or that a stronger one than the ordi
   assert.deepEqual([await command('it'), await command('it. Use opus for it.')], ['medium', 'xhigh'])
   const haiku = await talk({ model: HAIKU })
   assert.deepEqual([await haiku.says('haiku: look'), haiku.asked.length], ['xhigh', 0], 'no weaker model, so the question has no choice')
-  // A `haiku` older than 5.5 gets no prompt, and then nothing is ordinary in a Sonnet session.
   // With Opus as the only weaker one, a Fable session has none for ordinary work.
   const high = await talk({ model: FABLE, options: { ...on, min_tier: 'opus' } })
   assert.deepEqual([await high.says('opus: look'), high.asked.length], ['xhigh', 0])
+  // A `haiku` older than 5.5 gets no prompt, and then nothing is ordinary in a Sonnet session.
   const old = await talk({ model: SONNET, env: { ANTHROPIC_DEFAULT_HAIKU_MODEL: 'claude-haiku-4-5' } })
   assert.deepEqual([await old.says('haiku: look'), old.asked.length], ['xhigh', 0])
   const blocked = await talk({ settings: { policy: { deniedModels: ['sonnet'] } } })
