@@ -70,6 +70,7 @@ test('each press goes to the next look at once and round again, in a terminal an
     assert.equal(await onIn(s), after(FIRST, n + 1))
   }
   await press(s)
+  await wait(50)
   assert.deepEqual(saves.set, [], 'nothing is written while the presses go on')
   await wait(SAVED)
   assert.deepEqual(saves.set, [['model-router.look', SECOND]])
