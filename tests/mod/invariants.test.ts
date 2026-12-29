@@ -79,13 +79,15 @@ test('no answer sends a call outside the limits, the lists, the session\'s bound
     /** The family a name runs on: by what moves it, an alias or a whole ID, else by itself. */
     const family = (name: string | null | undefined) => { const own = reg.family(name); return own && (moved.get(/\d/.test(name!) ? name!.trim().toLowerCase().replace(/\[1m\]$/, '') : own) ?? own) }
     /** Below the floor, where a model inside the limits is not, though it may rest, and the floor's own alias runs what it says. */
-    const isBelow = (name: string) => !!floor && reg.stronger(floor, family(name)) && family(floor) === floor && setup.inside().some(other => !reg.stronger(floor, family(other)))
+    // Where the person's own lists close every model from the floor up, the strongest open one below it runs (docs/GUIDE.md, Organization allowlists).
+    const least = setup.isShort() ? null : floor
+    const isBelow = (name: string) => !!least && reg.stronger(least, family(name)) && family(least) === least && setup.inside().some(other => !reg.stronger(least, family(other)))
     const sent = answer?.model
     if (sent) {
       seen.sent++
       // The conversation's own family runs there whether that is open or not, and of any other a project's list may tell nothing.
       if (reg.has(sent) && facts.closed.has(sent) && sent !== facts.parent && setup.isClosed(sent)) wrong('the lists close it')
-      if ((cap || floor) && !facts.managed.size && facts.closed.has(sent) && [...setup.mayRun(sent).keys()].some(end => (cap && reg.stronger(end, cap)) || (floor && reg.stronger(floor, end)))) wrong('closed, and it may end outside')
+      if ((cap || floor) && !facts.managed.size && facts.closed.has(sent) && [...setup.mayRun(sent).keys()].some(end => (cap && reg.stronger(end, cap)) || (least && reg.stronger(least, end)))) wrong('closed, and it may end outside')
       if (!reg.has(sent) && !setup.lists.permits(reg.family(sent) ?? '', sent) && sent !== call.toolInput.model) wrong('the lists close the version')
       if (cap && reg.stronger(family(sent), cap)) wrong('above the cap')
       if (isBelow(sent)) wrong('below the floor')
