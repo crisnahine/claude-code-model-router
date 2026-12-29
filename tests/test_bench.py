@@ -2766,6 +2766,15 @@ class Overhead(unittest.TestCase):
             with self.subTest(code=code), self.assertRaises(RuntimeError):
                 overhead.timed([sys.executable, "-c", code])
 
+    @unittest.skipUnless(shutil.which("node") and shutil.which("sh"), "needs Node.js and sh")
+    def test_the_step_that_is_timed_is_read_as_an_agents_call(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            box = overhead.Sandbox(Path(tmp) / "hooks")
+            done = subprocess.run(["sh", overhead.HOOK, "step"], input=box.hook_input("step"), env=box.env(CLAUDE_PLUGIN_OPTION_MAX_TIER="haiku"),
+                                  capture_output=True, text=True, timeout=60 * SLOWDOWN)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("above the max_tier", done.stdout, "a call that hook.sh takes for the main conversation's ends with no word")
+
     def test_each_hook_is_timed_on_its_event_in_the_environment_its_row_names(self):
         ran = []
 
