@@ -13,7 +13,7 @@ import { taskOf } from '../hooks/core/call'
 import { lazy } from '../hooks/core/lists'
 import { leftAlone } from '../hooks/core/pick'
 import { ended, requested, started, switched, without } from '../hooks/core/records'
-import { checked, edited, EDITS, isCode, isMemory, isNamed, isReviewer, isWork, LOOKS, noPrograms, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
+import { checked, edited, EDITS, isCode, isMemory, isReviewer, isWork, LOOKS, namedIn, noPrograms, shellLine, SHELLS, unsettled, wrote } from '../hooks/core/work'
 import type { Work } from '../hooks/core/work'
 import { isDict } from '../hooks/core/text'
 import type { Setup } from '../hooks/core/setup'
@@ -215,8 +215,15 @@ async function besides({ input }: Hook, since: number): Promise<{ edits: Step[];
 /** The shell commands that may have changed a file. */
 const changers = (steps: readonly Step[]): Step[] => steps.filter(({ tool, input: { command } }) => SHELLS.includes(tool) && !String(command).split('\n').every(row => READS.test(row)))
 const isDuring = ({ at }: Change, step: Step): boolean => at >= step.at - SLACK && at <= step.end + SLACK
+const named = new WeakMap<Step, (path: string) => boolean>()
+/** Whether a command names a file. Many files are looked up in one command, which can be long. */
+function isNamed(step: Step, path: string): boolean {
+  const names = named.get(step) ?? namedIn(String(step.input.command))
+  named.set(step, names)
+  return names(path)
+}
 /** Whether the command of a check names the file it changed, which it then did first. */
-const isBefore = (file: Change, step: Step): boolean => isDuring(file, step) && isNamed(String(step.input.command), file.path)
+const isBefore = (file: Change, step: Step): boolean => isDuring(file, step) && isNamed(step, file.path)
 
 /** The project files the agent's shell changed: those whose time lies inside one of its commands, that no file tool wrote then and that no
  *  command of the main conversation's names, run at that time. Such a command runs in the project's copy, so it changed no file in another. */
@@ -229,7 +236,7 @@ async function byItsShell(hook: Hook, log: Log, { root, own, isApart, within }: 
   if (!inside.length) return []
   const { edits, commands } = await besides(hook, log.startedAt)
   const byTools = await Promise.all([...editsIn(log.steps), ...edits].map(async step => ({ step, path: await within(fileOf(step)!) })))
-  return inside.filter(file => !byTools.some(({ step, path }) => path === file.path && isDuring(file, step)) && (isApart || !commands.some(step => isDuring(file, step) && isNamed(String(step.input.command), file.path))))
+  return inside.filter(file => !byTools.some(({ step, path }) => path === file.path && isDuring(file, step)) && (isApart || !commands.some(step => isDuring(file, step) && isNamed(step, file.path))))
 }
 
 /** The folder of the transcripts of this session's agents. */

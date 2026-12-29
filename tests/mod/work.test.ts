@@ -1,9 +1,9 @@
 // Which agent work still needs a check, and what is said about it.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import './load.ts'
+import { SLOWDOWN } from './load.ts'
 
-const { ASK, byShell, checked, EARLY, edited, isCode, isNamed, isReviewer, isUnchecked, isUnwarned, isWork, NO_WORK, shellLine, unsettled, warned, WHOLE, wrote } =
+const { ASK, byShell, checked, EARLY, edited, isCode, isReviewer, isUnchecked, isUnwarned, isWork, namedIn, NO_WORK, shellLine, unsettled, warned, WHOLE, wrote } =
   await import('../../plugins/model-router/hooks/core/work.ts')
 
 test("an agent's edit waits for a check that starts after it, and the main conversation's own edit doesn't", () => {
@@ -43,13 +43,22 @@ test("a file that changed while an agent's shell ran and holds no tool's write i
 })
 
 test('a command names a file by any end of its path, with either slash', () => {
-  const names = (line: string) => isNamed(line, 'src/part/b.ts')
+  const names = (line: string) => namedIn(line)('src/part/b.ts')
   assert.deepEqual(['touch b.ts', 'cd src && touch ./part/b.ts', 'sed -i s/a/b/ "src/part/b.ts"', 'Set-Content .\\src\\part\\b.ts x', 'echo x >part\\b.ts'].map(names), [true, true, true, true, true])
   assert.deepEqual(['touch ab.ts', 'touch other/b.ts', 'Set-Content other\\b.ts x', ''].map(names), [false, false, false, false])
   // A path from the root, the home folder, a variable or the folder above goes past the project's own.
   for (const line of ['touch /work/repo/src/part/b.ts', 'sed -i s/a/b/ "$PWD/src/part/b.ts"', 'touch ~/repo/src/part/b.ts', 'touch ../repo/src/part/b.ts', 'Set-Content C:\\repo\\src\\part\\b.ts x']) assert.equal(names(line), true, line)
   assert.deepEqual(['touch /work/other/b.ts', 'touch /work/repo/xsrc/part/b.ts', 'touch lib/src/part/b.ts'].map(names), [false, false, false])
-  assert.equal(isNamed('touch src/part/b.ts', 'b.ts'), false, 'a file of that name in another folder')
+  assert.equal(namedIn('touch src/part/b.ts')('b.ts'), false, 'a file of that name in another folder')
+})
+
+test('hundreds of files are looked up at once in a long command', () => {
+  const line = `cat > src/a.py <<'EOF'\n${Array.from({ length: 1_000 }, (_, n) => `  row_${n} = "a value of part ${n}", other(${n}); /x/y${n}`).join('\n')}\nEOF\ntouch part/f7.py`
+  const files = Array.from({ length: 200 }, (_, n) => `src/part/f${n}.py`)
+  const start = process.cpuUsage()
+  assert.deepEqual(files.filter(namedIn(line)), ['src/part/f7.py'])
+  const ms = process.cpuUsage(start).user / 1000
+  assert.ok(ms < 150 * SLOWDOWN, `${ms} ms`)
 })
 
 test('a build\'s folders and an agent\'s memory are no work, and a name with a dot in front is once Git tracks it or under .github', () => {

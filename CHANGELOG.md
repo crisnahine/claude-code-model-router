@@ -20,6 +20,12 @@
 - `bench/regrade.py` leaves a row whose task has changed its brief or its files since the run. It used to give the old answer today's revision, so the page would have counted it. No published figure came from such a row.
 - A benchmark run now also counts as run from changed code when `tools/headless.py` has uncommitted changes, since each session and each check starts through it.
 - [The guide](docs/GUIDE.md#install-update-and-uninstall) shows how to install the plugin without the benchmark's files on your disk: some 13 MB in place of 62. It takes two commands in a shell, since the one you type in a session has no such option.
+- A project's agent file with hundreds of maps inside maps no longer makes a session slow. The plugin reads 12 levels, and takes a deeper file for one that Claude Code may skip.
+- The plugin no longer pauses after a long shell command that changed many files. It took the command apart again for each file.
+- Scripts named `type:check`, `types:check`, `ts:check`, `tsc:check` or `eslint:check` count as a check, and their silence as a pass.
+- `make -i`, `mvn -fn` and `-Dmaven.test.failure.ignore` end well whatever failed, so their exit code no longer counts as a pass. The output has to show it.
+- **A check that the command may have left out no longer counts as passed on silence.** Such is one inside an `if`, in a loop that may have nothing to go through, or in `[ -f Makefile ] && make test; true`. Its output has to show the pass, so Claude can be asked for one more run there.
+- **A failed test behind a loop, brackets or `bash -c` no longer counts as passed** where `head`, `tail` or a filter cut the failure off. With several filters each has to look for failures, and a loop that prints exit codes has to print only 0.
 
 ## 0.4.0 - 2026-12-29
 
