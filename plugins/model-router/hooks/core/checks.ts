@@ -50,7 +50,7 @@ const VALUED = words(`-C -f -I -o -W -d -t -c -F -p -b -g -x -r -u -w --director
 const NODES_VALUED = new Set([...VALUED, '--import', '--require', '--loader', '--experimental-loader', '--conditions'])
 
 // A task named for setting up, fixing or watching checks nothing: `lint:fix`, `test-setup`, `test:watch`, `test-image`.
-const TASK = /^(?!tests?[:_-](?:[\w.:-]*[:_-])?(?:clear|migrate|image|build|up|down|report|prepare|pre|init|deps|requirements|serve|start|stop|open|copy)$)(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen|bundle|autofix|fixall|write|staged)(?![a-z\d]))(?![\w:.-]*[:_-](?:format(?:ting)?|fmt|prettier)(?![a-z\d]))(?:tests?|lint|type-?check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer|detekt)(?:[:_-][\w:.-]*)?$/i
+const TASK = /^(?!tests?[:_-](?:[\w.:-]*[:_-])?(?:clear|migrate|image|build|up|down|report|prepare|pre|init|deps|requirements|serve|start|stop|open|copy)$)(?![\w:.-]*[:_-](?:fix|data|setup|clean|seed|env|db|reset|fixtures|install|server|watch|updates|gen|bundle|autofix|fixall|write|staged)(?![a-z\d]))(?![\w:.-]*[:_-](?:format(?:ting)?|fmt|prettier)(?![a-z\d]))(?:tests?|lint|type-?check|(?:types?|tsc?|eslint)[:_-]check|check|vet|verify|validate|spec|clippy|nextest|analyze|credo|dialyzer|detekt)(?:[:_-][\w:.-]*)?$/i
 const SUITE = /^(?:ci|(?:unit|e2e)(?:[_:-]tests?)?|integration[_:-]tests?)$/
 const GRADLE = /^(?!(?:clean|compile|process|assemble|bundle|install|package|pre|prepare|uninstall|validateSigning|generate|publish|merge|copy|build|write|setup|skip|list|print|watch)(?![a-z]))(?!\w*(?:Classes|Jar|Resources|Fixtures|Fix|Baseline|Watch|Compile)(?![a-z]))(?:(?:test|lint)(?![a-z])\w*|\w*(?:Tests?|Check))$/
 /** Gradle told to leave out the tests, which can be all that its `build` and `check` would check. */
@@ -472,7 +472,7 @@ const AROUND = /^(?:[$>] .*|yarn run v[\d.]+|Done in [\d.]+m?s\.|Check file:.*)$
  *  flag they don't know. */
 const [TELLS, HELP] = [/^(?:g?make|just|task|ninja)$/, /^(?:Report bugs to <|[Uu]sage: (?:\S*\/)?(?:g?make|just|task|ninja)\b|For more information, try |unknown (?:shorthand )?flag: | +-w FLAG )/m]
 /** Checks that say nothing where all is well, by their tool or the script's name. A test runner always says something, so its silence is no pass. */
-const SILENT = /(?:^|[\s:/._-])(?:[a-z\d]*lint|(?:vue-)?tsc|type-?check|types|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i
+const SILENT = /(?:^|[\s:/._-])(?:[a-z\d]*lint|(?:vue-)?tsc|type[-:_]?check|types|ts[-:_]check|flake8|pyflakes|pycodestyle|shellcheck|jshint|go vet|deno check)(?=[\s:._-]|$)/i
 /** What a command runs, each by its name: a tool, a script's file or a task, and nothing of what that is given. */
 function namesIn(words: readonly string[]): string[] {
   const { rest } = unwrapped(words)

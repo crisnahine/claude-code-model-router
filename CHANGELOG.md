@@ -11,6 +11,7 @@
 - The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 - A project's agent file with hundreds of maps inside maps no longer makes a session slow. The plugin reads 12 levels, and takes a deeper file for one that Claude Code may skip.
 - The plugin no longer pauses after a long shell command that changed many files. It took the command apart again for each file.
+- Scripts named `type:check`, `types:check`, `ts:check`, `tsc:check` or `eslint:check` count as a check, and their silence as a pass.
 
 ## 0.4.0 - 2026-12-29
 

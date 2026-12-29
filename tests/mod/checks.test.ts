@@ -77,10 +77,12 @@ const CHECKS = [
   // A script named for a check, whichever tool runs it.
   'node tests/parser.test.js', 'node --import=tsx tests/parser.test.ts', 'node --import tsx tests/parser.test.ts', 'node --require ./setup.js tests/parser.test.js', 'npx tsx tests/parser.test.ts', 'tsx scripts/check.ts', 'npx ts-node tests/parser.test.ts',
   'bun tests/parser.test.ts', 'bun run tests/parser.test.ts', 'deno run -A tests/parser.test.ts', 'pnpm tsx tests/parser.test.ts', 'pnpm exec tsx tests/parser.test.ts', 'yarn ts-node tests/parser.test.ts', 'npm exec tsx tests/parser.test.ts', 'yarn tsx --test src/a.test.ts', 'pnpm tsx --test src/a.test.ts',
+  'npm run type:check', 'pnpm types:check', 'yarn ts:check', 'npm run tsc:check', 'npm run eslint:check', 'npm run type_check', 'npm run check:types', 'npm run check-types', 'npx turbo run type:check',
   // The files come from the command before.
   "git ls-files '*.sh' | xargs shellcheck", "find . -name '*.sh' -print0 | xargs -0 shellcheck", 'git diff --name-only | xargs npx eslint', 'git diff --name-only | xargs -n 1 eslint', 'git diff --name-only | xargs -r -P 4 eslint', "git ls-files '*.py' | xargs -I{} ruff check {}",
 ]
 const NOT_CHECKS = [
+  'npm run prettier:check', 'npm run type:check:watch', 'npm run types:build', 'npm run type:generate',
   'npm run check:format', 'npm run check-format', 'make check-format', 'npm run check:formatting', 'npm run check:prettier', 'npm run check:fmt', 'make check-fmt', 'just check-fmt', 'forge build', 'npx hardhat compile', 'wasm-pack build', 'npx tsx src/a.ts', 'bash scripts/run.sh', 'npm run cicd', 'bun ci', 'pnpm ci', 'bun ci && bun run build',
   // How code is laid out says nothing of whether it works.
   'cargo fmt --check', 'rustfmt --check src/main.rs', 'terraform fmt -check', 'dotnet format --verify-no-changes', 'isort --check-only .', 'ruff format --check', 'black --check .', 'npx prettier --check .',
