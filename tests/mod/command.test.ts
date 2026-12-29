@@ -262,7 +262,7 @@ test('on and off switch this session, kept with the conversation, and say whethe
   await live.saving
   assert.equal(bookIn((await $.state.get({ key: 'book' })).value).switched, 'off')
   assert.match(await run(), /^\*\*Routing is off\*\* for this conversation\.\n/)
-  assert.equal(await run('on'), 'Routing is on, as `routing_mode` has it.')
+  assert.equal(await run('on'), 'Routing is on, as the option `routing_mode` says.')
   assert.match(await run(), /^\*\*Routing is on\*\*\. /)
   assert.equal(await session({ options: { routing_mode: 'off' } }).run('on'), 'Routing is on for this conversation, until `/clear`. To keep it on, set `routing_mode` to `auto` in /config.')
   // An app's /config and that of `claude -p` list no plugin's options.

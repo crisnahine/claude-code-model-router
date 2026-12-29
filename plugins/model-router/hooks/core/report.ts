@@ -107,7 +107,7 @@ export const autoText = (own: string, place: Place): string => `Model Router cho
 /** The options that are gone, each with the value that did something and what to do instead. */
 const GONE = {
   session_check: ['ask', "Model Router no longer asks about your session's model and effort at its start: the option `session_check` is gone. `/model-router` says how the session stands, and `/model` and `/effort` change it."],
-  delegation: ['on', 'Model Router no longer tells Claude on long work what agents are good for: the option `delegation` is gone. Ask for agents in your prompt, or write a line about them into your `CLAUDE.md`.'],
+  delegation: ['on', 'The option `delegation` is gone, so Claude gets no note any more in long work about what agents are good for. Ask for agents in your prompt, or write a line about them into your `CLAUDE.md`.'],
 } as const
 /** What somebody who had one of them on reads once, by its name. */
 export const goneText = (options: Readonly<Record<string, unknown>>): Map<string, string> =>
@@ -132,7 +132,7 @@ export function statusText(setup: Setup, about: About, { calls, changed, redos }
 export function switchedText(options: Options, place: Place): string {
   const { mode, savedMode } = options
   const state = mode === 'auto' ? 'on' : 'off'
-  return mode === savedMode ? `Routing is ${state}, as \`routing_mode\` has it.${unheld(options)}`
+  return mode === savedMode ? `Routing is ${state}, as the option \`routing_mode\` says.${unheld(options)}`
     : `Routing is ${state} for this conversation, until \`/clear\`.${unheld(options)} To keep it ${state}, ${toSwitch(state, place)}.`
 }
 

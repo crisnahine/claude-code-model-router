@@ -119,8 +119,8 @@ test('a managed list of a thousand IDs keeps nobody waiting for the status', () 
 test('a switch says whether it lasts', () => {
   assert.equal(switchedText(setup({}, undefined, { switched: 'off' }).input.options, 'config'), 'Routing is off for this conversation, until `/clear`. To keep it off, set `routing_mode` to `off` in /config.')
   for (const limit of ['max_tier', 'min_tier']) assert.equal(switchedText(setup({ [limit]: 'sonnet' }, undefined, { switched: 'off' }).input.options, 'config'), "Routing is off for this conversation, until `/clear`. Your limits don't hold until it is on again. To keep it off, set `routing_mode` to `off` in /config.")
-  assert.equal(switchedText(setup({ max_tier: 'sonnet' }, undefined, { switched: 'auto' }).input.options, 'config'), 'Routing is on, as `routing_mode` has it.')
-  assert.equal(switchedText(setup({ max_tier: 'sonnet', routing_mode: 'off' }).input.options, 'config'), "Routing is off, as `routing_mode` has it. Your limits don't hold until it is on again.")
+  assert.equal(switchedText(setup({ max_tier: 'sonnet' }, undefined, { switched: 'auto' }).input.options, 'config'), 'Routing is on, as the option `routing_mode` says.')
+  assert.equal(switchedText(setup({ max_tier: 'sonnet', routing_mode: 'off' }).input.options, 'config'), "Routing is off, as the option `routing_mode` says. Your limits don't hold until it is on again.")
   assert.equal(switchedText(setup({}, undefined, { switched: 'off' }).input.options, 'terminal'), 'Routing is off for this conversation, until `/clear`. To keep it off, run `claude` in a terminal and set `routing_mode` to `off` in /config there.')
 })
 
