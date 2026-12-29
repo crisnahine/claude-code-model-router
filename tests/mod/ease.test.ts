@@ -510,7 +510,7 @@ test('/model-router says what the option does with the next prompt, and why wher
     await before(s)
     return s.line()
   }
-  const acts = 'Prompt effort is `on`: an ordinary prompt runs at `medium` at most, but not while ultracode is on. Any other has the effort it would have without the option, which is `xhigh` on Opus.'
+  const acts = 'Prompt effort is `on`. On Opus an ordinary prompt runs at `medium` at most, but not while ultracode is on. Any other has the effort it would have without the option, which is `xhigh` there.'
   const saved = { settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'xhigh' } } } } }
   assert.deepEqual([await line(saved, () => {}), await line(), await line({ options: always })], [acts, acts, acts])
   assert.equal(await line({ options: { ...on, prompt_effort: 'off' } }), undefined)
@@ -537,7 +537,7 @@ test('/model-router says what the option does with the next prompt, and why wher
   assert.equal(await line({}, async s => { await s.types('xhigh'); await s.clear(); await s.rest() }), theirs)
   assert.equal(await line({}, s => s.row(typedRow('xhigh'))), theirs)
   // An organization's level that the person went above is none that holds them.
-  assert.match((await line({ settings: { policy: { effortLevel: 'high' } } }))!, /`xhigh` on Opus/)
+  assert.match((await line({ settings: { policy: { effortLevel: 'high' } } }))!, /On Opus .* is `xhigh` there/)
   // What stands over the option on this model comes before their choice, which `/effort auto` couldn't undo.
   assert.equal(await line({ model: 'claude-opus-5' }, s => s.types('xhigh')), nothing('this model can lose its prompt cache with each new one'))
   assert.equal(await line({ model: HAIKU }, s => s.types('xhigh')), nothing('no model weaker than Haiku is open'))
