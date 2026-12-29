@@ -1,7 +1,7 @@
 // What the router needs to know of this machine, read from the files and the variables a settings hook has: Claude Code's settings
 // sources, the options, the override files. What can't be read is left out, which `worldOf` takes as unread.
 import { execFile } from 'node:child_process'
-import type { ExecFileException } from 'node:child_process'
+import type { ExecFileException, ExecFileOptions } from 'node:child_process'
 import { constants, createReadStream } from 'node:fs' // node:fs/promises has the first only since 18.4
 import { access, readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { userInfo } from 'node:os'
@@ -64,11 +64,13 @@ export const fromHome = (path: string, home: string): string => path.replace(/^~
 export const managedFolder = (platform: string): string =>
   platform === 'darwin' ? '/Library/Application Support/ClaudeCode' : platform === 'win32' ? 'C:\\Program Files\\ClaudeCode' : '/etc/claude-code'
 
-/** Runs a program. Windows looks for one in the folder it starts in first, so that is no project's. */
-const ran = (program: string, args: readonly string[]): Promise<{ error: ExecFileException | null; out: string }> => new Promise(done =>
-  execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true }, (error, out) => done({ error, out })))
+type Outcome = { error: ExecFileException | null; out: string }
+/** Runs a program. Windows looks for one in the folder it starts in first, so that is no project's. One that can't start at all throws at once. */
+export const outcomeOf = (program: string, args: readonly string[], more: Pick<ExecFileOptions, 'timeout' | 'env'> = {}): Promise<Outcome> => new Promise<Outcome>(done =>
+  execFile(program, args, { cwd: dirname(process.execPath), timeout: RUN_MS, maxBuffer: 8 * SETTINGS_MAX, windowsHide: true, ...more }, (error, out) => done({ error, out: String(out) })))
+  .catch((error: ExecFileException) => ({ error, out: '' }))
 /** What a program prints, or null where it can't run or fails. */
-export const printed = (program: string, args: readonly string[]): Promise<string | null> => ran(program, args).then(({ error, out }) => (error ? null : out))
+export const printed = (program: string, args: readonly string[]): Promise<string | null> => outcomeOf(program, args).then(({ error, out }) => (error ? null : out))
 
 /** A file's text, null for one that isn't there or is over `max`. Throws for one that can't be read. No more than that is read, whatever size the
  *  system tells: a link can lead to a file such as Linux's /proc/self/pagemap, which has none and hardly ends. */
@@ -222,11 +224,11 @@ function composed(own: readonly Dict[], isMerged: boolean): Dict {
 }
 
 const answers = new WeakMap<Host, Map<string, Promise<boolean>>>() // by folder, since Git takes a while to start and a hook can ask twice
-/** Whether Git refuses the repository, as it does one that another user made. One that is missing or slow says nothing of it. */
+/** Whether Git refuses the repository, as it does one that another user made. It then ends with 128. One that is missing or slow says nothing of it. */
 function gitRefuses(host: Host, folder: string): Promise<boolean> {
   const known = answers.get(host) ?? new Map<string, Promise<boolean>>()
   answers.set(host, known)
-  const answer = known.get(folder) ?? ran('git', ['-C', folder, 'rev-parse', '--git-dir']).then(({ error }) => typeof error?.code === 'number')
+  const answer = known.get(folder) ?? outcomeOf('git', ['-C', folder, 'rev-parse', '--git-dir']).then(({ error }) => error?.code === 128)
   known.set(folder, answer)
   return answer
 }

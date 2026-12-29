@@ -112,7 +112,7 @@ For an agent that ended with no `SubagentStop`, the hook that learns of it reads
 
 The script times `stopped` and `prompt` on a transcript of 1 MB, and none of the rest.
 
-On Windows a hook that reads the project also starts Git once, where your session works in a folder below the repository's own, and once more for an agent in another repository. Nobody has timed that.
+On Windows a hook that reads the project also starts Git once for each working copy in which your session, or the agent, is in a folder below its root. Nobody has timed that.
 
 Node.js gets 6 seconds to answer. After that `guard.sh` answers in its place for `prompt`, `command`, `agent` and `skill`. For `step` it does so from an agent's second failure in a row, and for `stages` and `message` nobody does, since the agent's next tool call asks again. Without Node.js, or with one older than 18, `guard.sh` answers alone, for `step` too. The whole hook then takes 34 to 80 ms, `hook.sh` included, and about 30 ms more for a call whose name a variable such as `ANTHROPIC_DEFAULT_SONNET_MODEL` gives a model. `hook.sh` ends a guard that hasn't answered after 7 seconds, or after 2 or 3 where Node.js was there and failed.
 

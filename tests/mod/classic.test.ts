@@ -303,9 +303,8 @@ test('where no file tells its owner, as on Windows, Git says whether the reposit
   assert.deepEqual(await near('repo/a'), ['repo/a', 'repo'], 'their own')
   assert.deepEqual(await asOthers(() => near('repo/a')), ['repo/a'], 'one that Git refuses')
   assert.deepEqual(await asOthers(() => near('repo')), ['repo'], 'the start folder counts either way')
-  const path = process.env.PATH
-  process.env.PATH = join(m.root, 'nowhere')
-  try { assert.deepEqual(await asOthers(() => near('repo/a')), ['repo/a', 'repo'], 'no Git to say so') } finally { process.env.PATH = path }
+  for (const name of ['git', 'git.exe']) chmodSync(m.write(`broken/${name}`, 'x'), 0o755)
+  for (const folder of ['nowhere', 'broken']) await withEnv({ PATH: join(m.root, folder) }, async () => assert.deepEqual(await asOthers(() => near('repo/a')), ['repo/a', 'repo'], `no Git to say so, ${folder}`))
 })
 
 test('one hook asks Git once whose a repository is, whatever folder of it the agent worked in', async () => {
@@ -323,6 +322,16 @@ test('one hook asks Git once whose a repository is, whatever folder of it the ag
       assert.deepEqual(asked, [join(m.root, 'repo')], cwd)
     }
   } finally { allowing() }
+})
+
+test('a Git that hangs ends in time for the hook to keep what the agent did', { skip: process.platform === 'win32' }, async () => {
+  const m = machine({ files: { 'repo/made.py': 'x', 'bin/git': '#!/bin/sh\nexec sleep 60\n' } })
+  chmodSync(join(m.root, 'bin/git'), 0o755)
+  const began = performance.now()
+  Object.assign(m.host, { until: began + 500 })
+  await withEnv({ PATH: `${join(m.root, 'bin')}${delimiter}${process.env.PATH}` }, () => stops(m, 'a1', [['Write', { file_path: join(m.root, 'repo/made.py') }, 100, 200], ['Bash', { command: 'make' }, 300, 400]]))
+  assert.ok(performance.now() - began < 3_500, `${Math.round(performance.now() - began)} ms`)
+  assert.ok(m.session().ends.a1)
 })
 
 test('a worktree\'s .git file is read as Claude Code reads it, blanks and all', async () => {

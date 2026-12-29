@@ -1,5 +1,4 @@
 // One run of an agent: the note it starts with, and once it stops, what its transcript shows it did.
-import { execFile } from 'node:child_process'
 import { readdir, readFile, realpath, stat } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { isOfOne, movedOutside, ranOn, ranText, standsOf, stoppedText, toldOutside, wakesText } from '../hooks/core/after'
@@ -23,8 +22,8 @@ import { hookModels, isSame, joined, pathIn, slashed, under } from '../hooks/cor
 import { agentOf } from './calls'
 import { failedIn, late, logOf, TAIL } from './log'
 import type { Log, Step } from './log'
-import { projectOf } from './machine'
-import type { Place } from './machine'
+import { outcomeOf, projectOf } from './machine'
+import type { Host, Place } from './machine'
 import { look, under as asOn } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
@@ -173,18 +172,19 @@ const PLACES = /^GIT_(?:DIR|WORK_TREE|COMMON_DIR|CEILING_DIRECTORIES|DISCOVERY_A
 const forGit = (): NodeJS.ProcessEnv => ({ ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name) || PLACES.test(name))),
   GIT_OPTIONAL_LOCKS: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', NOTHING: '' })
 
-/** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. It starts where `printed` starts a program, for the same reason. */
-const listed = (at: string, ...args: string[]): Promise<string[] | null> => new Promise(done =>
-  execFile('git', ['-C', at, ...args, '-z'], { cwd: dirname(process.execPath), timeout: 4_000, maxBuffer: 16 * 1024 * 1024, windowsHide: true, env: forGit() },
-    (error, out) => done(error ? null : out.split('\0').filter(Boolean))))
+/** What Git lists in the folder `at`, or null where it can't, as where that is no working copy. A slow one ends in time for the hook to keep its record. */
+const listed = async ({ until = Infinity }: Host, at: string, ...args: string[]): Promise<string[] | null> => {
+  const { error, out } = await outcomeOf('git', ['-C', at, ...args, '-z'], { timeout: Math.max(1, Math.floor(Math.min(4_000, until - performance.now()))), env: forGit() })
+  return error ? null : out.split('\0').filter(Boolean)
+}
 
 /** The changed files of the working copy `own`, with those that commits since `since` hold, without those a build or an install made. Code
  *  comes first, since the list can be cut. Git doesn't look inside a repository in there, whose own settings can name programs too. */
-async function changedIn(own: string, since: number): Promise<string[]> {
-  const settings = await listed(own, 'config', '--list', '--name-only')
+async function changedIn(host: Host, own: string, since: number): Promise<string[]> {
+  const settings = await listed(host, own, 'config', '--list', '--name-only')
   if (!settings) return []
-  const [rows, commits] = await Promise.all([listed(own, ...noPrograms(settings), 'status', '--porcelain=v1', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty'),
-    listed(own, 'log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=')])
+  const [rows, commits] = await Promise.all([listed(host, own, ...noPrograms(settings), 'status', '--porcelain=v1', '--untracked-files=all', '--no-renames', '--ignore-submodules=dirty'),
+    listed(host, own, 'log', `--max-age=${Math.floor(since / 1000)}`, '--no-show-signature', '--name-only', '--no-renames', '--format=')])
   const open = (rows ?? []).filter(row => !row.slice(0, 2).includes('D') && isWork(row.slice(3), row.startsWith('??'))).map(row => row.slice(3))
   return [...new Set([...open, ...(commits ?? []).filter(path => isWork(path, false))])].sort((a, b) => Number(isCode(b)) - Number(isCode(a)))
 }
@@ -223,7 +223,7 @@ const isBefore = (file: Change, step: Step): boolean => isDuring(file, step) && 
 async function byItsShell(hook: Hook, log: Log, { root, own, isApart, within }: Project): Promise<Change[]> {
   const ran = changers([...log.steps, ...log.underWay])
   if (!ran.length) return []
-  const files = await Promise.all((await changedIn(own, log.startedAt)).slice(0, LOOKED).map(async path =>
+  const files = await Promise.all((await changedIn(hook.host, own, log.startedAt)).slice(0, LOOKED).map(async path =>
     ({ path: under(joined(own, path), root)!, at: await stat(join(own, path)).then(({ mtimeMs }) => mtimeMs, () => 0) })))
   const inside = files.filter(file => file.at >= log.startedAt - SLACK && ran.some(step => isDuring(file, step))).slice(0, MOST)
   if (!inside.length) return []
