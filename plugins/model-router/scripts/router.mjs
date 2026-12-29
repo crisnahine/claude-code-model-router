@@ -2639,7 +2639,8 @@ function settled(setup, facts, decision) {
     const because = isShort3 ? { kind: "short", on: floor } : !end2 || !bounds(reg, settings, end2) ? decision.because : cap && reg.stronger(end2, cap) ? { kind: "cap", on: cap } : { kind: "floor", on: floor };
     const before = decision.reason.replace(WRITTEN, "").replace(isHeld2 ? UNHELD : "", "");
     const written2 = (said) => `${said}${isShort3 && !said.includes(unheldFloor(floor)) ? unheldFloor(floor) : ""}; the router writes ${other} on the call`;
-    const moved = { ...decision, action: "rewrite", model: other, version: null, noModel: false, because, reason: written2(before) };
+    const [effort, held2] = capped(decision.effort, facts.effortCaps.get(other), facts.effortLock);
+    const moved = { ...decision, action: "rewrite", model: other, version: null, noModel: false, effort, because, reason: written2(`${before}${held2}`) };
     if (other === decision.model || decision.effort && !decision.isFloor) return moved;
     return leveled({ ...moved, reason: written2(before.split(RULED)[0]), effort: null, isFloor: false }, facts, reg, settings, other, ...ends2);
   }

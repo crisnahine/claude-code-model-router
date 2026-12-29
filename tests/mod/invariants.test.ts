@@ -346,3 +346,19 @@ test('under a level of the person\'s rule every agent runs at that level\'s effo
   assert.deepEqual([...broken].slice(0, 8), [])
   assert.ok(seen.calls > COUNT / 3 && seen.nested > COUNT / 10 && seen.saved > COUNT / 8 && seen.over > COUNT / 20)
 })
+
+// What other seeds than the usual ones found, each cut down to the settings it takes.
+const PLAIN = { agent: 'general-purpose', definition: { source: 'builtin', name: 'general-purpose', model: null }, sessionEffort: 'medium', spawnerEffort: null, turnEffort: null, isUnchosen: false, isGuessed: false, asked: [], last: null }
+function answered({ user = null, options = {}, env = [], sources = {}, parent = null, isAliasOnly = false }: Partial<Case> & { isAliasOnly?: boolean }, call: object) {
+  const world = worldOf({ files: { shipped, user, project: null }, options, env: new Map(env), settings: { user: {}, project: {}, local: {}, ...sources }, switched: null, now: NOW, marks: {} })
+  const setup = new Setup({ ...world.from({ parent, nested: false, sessionModel: parent }), isAliasOnly })
+  const routed = routeCall(setup, { ...PLAIN, ...call, kind: 'subagent', ...world.around } as unknown as Call)
+  return { ...routed, written: rewritten(setup, routed) }
+}
+
+test('a redo that ends on another model than it was weighed for is held to that one\'s maxEffortLevel', () => {
+  const sources = { user: { availableModels: ['sonnet'] }, project: { availableModels: ['opus', 'opusplan'], modelSettings: { sonnet: { maxEffortLevel: 'medium' } } } }
+  const { answer, decision } = answered({ options: { max_tier: 'opus' }, sources }, { toolInput: { prompt: 'x', description: 'Redo: Fix the bug', effort: 'max' } })
+  assert.deepEqual([answer?.model, answer?.effort], ['sonnet', 'medium'])
+  assert.match(decision.reason, /effort held to medium by maxEffortLevel; the router writes sonnet on the call$/)
+})

@@ -340,7 +340,8 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
     const because: Because | null = isShort ? { kind: 'short', on: floor! } : !end || !bounds(reg, settings, end) ? decision.because : cap && reg.stronger(end, cap) ? { kind: 'cap', on: cap } : { kind: 'floor', on: floor! }
     const before = decision.reason.replace(WRITTEN, '').replace(isHeld ? UNHELD : '', '')
     const written = (said: string): string => `${said}${isShort && !said.includes(unheldFloor(floor)) ? unheldFloor(floor) : ''}; the router writes ${other} on the call`
-    const moved: Decision = { ...decision, action: 'rewrite', model: other, version: null, noModel: false, because, reason: written(before) }
+    const [effort, held] = capped(decision.effort, facts.effortCaps.get(other), facts.effortLock) // it was held to what the first model takes
+    const moved: Decision = { ...decision, action: 'rewrite', model: other, version: null, noModel: false, effort, because, reason: written(`${before}${held}`) }
     if (other === decision.model || (decision.effort && !decision.isFloor)) return moved
     return leveled({ ...moved, reason: written(before.split(RULED)[0]!), effort: null, isFloor: false }, facts, reg, settings, other, ...ends) // the user's level is weighed again on another model
   }
