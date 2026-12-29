@@ -4317,6 +4317,25 @@ test('a hook whose input never ends gives up before hook.sh ends it, which can\'
   }))
 })
 
+test('the router works in the folder that hook.sh names, wherever Node.js started, and then ends a failure with 70', async () => {
+  const [m, path] = [machine({ options: { max_tier: 'sonnet' }, files: { 'repo/.claude/agents/deep.md': '---\nname: deep\ndescription: d\nmodel: opus\n---\nx' } }), await builtFile()]
+  const { CLAUDE_PROJECT_DIR: _, ...rest } = m.host.env
+  // The person's folders can count from the one that Claude Code was started in.
+  const env = { ...rest, HOME: join(m.root, 'home'), MANAGED: m.host.managed, PATH: process.env.PATH, CLAUDE_CONFIG_DIR: 'mine', CLAUDE_PLUGIN_DATA: 'mine/plugins/data/model-router-x' }
+  const call = { session_id: 's1', transcript_path: 'mine/projects/s1.jsonl', cwd: join(m.root, 'repo'), tool_name: 'Agent', tool_use_id: 't1', model: 'claude-sonnet-5-6', tool_input: { subagent_type: 'deep', description: 'd', prompt: 'p' } }
+  const ends = (cwd: string, args: string[], input = JSON.stringify(call)) => { const { status, stdout } = spawnSync(process.execPath, [path, ...args, 'agent'], { input, encoding: 'utf8', cwd, env }); return [status, stdout] }
+  const [repo, elsewhere] = [join(m.root, 'repo'), dirname(path)]
+  const [status, said] = ends(repo, [])
+  assert.equal(status, 0)
+  assert.match(String(said), /"model":"sonnet"/, 'what the project gives the agent is above the limit')
+  rmSync(join(repo, 'mine'), { recursive: true })
+  assert.deepEqual(ends(elsewhere, [repo]), [0, said])
+  assert.equal(existsSync(join(repo, 'mine/plugins/data/model-router-x/sessions/s1.json')), true)
+  assert.equal(existsSync(join(elsewhere, 'mine')), false)
+  assert.deepEqual([ends(elsewhere, [repo], '{'), ends(repo, [], '{')], [[70, ''], [1, '']])
+  assert.deepEqual(ends(elsewhere, [join(m.root, 'gone')], '{'), [70, ''], 'a folder that is gone keeps no other from it')
+})
+
 test('a failure of an exact version says nothing of its family', async () => {
   const m = machine()
   const model = 'claude-sonnet-4-5'

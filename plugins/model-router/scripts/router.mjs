@@ -7064,6 +7064,14 @@ async function answer(event, input, host2, now = Date.now(), tell3 = () => {
 // classic/main.ts
 var LEFT2 = 1e3;
 var DEADLINE = 5e3;
+var workFolder = process.argv.length > 3 ? process.argv[2] : void 0;
+if (workFolder) {
+  if (parseInt(process.versions.node) < 18) process.exit(1);
+  try {
+    process.chdir(workFolder);
+  } catch {
+  }
+}
 var host = {
   env: process.env,
   platform: process.platform,
@@ -7082,13 +7090,13 @@ async function giveUp(why) {
   process.stderr.write(`Model Router: ${why instanceof Error ? why.stack : why}
 `);
   await told;
-  process.exit(told ? 0 : 1);
+  process.exit(told ? 0 : workFolder ? 70 : 1);
 }
 var timer = setTimeout(giveUp, DEADLINE - performance.now(), "no answer in time");
 try {
   const parts = [];
   for await (const part of process.stdin) parts.push(part);
-  tell2(await answer(process.argv[2] ?? "", JSON.parse(Buffer.concat(parts).toString("utf8")), host, Date.now(), tell2));
+  tell2(await answer(process.argv.at(-1) ?? "", JSON.parse(Buffer.concat(parts).toString("utf8")), host, Date.now(), tell2));
 } catch (error) {
   await giveUp(error);
 }

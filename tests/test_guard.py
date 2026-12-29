@@ -1521,6 +1521,47 @@ class Hook(Guarded):
         self.assertIsNone(self.hook("agent", call(), "cat >/dev/null", **{CAP: "sonnet"}), "an answer that leaves the call alone")
         self.assertIsNone(self.hook("agent", call(), "echo 'SyntaxError: odd' >&2; exit 1", "SyntaxError: odd"))
 
+    def test_node_starts_in_the_plugins_folder_and_in_the_projects_only_where_that_gives_none(self):
+        # As the `node` of asdf and its like, which picks the version by the folder it starts in, or says that there is none.
+        log = self.top / "starts"
+        picks = f"""case $PWD in "{self.scripts}") at=plugin ;; "{self.top}") at=project ;; *) at=$PWD ;; esac
+echo "$at $*" >>"{log}"
+case " $FOUND " in *" $at "*) ;; *) exit "$NONE" ;; esac
+[ "$1" != -e ] || exit 0
+cat >/dev/null
+[ "$FAILS" = 0 ] || exit "$FAILS"
+echo '{{"ran":true}}'"""
+        first, again = f"plugin router.mjs {self.top} agent", f"project {self.scripts}/router.mjs agent"
+        given = {CAP: "sonnet", "FAILS": "0", "NONE": "126"}
+
+        def starts(event: str = "agent", **env) -> tuple:
+            self.write(log, "")
+            out = self.hook(event, call() if event == "agent" else self.step(session_id=f"s-{len(self.marks())}"), picks, **given, **env)
+            lines = [re.sub(r"-e .*", "-e", line) for line in log.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(lines, lines[:len(lines) // len(SHELLS)] * len(SHELLS))
+            return out == {"ran": True}, lines[:len(lines) // len(SHELLS)]
+        self.assertEqual(starts(FOUND="plugin"), (True, [first]), "a project's own choice counts for nothing")
+        self.assertEqual(starts(FOUND="plugin project"), (True, [first]))
+        for none in ("126", "127", "1"):  # what asdf, nodenv and mise end with
+            given["NONE"] = none
+            self.assertEqual(starts(FOUND="project"), (True, [first, again]), none)
+            self.assertEqual(starts(FOUND=""), (False, [first, again]), none)
+        # One that ran the router has answered for itself, and time is short.
+        for code in ("70", "137"):
+            given["FAILS"] = code
+            self.assertEqual(starts(FOUND="plugin project"), (False, [first]), code)
+        # `step` asks the version of the one that failed.
+        with mock.patch(f"{__name__}.SHELLS", SHELLS[:1]):
+            given["FAILS"] = "70"
+            self.assertEqual(starts("step", FOUND="plugin")[1], [first.replace("agent", "step"), "plugin -e"])
+            self.assertEqual(starts("step", FOUND="project")[1], [first.replace("agent", "step"), again.replace("agent", "step"), "project -e"])
+        # A plugin's folder that counts from this one is found whatever CDPATH a project sets.
+        (self.top / "theirs/plugin/scripts").mkdir(parents=True)
+        for shell in SHELLS:
+            self.write(log, "")
+            out = self.run_script("hook.sh", ["agent"], call(), {**given, "FAILS": "0", "FOUND": "plugin", "CDPATH": str(self.top / "theirs")}, shell, folder=Path("plugin/scripts"))
+            self.assertEqual((json.loads(out), log.read_text(encoding="utf-8")), ({"ran": True}, f"{first}\n"), shell)
+
     def slept(self, seconds: float) -> Path:
         """Puts a `sleep` in place that takes `seconds`, whatever it is asked for, and gives the file it notes each start in."""
         (self.bin / "sleep").unlink()

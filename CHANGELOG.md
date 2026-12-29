@@ -10,6 +10,7 @@
 - **The guide now says rightly when a new effort counts.** From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code keeps an effort until something new is said to Claude, such as your next message. So with `session_routing`, a prompt that comes back to your session's model midway, as in plan mode, can stay at the lower effort until then. The guide said that your own came back at once, and that only Opus 4.8 takes a new effort earlier. Every older model does.
 - The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 - **A slow moment no longer stops an agent whose tool calls run side by side.** This is where your organization blocks mods and you set `max_tier`. If the router failed at several calls at once, they counted as failures in a row. The shell guard could then stop an agent that your own rule lets run above the limit. They now count as one.
+- **A project's Node.js version no longer switches the routing off.** This too is where your organization blocks mods. With asdf, mise, nodenv or Volta, a project that names a version you haven't installed made every hook fail. The hooks now take the version you set for all projects, and the project's own only where you set none that is new enough.
 
 ## 0.4.0 - 2026-12-29
 

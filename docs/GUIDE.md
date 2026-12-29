@@ -932,7 +932,7 @@ At a session's first prompt you see "Model Router is off in this session", with 
 - An agent is also refused where a setting could move that name to another model, such as `modelOverrides`, or a project's `ANTHROPIC_DEFAULT_*_MODEL` variable with a name of its own. In such a variable of yours any name is fine, unless it says a family outside your limits.
 - An agent that runs above `max_tier` all the same, such as a workflow stage, is stopped before its first tool call there. One under `min_tier` isn't, since nothing here tells whether a stronger model is open to it. Nor is one on the model that `CLAUDE_CODE_WORKFLOW_SUBAGENT_MODEL` names, or `CLAUDE_CODE_SUBAGENT_MODEL` with its `FORCE` variable on, unless a project's settings name or force it.
 
-Install Node.js 18 or later to get routing back. `node --version` shows whether your shell finds it.
+Install Node.js 18 or later to get routing back. `node --version` shows whether your shell finds it. With asdf, mise, nodenv or Volta the hooks take the version you set for all projects. Where you set none, or an older one than 18, they take the project's own.
 
 With Node.js in place, the shell guard also answers for a single hook that fails or takes longer than 6 seconds, as you send a prompt or type a command, or as Claude starts an agent or a skill. At an agent's tool call it answers from the second such failure in a row, and the first lets the agent go on. Calls that an agent makes side by side count as one failure. It knows less than the router, so it can then stop an agent that the router had let out of `max_tier` on purpose. For a workflow or a message to an agent nothing answers. The agents it starts or wakes are held at their own tool calls.
 
