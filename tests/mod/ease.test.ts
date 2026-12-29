@@ -552,7 +552,7 @@ test('/model-router says what the option does with the next prompt, and why wher
   const theirs = 'Prompt effort is `on`. You chose the effort of this conversation yourself, so the option leaves it alone until `/effort auto` or a new session.'
   assert.equal(await line({}, s => s.types('xhigh')), theirs)
   assert.equal(await line({}, async s => { await list(s); await s.types('max'); s.engine.effort = 'max'; await list(s) }), theirs)
-  const nothing = (why: string) => `Prompt effort is \`on\`, but it leaves the effort alone here, since ${why}.`
+  const nothing = (why: string, where = /prompt cache|organization|no effort level/.test(why) ? 'on Opus' : 'here') => `Prompt effort is \`on\`, but it leaves the effort of your prompts alone ${where}, since ${why}.`
   for (const [how, why] of [
     [{ model: 'claude-opus-5' }, 'this model can lose its prompt cache with each new one'], [{ env: { CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1' } }, 'this model can lose its prompt cache with each new one'],
     [{ settings: { policy: { effortLevel: 'xhigh' } } }, 'your organization set it'], [{ settings: { policy: { deniedModels: ['sonnet'] } } }, 'Sonnet, which sorts them, is blocked'],

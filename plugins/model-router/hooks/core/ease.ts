@@ -49,8 +49,12 @@ const SINCE = {
 /** How the option stands for this conversation, whose own effort is `effort`, in a line for the person. */
 export function easeText(setup: Setup, held: Held | null, effort: string | null): string {
   const is = 'Prompt effort is `on`'
-  const why = unordinary(setup) ?? (held && held in SINCE ? SINCE[held as keyof typeof SINCE] : null)
-  if (why) return `${is}, but it leaves the effort alone here, since ${why}.`
+  const none = unordinary(setup)
+  const why = none ?? (held && held in SINCE ? SINCE[held as keyof typeof SINCE] : null)
+  const model = titled(setup.reg.family(setup.input.sessionModel) ?? '')
+  // Session routing can put a prompt on a model of which these don't hold.
+  const where = !none && (held === 'managed' || held === 'cache' || held === 'none') ? `on ${model}` : 'here'
+  if (why) return `${is}, but it leaves the effort of your prompts alone ${where}, since ${why}.`
   if (held === 'theirs') return `${is}. You chose the effort of this conversation yourself, so the option leaves it alone until \`/effort auto\` or a new session.`
   if (held === 'low') return `${is}, which acts only above \`${EASED}\` effort.`
   return `${is}. On ${titled(setup.reg.family(setup.input.sessionModel)!)} an ordinary prompt runs at \`${EASED}\` at most, but not while ultracode is on, nor where \`ultrathink\` or a skill sets the effort. Any other has the effort it would have without the option, which is \`${effort}\` there.`
