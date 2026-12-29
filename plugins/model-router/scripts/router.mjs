@@ -3004,12 +3004,13 @@ var choiceIn = (raw) => isDict(raw) ? { choice: { ...raw.by === "person" || raw.
 // hooks/core/notes.ts
 var ROLE_AGENTS = ["scout", "implementer", "verifier", "architect", "reviewer"].map((name) => `model-router:${name}`);
 var PRINCIPLE = "For AI models, clear instructions are the exact key to unlocking their potential.";
+var hasPrinciple = (brief) => typeof brief === "string" && brief.includes(PRINCIPLE);
 var CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to.";
 var ASSUMED = "Report what you assumed where the brief left a choice open.";
-function startNote(agent, verifyGate) {
+function startNote(agent, verifyGate, isTold) {
   if (agent.startsWith("model-router:")) return null;
-  if (agent === "general-purpose" || agent === "claude") return `${PRINCIPLE} ${verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED}`;
-  return agent === "Plan" ? `${PRINCIPLE} ${ASSUMED}` : PRINCIPLE;
+  const does = agent === "general-purpose" || agent === "claude";
+  return [...isTold ? [] : [PRINCIPLE], ...does && verifyGate ? [CHECK] : [], ...does || agent === "Plan" ? [ASSUMED] : []].join(" ") || null;
 }
 var skillsNote = (agent) => agent === "fork" || agent.startsWith("model-router:") ? null : PRINCIPLE;
 var named2 = (value, instead) => isPlain(value) ? value : instead;
@@ -5581,8 +5582,9 @@ function mateType({ mates, sent }, agentId, name) {
   return mates[agentId]?.type ?? (call ? agentOf(call.given) : null);
 }
 var atWork = (was, agentId, type, isWorking) => type === null ? was : { ...was, mates: kept(was.mates, agentId, { type, isWorking }) };
-async function isCalled({ input, agentId }, { sent, book }, name) {
-  const calls = Object.entries(sent).filter(([id, one]) => one.agentId ? one.agentId === agentId : agentOf(one.given) === name && (name === "fork" || Object.hasOwn(book.runs.out, id))).map(([id]) => id);
+var callsOf = ({ sent, book }, agentId, name) => Object.entries(sent).filter(([id, one]) => one.agentId ? one.agentId === agentId : agentOf(one.given) === name && (name === "fork" || Object.hasOwn(book.runs.out, id)));
+async function isCalled({ input, agentId }, session, name) {
+  const calls = callsOf(session, agentId, name).map(([id]) => id);
   const failed2 = calls.length ? failedIn(await logOf(input.transcript_path, 0, TAIL)) : [];
   return calls.some((id) => !failed2.includes(id));
 }
@@ -5597,7 +5599,9 @@ async function agentStarts(hook) {
   if (about && agentId) await store.edit((was) => ({ ...was, book: { ...was.book, runs: started(was.book.runs, agentId, { task: taskOf(name, { description: about.description }) }) } }));
   const isSkills = session.forks && type === null && !isContinued && !await isCalled(hook, session, name);
   if (isSkills) await store.edit((was) => ({ ...was, forks: false, book: { ...was.book, runs: started(was.book.runs, agentId, { task: null }) } }));
-  const note = mode !== "auto" || name === "fork" || isContinued ? null : isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate);
+  const calls = callsOf(session, agentId, type ?? name);
+  const isTold = calls.length > 0 && calls.every(([, one]) => one.isTold);
+  const note = mode !== "auto" || name === "fork" || isContinued ? null : isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate, isTold);
   return note ? { said: [note] } : null;
 }
 var fileOf = ({ input }) => {
@@ -5972,7 +5976,7 @@ async function beforeAgent(hook) {
     if (answer2?.deny !== void 0) return now;
     const { name, model, effort } = toolInput;
     const given2 = { subagent_type: call.agent, name, ...model ? { model } : {}, ...effort ? { effort } : {}, ...markedRedo(toolInput) ? { description: "Redo:" } : {} };
-    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...world.options.cap ? { cap: world.options.cap } : {}, ...answer2?.note ? { note: answer2.note } : {} };
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given: given2, ...world.options.cap ? { cap: world.options.cap } : {}, ...answer2?.note ? { note: answer2.note } : {}, ...hasPrinciple(toolInput.prompt) ? { isTold: true } : {} };
     const runs2 = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) });
     return { ...now, book: { ...now.book, runs: runs2 }, sent: kept(now.sent, id, sent) };
   });

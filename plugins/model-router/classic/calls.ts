@@ -9,7 +9,7 @@ import { ended, failed, isModelError, lastRun, markedAt, marksAt, ran, reported,
 import type { Runs } from '../hooks/core/records'
 import { forkHeld } from '../hooks/core/route'
 import type { Setup } from '../hooks/core/setup'
-import { BRIEFS } from '../hooks/core/notes'
+import { BRIEFS, hasPrinciple } from '../hooks/core/notes'
 import { isDict } from '../hooks/core/text'
 import type { Dict } from '../hooks/core/text'
 import { isUnwarned } from '../hooks/core/work'
@@ -78,7 +78,7 @@ export async function beforeAgent(hook: Hook): Promise<Answer> {
     if (answer?.deny !== undefined) return now
     const { name, model, effort } = toolInput
     const given = { subagent_type: call.agent, name, ...(model ? { model } : {}), ...(effort ? { effort } : {}), ...(markedRedo(toolInput) ? { description: 'Redo:' } : {}) }
-    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given, ...(world.options.cap ? { cap: world.options.cap } : {}), ...(answer?.note ? { note: answer.note } : {}) }
+    const sent = { ...meantOf(setup, route, (updated ?? toolInput).model), was: decision.was, given, ...(world.options.cap ? { cap: world.options.cap } : {}), ...(answer?.note ? { note: answer.note } : {}), ...(hasPrinciple(toolInput.prompt) ? { isTold: true as const } : {}) }
     // The agent's id is known once the call answers; until then its run goes by the call's.
     const runs = isFork(call.agent, call.definition) ? now.book.runs : started(now.book.runs, id, { ...run, task: taskOf(call.agent, toolInput) })
     return { ...now, book: { ...now.book, runs }, sent: kept(now.sent, id, sent) }

@@ -119,6 +119,7 @@ This release gives the pane five looks to choose from, opens it in every new ses
 
 #### Agents, redos and checks
 
+- An agent whose brief already has the sentence "For AI models, clear instructions are the exact key to unlocking their potential." no longer reads it a second time from the plugin, as where your `CLAUDE.md` asks Claude for it in each brief.
 - **An agent file over 1 MiB no longer counts.** Claude Code skips it and runs the next agent of that name, but the mod chose the model and effort by the file it skips.
 - **A linked worktree with a `.claude/agents` folder of its own no longer gets the agents of its main copy.** Claude Code has none of them there, but the mod still chose by their files.
 - **A rule's `level` keeps the exact version that your `CLAUDE_CODE_SUBAGENT_MODEL` names.** With `claude-opus-5-5` there and `complex` in the rule, the agent ran on the family's usual version instead. A `[1m]` at the end of the name was lost the same way.

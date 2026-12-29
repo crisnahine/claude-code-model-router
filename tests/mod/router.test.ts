@@ -3059,6 +3059,16 @@ test('the agent that a skill runs in, which no spawn tells of, reads the princip
   assert.equal(after, undefined, 'one at work before a reload of the mod')
 })
 
+test('an agent whose brief has the principle already reads it once, and the rest of its start note as ever', async () => {
+  const { agent } = await play()
+  const sentFor = async (subagent_type: string, prompt: string) => (await agent({ subagent_type, prompt })).sent.prompt
+  const brief = `Look at a.ts. "${PRINCIPLE}"`
+  assert.equal(await sentFor('Explore', brief), brief)
+  const told = await sentFor('general-purpose', brief)
+  assert.equal(told, (await sentFor('general-purpose', 'Go.')).replace(`Go.\n\n${PRINCIPLE} `, `${brief}\n\n`))
+  assert.match(told, /Report what you assumed where the brief left a choice open\.$/)
+})
+
 test('what a brief needs is told once, with the first agent or workflow, and again after a compaction', async () => {
   const s = await play()
   const told = async () => (await s.agent({})).context.filter((line: string) => line === BRIEFS).length

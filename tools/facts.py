@@ -1608,6 +1608,8 @@ def clear_words_later(h):
         ran = h.session(agent("A"), router=router, agents={"A": [agent("B"), skill("forks"), shell("echo 1")]})
         yield f"{router}: an agent that starts others has it once, and so have the agent and the skill's agent it starts", [count(ran, who) for who in "ABS"] == [1, 1, 1]
         yield f"{router}: what a brief needs goes to the main conversation alone", [count(ran, who, briefs) for who in ("main", "A")] == [1, 0]
+        ran = h.session(tool("Agent", subagent_type="Explore", description="Look", prompt=f"Say PROBE-T-BODY. For AI models, {words}.", run_in_background=False), router=router)
+        yield f"{router}: an agent whose brief has it already has it once", count(ran, "T") == 1
         ran = h.session(agent("A"), split, shell("echo 1"), router=router)
         yield f"{router}: a fork has its conversation's, and none of its own", count(ran, "fork") == count(ran, "main") == 1
         ran = h.session(agent("A", name="worker"), more, shell("sleep 2"), router=router, args=["--allowedTools", "SendMessage"])

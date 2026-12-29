@@ -80,7 +80,7 @@ What the project's own words mean, as these pages use them.
 
 **Shell guard**: the script that keeps to the limits where neither the mod nor Node.js runs, or where the router fails. It routes nothing. It refuses a call it can't tell is inside, and stops an agent that runs above the cap.
 
-**Start note**: what the router adds for an agent as it starts. It opens with one sentence on clear instructions. An agent of the type `general-purpose` or `claude` also reads what counts as a real check. Those two and `Plan` are asked to report what they assumed. A fork gets none, nor do the plugin's own five agents, which have the sentence in their files.
+**Start note**: what the router adds for an agent as it starts. It opens with one sentence on clear instructions, unless the brief has that already. An agent of the type `general-purpose` or `claude` also reads what counts as a real check. Those two and `Plan` are asked to report what they assumed. A fork gets none, nor do the plugin's own five agents, which have the sentence in their files.
 
 **Step guard**: the part of the mod that holds each request of a running agent to the limits, whatever started the agent. Where mods are blocked, a settings hook stops an agent outside them at its next tool call instead.
 

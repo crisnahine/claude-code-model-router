@@ -25,16 +25,17 @@ const setup = (options: object = {}, env: Record<string, string> = {}, { sources
 
 test('every agent starts with the principle, and one that does any task is told what a real check is and to say what it assumed', () => {
   assert.equal(PRINCIPLE, 'For AI models, clear instructions are the exact key to unlocking their potential.')
-  const said = startNote('general-purpose', true)!
+  const said = startNote('general-purpose', true, false)!
   assert.match(said, /^For AI models, clear instructions are the exact key to unlocking their potential\. Code you change is done only once a real check of it has run and passed: .*, not a build or a syntax check alone\. If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done\. /)
   assert.match(said, / Install packages only where the brief or the project's instructions say to\. Report what you assumed where the brief left a choice open\.$/)
   assert.ok(said.length <= 545, `${said.length} characters, in each such agent's context`)
   assert.doesNotMatch(said, /\bskills?\b/i, 'a brief that asks for one is taken by that word')
-  assert.equal(startNote('general-purpose', false), `${PRINCIPLE} Report what you assumed where the brief left a choice open.`)
-  assert.equal(startNote('claude', true), said, 'the other built-in that does any task')
-  for (const gate of [true, false]) assert.equal(startNote('Plan', gate), `${PRINCIPLE} Report what you assumed where the brief left a choice open.`, 'one that plans and changes no file')
-  assert.deepEqual(['Explore', 'code-writer', 'other-plugin:scout', ''].map(agent => startNote(agent, true)), Array(4).fill(PRINCIPLE), 'whose own file says what it is for')
-  assert.deepEqual([startNote('model-router:scout', true), skillsNote('model-router:scout'), skillsNote('fork')], [null, null, null], 'whose file has it, or its conversation')
+  assert.equal(startNote('general-purpose', false, false), `${PRINCIPLE} Report what you assumed where the brief left a choice open.`)
+  assert.equal(startNote('claude', true, false), said, 'the other built-in that does any task')
+  for (const gate of [true, false]) assert.equal(startNote('Plan', gate, false), `${PRINCIPLE} Report what you assumed where the brief left a choice open.`, 'one that plans and changes no file')
+  assert.deepEqual(['Explore', 'code-writer', 'other-plugin:scout', ''].map(agent => startNote(agent, true, false)), Array(4).fill(PRINCIPLE), 'whose own file says what it is for')
+  assert.deepEqual([startNote('model-router:scout', true, false), skillsNote('model-router:scout'), skillsNote('fork')], [null, null, null], 'whose file has it, or its conversation')
+  assert.deepEqual(['general-purpose', 'Plan', 'Explore', 'model-router:scout'].map(agent => startNote(agent, true, true)), [said.slice(PRINCIPLE.length + 1), 'Report what you assumed where the brief left a choice open.', null, null], 'whose brief has it')
   assert.equal(skillsNote('general-purpose'), PRINCIPLE, 'one that a skill runs in, whose brief is the skill\'s own text')
 })
 

@@ -7,7 +7,7 @@ import type { Call, Routed } from '../core/call'
 import { bare, inPlanMode } from '../core/ids'
 import { asksIn, startsLean, together } from '../core/lean'
 import type { Asks } from '../core/lean'
-import { ROLE_AGENTS, skillsNote, startNote } from '../core/notes'
+import { hasPrinciple, ROLE_AGENTS, skillsNote, startNote } from '../core/notes'
 import { stageLeast } from '../core/pick'
 import { lastRun, started } from '../core/records'
 import { Setup } from '../core/setup'
@@ -186,7 +186,7 @@ export async function spawn($: EngineInterface, live: Live, desk: Desk, e: Agent
   if (answer?.deny !== undefined) return { deny: answer.deny }
 
   const model = answer?.dropModel ? undefined : answer?.model ?? e.model
-  const said = startNote(call.agent, world.options.verifyGate)
+  const said = startNote(call.agent, world.options.verifyGate, hasPrinciple(e.prompt))
   const prompt = said ? `${e.prompt}\n\n${said}` : e.prompt
   const want = wantOf(setup, routed)
   const run = runOf(setup, routed)

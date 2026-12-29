@@ -3055,6 +3055,21 @@ test('the first prompt tells the person what a session\'s start would, and that 
   assert.match((await m.send('prompt', { prompt: 'x', session_id: 's4' }))!.systemMessage, /mod isn't loaded/, 'told while the clock was ahead')
 })
 
+test('an agent whose brief has the principle already reads it once, unless one of its type without it waits to start too', async () => {
+  const m = machine()
+  const calls = (tool_use_id: string, prompt: string, subagent_type: string) => m.agent({ subagent_type, prompt }, { tool_use_id })
+  const starts = (agent_id: string, agent_type: string) => m.said('started', { agent_id, agent_type })
+  const brief = `Look at a.ts. "${PRINCIPLE}"`
+  await calls('t1', brief, 'general-purpose')
+  const said = await starts('a1', 'general-purpose')
+  assert.ok(!said.includes(PRINCIPLE) && /^Code you change .* Report what you assumed where the brief left a choice open\.$/.test(said), said)
+  await calls('t2', brief, 'Explore')
+  assert.equal(await starts('a2', 'Explore'), '', 'which reads nothing else')
+  await calls('t3', 'Look.', 'Explore')
+  assert.equal(await starts('a3', 'Explore'), PRINCIPLE, 'nothing tells which of the two calls it is of')
+  assert.ok(!JSON.stringify(m.session()).includes('a.ts'), 'no brief goes on record')
+})
+
 test('the agent a skill runs in reads the principle beside the skill\'s own text, and one that Claude calls the whole start note', async () => {
   const m = machine({ files: { 'repo/.claude/skills/own/SKILL.md': '---\ndescription: x\ncontext: fork\n---\nGo.\n', 'repo/.claude/skills/plain/SKILL.md': '---\ndescription: x\n---\nGo.\n' } })
   const starts = async (id: string): Promise<boolean> => {

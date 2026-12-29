@@ -13,19 +13,22 @@ export type Around = Omit<Call, 'agent' | 'toolInput' | 'definition' | 'kind' | 
 /** The plugin's five agents, by the names that Claude Code starts them under. */
 export const ROLE_AGENTS: readonly string[] = ['scout', 'implementer', 'verifier', 'architect', 'reviewer'].map(name => `model-router:${name}`)
 
-/** The sentence that every text for an agent has, by the owner's decision: each agent's file, the skill, the start note and what the main conversation reads of briefs. */
+/** The sentence that every text an agent works by has once, by the owner's decision, and so has what the main conversation reads of briefs. */
 export const PRINCIPLE = 'For AI models, clear instructions are the exact key to unlocking their potential.'
+/** Whether a brief has it already, as where the person's own rules ask Claude for it. */
+export const hasPrinciple = (brief: unknown): boolean => typeof brief === 'string' && brief.includes(PRINCIPLE)
 
 const CHECK = "Code you change is done only once a real check of it has run and passed: the project's tests or type checker, or the changed command itself, not a build or a syntax check alone. "
   + "If no such check can run, report which one and why, with the command that installs what is missing, and don't call the change done. Install packages only where the brief or the project's instructions say to."
 const ASSUMED = 'Report what you assumed where the brief left a choice open.'
 
 /** What an agent is told as it starts, the principle first: Claude Code's two types that do any task also what a real check is and to say what they assumed, and Plan
- *  the latter alone, since it has no tool that edits a file. The file of any other says what that one is for. The plugin's own agents have it all in their files. */
-export function startNote(agent: string, verifyGate: boolean): string | null {
+ *  the latter alone, since it has no tool that edits a file. The file of any other says what that one is for. The plugin's own agents have it all in their files.
+ *  `isTold`: its brief has the principle. */
+export function startNote(agent: string, verifyGate: boolean, isTold: boolean): string | null {
   if (agent.startsWith('model-router:')) return null
-  if (agent === 'general-purpose' || agent === 'claude') return `${PRINCIPLE} ${verifyGate ? `${CHECK} ${ASSUMED}` : ASSUMED}`
-  return agent === 'Plan' ? `${PRINCIPLE} ${ASSUMED}` : PRINCIPLE
+  const does = agent === 'general-purpose' || agent === 'claude'
+  return [...(isTold ? [] : [PRINCIPLE]), ...(does && verifyGate ? [CHECK] : []), ...(does || agent === 'Plan' ? [ASSUMED] : [])].join(' ') || null
 }
 /** The same for the agent that a skill runs in: its brief is the skill's own text, which says what to check and report. */
 export const skillsNote = (agent: string): string | null => (agent === 'fork' || agent.startsWith('model-router:') ? null : PRINCIPLE)

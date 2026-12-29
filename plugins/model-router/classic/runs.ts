@@ -28,7 +28,7 @@ import type { Place } from './machine'
 import { look, under as asOn } from './scene'
 import type { Answer, Hook, Look } from './scene'
 import { kept } from './store'
-import type { Away, End, Session } from './store'
+import type { Away, End, Sent, Session } from './store'
 
 const READS = /^(?:\s*$|\s*(?:cat|head|tail|ls|pwd|wc|grep|rg|git\s+(?:status|diff|log|show))\b[^>;&|`$]*$)/ // a row of a command that surely changes nothing
 const MOST = 200 // changed files of one run that are kept
@@ -50,9 +50,12 @@ function mateType({ mates, sent }: Session, agentId: string | null, name: string
 const atWork = (was: Session, agentId: string, type: string | null, isWorking: boolean): Session =>
   (type === null ? was : { ...was, mates: kept(was.mates, agentId, { type, isWorking }) })
 
-/** Whether the agent of this type that starts can be one that an Agent call waits for. No hook tells of a call that another one refused. */
-async function isCalled({ input, agentId }: Hook, { sent, book }: Session, name: string): Promise<boolean> {
-  const calls = Object.entries(sent).filter(([id, one]) => (one.agentId ? one.agentId === agentId : agentOf(one.given) === name && (name === 'fork' || Object.hasOwn(book.runs.out, id)))).map(([id]) => id)
+/** The calls that an agent of this type can be the one of as it starts. */
+const callsOf = ({ sent, book }: Session, agentId: string | null, name: string): [string, Sent][] =>
+  Object.entries(sent).filter(([id, one]) => (one.agentId ? one.agentId === agentId : agentOf(one.given) === name && (name === 'fork' || Object.hasOwn(book.runs.out, id))))
+/** Whether one of them waits for it. No hook tells of a call that another one refused. */
+async function isCalled({ input, agentId }: Hook, session: Session, name: string): Promise<boolean> {
+  const calls = callsOf(session, agentId, name).map(([id]) => id)
   const failed = calls.length ? failedIn(await logOf(input.transcript_path, 0, TAIL)) : []
   return calls.some(id => !failed.includes(id))
 }
@@ -71,7 +74,10 @@ export async function agentStarts(hook: Hook): Promise<Answer> {
   // where nothing tells of its end, `Stop` looks for its work.
   const isSkills = session.forks && type === null && !isContinued && !await isCalled(hook, session, name)
   if (isSkills) await store.edit(was => ({ ...was, forks: false, book: { ...was.book, runs: started(was.book.runs, agentId!, { task: null }) } }))
-  const note = mode !== 'auto' || name === 'fork' || isContinued ? null : isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate)
+  // Where several wait, nothing tells which one this is.
+  const calls = callsOf(session, agentId, type ?? name)
+  const isTold = calls.length > 0 && calls.every(([, one]) => one.isTold)
+  const note = mode !== 'auto' || name === 'fork' || isContinued ? null : isSkills ? skillsNote(name) : startNote(type ?? name, verifyGate, isTold)
   return note ? { said: [note] } : null
 }
 

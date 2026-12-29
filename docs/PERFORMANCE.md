@@ -142,7 +142,7 @@ A guide that `/model`, an install or an update changed stands under the list of 
 | The plugin's five agents: names, descriptions and tools | with the list of agents | 948 |
 | The [guide](GLOSSARY.md#the-plugin) for choosing a model | under the list of agents. Without the mod, as a note at the first prompt and after a compaction | 1,713, or 1,378 to 1,745 under `max_tier` |
 | The line on scripts | in the `Workflow` tool's description (mod, only where your organization manages Claude Code) | 103 |
-| Start note, read by the agent | as an agent starts | 527 for `general-purpose` and `claude` (141 with `verify_gate` off), 141 for `Plan`, 81 for any other but the plugin's own five and forks |
+| Start note, read by the agent | as an agent starts | 527 for `general-purpose` and `claude` (141 with `verify_gate` off), 141 for `Plan`, 81 for any other but the plugin's own five and forks. A brief that has the sentence on clear instructions already saves those 81 |
 | What a brief needs | once in a conversation, and again after a compaction, beside the answer to its first agent or workflow | 262 |
 | Ask for a check | once for each batch of code an agent changed and nothing checked, before the turn ends | 522, or 707 where nobody watches, as in `claude -p` (not in the script) |
 | No check has passed | once for each batch, beside the agent's report | 161 |
