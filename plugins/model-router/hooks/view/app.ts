@@ -101,7 +101,7 @@ const OPENED = 100 // the cards of an open group
 function cards(kit: Kit, shown: Shown, surface: Surface, columns: number, isLow: boolean): RenderElement {
   const { acts, unfolded, open, gone = [], now } = shown
   const { working, trouble, ended, groups } = listOf(shown, isLow ? FEW : mostOf(shown))
-  const calm = working.length > LIVELY ? still(kit) : kit
+  const calm = working.filter(({ status }) => stateOf(status) === 'working').length > LIVELY ? still(kit) : kit
   const draw = (agent: Agent): RenderElement => {
     const { appRow } = shown.look
     const card = appRow && columns >= NARROW ? agentRow(kit, agent, shown, columns, appRow) : agentCard(calm, agent, shown, columns, isLow)

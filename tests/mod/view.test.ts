@@ -898,11 +898,12 @@ test('in an app nothing moves for a person who asked Claude Code for less motion
 })
 
 test('with more than eight agents at work in an app the marks of their cards stand still, since each takes the processor all the time', () => {
-  const marks = (count: number): number => {
-    const agents = Array.from({ length: count }, (_, at) => ({ ...WORKING, id: `w${at}` }))
+  const marks = (count: number, waiting = 0): number => {
+    const agents = Array.from({ length: count + waiting }, (_, at) => ({ ...WORKING, id: `w${at}`, ...(at < count ? {} : { status: 'idle' }) }))
     return all(appPane(kit(), shown({ manner: 'app', board: { ...BOARD, agents } }), 'vscode', 52), 'Box').filter(({ props }) => String(props.key).startsWith('card-')).filter(card => moves(card).length).length
   }
-  assert.deepEqual([1, 8, 9, 45].map(marks), [1, 8, 0, 0])
+  assert.deepEqual([1, 8, 9, 45].map(count => marks(count)), [1, 8, 0, 0])
+  assert.equal(marks(1, 8), 1, 'one that waits takes nothing')
 })
 
 test('the button of an app that turns routing off stays where it is pressed, so a second press turns it on again', () => {
