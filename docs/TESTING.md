@@ -94,23 +94,23 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Those of 0.3.3, on 2026-12-28. CI ran at `2ef8c403`, on the plugin that is released. All of these gates pass. At that commit two jobs still fell short. On Windows a test that measures time failed, since it measured too briefly for a busy machine. For the probes on 2.1.355 GitHub had no Mac. The test has been mended, and both passed in CI on the release itself.
+Those of 0.4.0, on 2026-12-29. CI ran at `9b60af83`, on the plugin that is released. All of these gates pass.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 813. All run on macOS and all but one on Linux. On Windows 255 pass, and the others don't run there |
-| Mod tests | 1,335. All run on macOS, all but one on Linux and all but 17 on Windows. On Linux also with Node.js 24 |
+| Unit tests | 862. All run on macOS and all but three on Linux. On Windows 273 pass, and the others don't run there |
+| Mod tests | 1,715. All run on macOS, all but one on Linux and all but 19 on Windows. On Linux also with Node.js 24 |
 | Bundle, type check, benchmarks page | Pass |
-| Plugin validate, render tests | Pass, with 8 of 8 render tests, on 2.1.358 |
-| Live probe | 58 of 58 checks pass on macOS, Linux and Windows, on 2.1.358 and on 2.1.355 |
-| Skill probe | 31 of 31 pass there too, and on Node.js 18.0.0 |
+| Plugin validate, render tests | Pass, with 16 of 16 render tests, on 2.1.358 |
+| Live probe | 38 of 38 checks pass on macOS, Linux and Windows, on 2.1.358 and on 2.1.355 |
+| Skill probe | 32 of 32 pass there too, and on Node.js 18.0.0 |
 | Live check, scripted | 5 of 5 pass there too |
-| Facts | 77 of 77 hold on 2.1.358. Nobody has run them on 2.1.355 for 0.3.3 |
+| Facts | 92 of 92 hold on 2.1.358 and on 2.1.355 |
 
-These run on a real model or by hand. All three last ran at `654d1144`, on 2.1.358, so not on 0.3.3. In the evals its new default does nothing, but an agent reads one sentence more and Claude is told what a brief needs:
+These run on a real model or by hand. The first two ran at `5cdde130`, on 2.1.358. How a call is routed and what Claude reads of agents are the same since. The apps were gone through before the last changes, and none of those touches what they show:
 
 | Gate | Result |
 | :- | :- |
-| Live evals | 17 of 17 cases pass, one run each. With the guide where it stands now, the six `route-*` cases passed all of 36 runs |
+| Live evals | 17 of 17 cases pass, one run each |
 | Live check on a real model | Passes on Haiku and on Opus |
-| In a terminal and in the apps | What a person sees and presses, gone through by script. In a terminal 28 of 28 parts pass, in VS Code 33 of 33 and in the desktop app 22 of 22. `auto` wasn't tried in the desktop app, where it needs an account |
+| In a terminal and in the apps | What a person sees and presses, gone through by script, in all five looks. In a terminal 28 of 28 parts pass, in VS Code 50 of 50 checks and in the desktop app the pane of a new session, five agents at work, each look and the one a new session keeps. `auto` wasn't tried in the desktop app, where it needs an account |
