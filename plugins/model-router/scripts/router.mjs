@@ -4802,6 +4802,7 @@ function heard({ commands, at }, rows) {
   return { rest: rows.filter((_, n) => bare2[n] && !own2.has(bare2[n])), says };
 }
 var LEFT_OUT = /^(?:#|\u2139) (?:skipped|todo) [1-9]/m;
+var WAYS = 50;
 function waysOf({ commands, at }) {
   const isAway = commands.slice(at).some((command) => command.isAway);
   const ways = [[]];
@@ -4815,13 +4816,15 @@ function waysOf({ commands, at }) {
     if (isNew) {
       isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
       [isAfter, isForAll] = [!isIn, false];
-      if (isIn) ways.push([]);
+      if (isIn && ways.length < WAYS) ways.push([]);
     } else if (then === "|") {
       isIn ||= depth < level;
       isForAll ||= depth < (commands[n - 2]?.depth ?? 0);
     }
     level = isNew && isIn ? commands[n].depth ?? depth : Math.min(level, depth);
-    if (isIn && !isEcho) for (const way of isForAll ? ways : ways.slice(-1)) way.push({ line: words2.join(" "), isAfter });
+    if (!isIn || isEcho) continue;
+    const step2 = { line: words2.join(" "), isAfter };
+    for (const way of isForAll ? ways : ways.slice(-1)) way.push(step2);
   }
   return ways;
 }

@@ -721,6 +721,7 @@ test('a long or odd command gets an answer at once', () => {
     const text = `${piece.repeat(3_000)}npm test | tail`
     quick(text, () => verdictOf(text, '3 passed'))
   }
+  for (const line of [`npm test > o; (${'tail o; '.repeat(8_000)}ls) ${'| cat '.repeat(8_000)}`, `npm test > o; ${'(tail o; tail o) | cat; '.repeat(5_000)}`]) quick(line, () => verdictOf(line, '3 passed'))
   for (const piece of ['s/a/b/ ', 's/a/b/;', 's', '; ', ' ', '\\', '-e ']) quick(piece.repeat(20_000), () => isOpen(`npm test | sed '${piece.repeat(20_000)}' | grep fail`, '3 passed'))
   const piped = checkOf('npm test | tail; echo exit=$?')
   const [made, odd] = ['make: a is up to date is up to date is up to date\n', 'x']
