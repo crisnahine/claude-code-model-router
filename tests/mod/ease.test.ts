@@ -209,6 +209,11 @@ test('a level typed with /effort stands, at a terminal, in -p, after /clear and 
     await s.types('auto', null)
     assert.equal(await s.says('sonnet: list it'), 'medium', 'given back')
     assert.equal(s.asked.length, 2)
+    // Of the picker of a bare /effort, whose answer no event brings under Claude Code's guard.
+    await s.types('')
+    assert.equal(await s.says('sonnet: list it'), 'medium', 'closed with no level')
+    await s.types('', said('xhigh'))
+    assert.equal(await s.says('sonnet: list it'), 'xhigh', 'picked')
   }
   // A new process has only the rows.
   const next = await talk()
