@@ -489,6 +489,8 @@ test('/model-router says what the option does with the next prompt, and why wher
   for (const [from, to] of [[OPUS, FABLE], [FABLE, OPUS]]) await back.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'sdk', requested_model: to, from_model: from, to_model: to }, async () => ({}))
   assert.notEqual(await back.line(), theirs)
   assert.equal(await back.says('sonnet: more'), 'medium')
+  // What the sorting took shows in the usage, also where session routing never acted.
+  assert.match((await back.fire('command.run', { command: 'model-router', args: 'usage' })).text, /^\*\*Your conversations over the last 7 days\*\* \(the record starts [\d-]+\)\n\nTheir prompts were sorted by 2 requests, with \d+ tokens on claude-sonnet-5-6\.\n\nThe session's own cost/)
   // The answer changes nothing of what the next prompt gets.
   const s = await talk()
   await s.fire('command.run', { command: 'model-router', args: '' })

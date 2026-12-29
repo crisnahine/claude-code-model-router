@@ -160,11 +160,11 @@ const [ALL_ROWS, TOP] = [12, 10] // of more agents than the first, so many have 
 export function usageText(days: number, since: string | null, day: Day): string {
   const { agents, redos, models, failed_runs: failed, model_errors: errors, main, sorting, spend } = usageData(days, since, day)
   const [span, over] = days === 1 ? ['today', 'today'] : [`in the last ${days} days`, `over the last ${days} days`]
-  if (!agents.length && !main.length) return `No activity recorded ${span}.`
+  if (!agents.length && !main.length && !sorting.length) return `No activity recorded ${span}.`
   const count = (some: number): string => some.toLocaleString('en-US')
   const record = since ? ` (the record starts ${since})` : ''
-  const own = !main.length ? [] : [`**Your conversations ${over}** with Session routing on${agents.length ? '' : record}`, '', '| Model | Requests | Tokens |', '| :- | -: | -: |',
-    ...main.map(m => `| ${m.model} | ${count(m.requests)} | ${count(m.tokens)} |`), ...sorting.flatMap(m => ['', `Their prompts were sorted by ${m.requests === 1 ? '1 request' : `${count(m.requests)} requests`}, with ${count(m.tokens)} tokens on ${m.model}.`])]
+  const own = !main.length && !sorting.length ? [] : [`**Your conversations ${over}**${main.length ? ' with Session routing on' : ''}${agents.length ? '' : record}`,
+    ...(main.length ? ['', '| Model | Requests | Tokens |', '| :- | -: | -: |', ...main.map(m => `| ${m.model} | ${count(m.requests)} | ${count(m.tokens)} |`)] : []), ...sorting.flatMap(m => ['', `Their prompts were sorted by ${m.requests === 1 ? '1 request' : `${count(m.requests)} requests`}, with ${count(m.tokens)} tokens on ${m.model}.`])]
   const session = ['', "The session's own cost and plan usage are in /usage."]
   if (!agents.length) return [...own, ...session].join('\n')
   const [spent, unpriced] = [new Map(spend.rows.map(row => [row.agent, row.usd - (row.other_rates_usd ?? 0)])), new Set(day.noPrice)]
