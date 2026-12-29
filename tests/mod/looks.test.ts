@@ -309,6 +309,16 @@ test('each look draws none to 500 agents in each size, whole, in its room and th
   }
 })
 
+test('each picture for an app stays as small as Claude Code takes one, whatever the look and the number of agents', () => {
+  for (const look of Object.values(LOOKS)) for (const [count, working] of [[45, 45], [500, 20], [2000, 40]] as const) {
+    const { board, gone } = session(count, working)
+    for (const surface of ['desktop', 'vscode'] as const) for (const columns of [20, 60, 240, 480]) {
+      const sizes = all(appPane(kit(), shown(look, { board, gone, manner: 'app' }), surface, columns), 'Svg').map(({ props }) => String(props.source).length)
+      assert.ok(sizes.length && Math.max(...sizes) < 131_072, `${look.name}, ${count} agents, ${surface} ${columns}: ${Math.max(...sizes)}`)
+    }
+  }
+})
+
 test('a pane with rows to spare says what all agents cost, whatever the look', () => {
   const { board } = session(5, 2)
   const long = { ...board, agents: board.agents.map((one, at) => ({ ...one, name: `${one.name}, with a name that takes two lines`, status: ['completed', 'failed', 'killed'][at] ?? one.status })) }
