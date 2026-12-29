@@ -76,9 +76,17 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   const uuids = new Map<Input, string>() // of the conversation's rows, which Claude Code tells only where it is asked for so many (seen live on 2.1.355 and 2.1.358)
   const idOf = (row: Input): string => uuids.get(row) ?? uuids.set(row, `row-${uuids.size}`).get(row)!
-  // What each agent's run is at. Claude Code sends all its requests at the effort of the first, whatever they ask for, but on Opus 4.8, and until the
-  // agent runs a skill that sets another (seen live on 2.1.358).
+  // What each agent's run is at, and under '' the main conversation's turn. Claude Code sends all its requests at the effort of the first that got an answer,
+  // whatever they ask for, until something new is said to it or a classifier stops an answer (tools/facts.py, run-effort and turn-effort).
   const underWay = new Map<string, { index: number; effort: string; isOpen: boolean }>()
+  /** Whether it does so on `name`, as that stands before `modelOverrides`: an older model gets the effort of each request, and so does one whose name says no version. */
+  const holds = (name: string): boolean => {
+    const id = USUAL_IDS[name] && (world.variables[`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`] ?? USUAL_IDS[name])
+    const [, family, major, minor = 0] = /(haiku|sonnet|opus|fable)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id ?? name) ?? []
+    return !world.variables.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS && Number(major) * 100 + Number(minor) >= (family === 'fable' ? 501 : 505)
+  }
+  /** Something new is said to the one at work, the main conversation or an agent: the effort of its next request counts. */
+  const says = (agentId = ''): void => { const at = underWay.get(agentId); if (at) at.isOpen = true }
   const ranAt = new Map<string, { model: string; effort: string }>() // each agent's last request: the model the agents it starts take, where nothing else says. Their effort is what was set for it, else the session's (tools/facts.py, handed-effort)
   /** The model that a request for `name` goes out on, by which its answer and the list of agents name it: `modelOverrides` moves an ID by one entry. An
    *  alias stands for what its variable names, else for what the entry of its usual ID gives (tools/facts.py, answer-names). */
@@ -174,7 +182,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
    *  its `.catch` is asked. */
   const fire = async <E extends EventName>(event: E, fields: Fields<E>, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
     const e: Input = fields
-    if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
+    if (event === 'turn.start') underWay.set(e.agentId ?? '', { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)
     let [answer, isCaught] = [undefined as Promise<any> | undefined, false]
@@ -215,18 +223,20 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       const reply = async function* () { const done = await answer(e); yield { kind: 'engine' }; end(done); return done }
       return Object.assign(reply(), { result })
     }
-    const at = underWay.get(e.agentId)
+    const at = underWay.get(e.agentId ?? '')
     const answer = async (e: Input): Promise<Input> => {
       const [row, since] = [e.agentId === undefined ? undefined : engine.agents.find(({ id }) => id === e.agentId), Date.now()]
       await waits()
       const asks = e.model !== event.model && e.effort === event.effort ? engine.efforts[e.model] ?? e.effort : e.effort
-      const effort = at && !at.isOpen && !e.model.includes('opus-4-8') ? at.effort : asks
-      if (at) Object.assign(at, { effort, isOpen: false })
+      const isHeld = holds(e.model)
+      const effort = at && !at.isOpen && isHeld ? at.effort : asks
       sent = { ...e, effort }
       went.push(e.model)
       if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: wired(e.model), effort } }) // listed once the reply begins, its own model too where a hook moved the request
       if (e.agentId !== undefined) ranAt.set(e.agentId, { model: e.model, effort })
-      return { answer: 'ok', stopReason: 'end_turn', usage: { model: wired(e.model), input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
+      const done: Input = { answer: 'ok', stopReason: 'end_turn', usage: { model: wired(e.model), input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
+      if (at && isHeld && done.usage !== null) Object.assign(at, { effort, isOpen: done.stopReason === 'refusal' })
+      return done
     }
     const hook = hooks.get('turn.step')![0]!
     let [first, isCaught] = [undefined as ReturnType<typeof run> | undefined, false]
@@ -378,6 +388,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     if (Array.isArray(rows)) rows.push({ role: 'user', text: `<system-reminder>\n${text}\n</system-reminder>`, isBeside: true })
   }
   const prompt = async (text: string, { kind = 'composer', drop = false, ...e }: Input = {}): Promise<string[]> => {
+    says()
     const done = await fire('prompt.submit', { text, wait: false, origin: { kind }, ...e }, async sent => (drop ? { drop: 'no', kept: sent.context } : sent))
     const said = done.context ?? done.kept ?? []
     if (!drop && e.turnId === undefined && said.length) beside(said.join('\n'))
@@ -405,8 +416,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   }
   /** Claude Code loads a skill, whose file says `frontmatter` above its text. Its guard keeps that from the mod. */
   const loads = async (skill: string, frontmatter: Input = {}, more: Input = {}): Promise<Input> => {
-    const run = underWay.get(caller.getStore() ?? '')
-    if (run && frontmatter.effort && frontmatter.context !== 'fork') run.isOpen = true
+    if (frontmatter.context !== 'fork') says(caller.getStore())
     return engine.guard ? { text: 'Work.' } : fire('skill.prompt', { skill, text: 'Work.', frontmatter, source: 'projectSettings', ...more }, async () => ({ text: 'Work.' }))
   }
   /** The text of the turn that a typed skill starts. */
@@ -440,5 +450,5 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
 
   load()
   if (begin) await starts()
-  return { ...world, rest, engine, isolate, seen, state, closes, load, starts, reload, clear, branch, resume, rewind, fire, step, tool, agent, prompt, turn, picks, loads, typed, resumes, described, attached, listed, unguarded, book, day }
+  return { ...world, rest, engine, isolate, seen, state, closes, load, starts, reload, clear, branch, resume, rewind, fire, step, tool, agent, prompt, turn, picks, loads, sendsOn: says, typed, resumes, described, attached, listed, unguarded, book, day }
 }

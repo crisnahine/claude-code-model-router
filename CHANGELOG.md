@@ -4,6 +4,11 @@
 
 # Changelog
 
+## Unreleased
+
+- **The guide now says rightly when a new effort counts.** From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code keeps an effort until something new is said to Claude, such as your next message. So with `session_routing`, a prompt that plan mode brings back to your session's model can stay at the lower effort until then. The guide said that your own came back at once, and that only Opus 4.8 takes a new effort earlier. Every older model does.
+- The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
+
 ## 0.4.0 - 2026-12-29
 
 This release gives the pane five looks to choose from, opens it in every new session and keeps it readable after many agents. `/config` has six options in place of nine. The release also closes ways past `max_tier` and `min_tier`, and mends faults in the checks, the redos and your own conversation.

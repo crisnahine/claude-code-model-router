@@ -105,8 +105,8 @@ class Endpoint(LocalEndpoint):
         model, who = unquote((cloud or vertex)[1]) if cloud or vertex else body["model"], who_asks(body)
         back = results(body)
         number = self.noted(who, body, model=model, tools={one["name"]: str(one.get("description")) for one in body.get("tools", [])})
-        if who == "main" and script.get("picked"):
-            script["picked"].wait(SESSION_TIMEOUT)
+        if who == "main" and script.get("sent"):
+            script["sent"].wait(SESSION_TIMEOUT)
         if any(name in model for name in script.get("gone", ()) if who != "sorter") or any(name in (f"main {model}" if who == "main" else model) for name in script["fails"] if who != "main" or name.startswith("main ")):
             return self.send(json.dumps({"type": "error", "error": {"type": "not_found_error", "message": f"model: {model}"}}).encode(), "application/json", 404)
         if who == "main" and any(name in model for name in script.get("stops", ())):
@@ -232,19 +232,19 @@ class Home:
         return [[(row["who"], row["model"]) for row in turn.rows if row["who"] in ("main", "sorter")] for turn in ran.turns]
 
     def chat(self, *prompts: str, sorts: dict, calls: tuple = (), agents: dict | None = None, fails: tuple = (), gone: tuple = (), stops: tuple = (), half: dict | None = None,
-             picks: str | None = None, managed: dict | None = None) -> list:
+             sends: dict | None = None, managed: dict | None = None) -> list:
         """One session with the mod and session_routing on that gets each prompt once the one before it was answered, and what each led to: its requests
-        and the result Claude Code gives. `sorts` has the small model's answer to a prompt by a word in it. An answer that is stopped has `half` in it. `picks` is
-        the model that an app sets while the first request has no answer yet."""
-        picked = threading.Event()
-        script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills={}, gone=gone, sorts=sorts, stops=stops, half=half, picked=picks and picked)
+        and the result Claude Code gives. `sorts` has the small model's answer to a prompt by a word in it. An answer that is stopped has `half` in it. `sends` is
+        what an app asks of the session while the first request has no answer yet."""
+        sent = threading.Event()
+        script.update(calls={"main": list(calls), **(agents or {})}, fails=fails, fills={}, gone=gone, sorts=sorts, stops=stops, half=half, sent=sends and sent)
 
         def meanwhile(live) -> None:
-            if picks and not picked.is_set():
+            if sends and not sent.is_set():
                 live.waits(lambda: any(row["who"] == "main" for row in seen))
-                live.tells(json.dumps({"type": "control_request", "request_id": "pick", "request": {"subtype": "set_model", "model": picks}}) + "\n")
+                live.tells(json.dumps({"type": "control_request", "request_id": "sends", "request": sends}) + "\n")
                 live.waits(lambda: b'"control_response"' in live.said)
-                picked.set()
+                sent.set()
         argv = [self.claude, "-p", "--permission-mode", "dontAsk", "--allowedTools", "Agent", "Bash", "--plugin-dir", PLUGIN,
                 "--settings", json.dumps({"model": "opus", **router_options({"session_routing": "always"})}), *(["--managed-settings", json.dumps(managed)] if managed else [])]
         return self.shown(several_prompts(argv, SESSION_TIMEOUT, prompts, meanwhile, cwd=self.work, env=session_env(self.folder, self.config, self.given))).turns
@@ -362,14 +362,84 @@ def unknown_family(h):
     yield "and on the Anthropic API on Opus", h.session(call, model="my-own-model").on("A", "claude-opus")
 
 
+# The effort that a run or a turn goes on at where it began at high and a mod asks for low from its second request on: which models keep the first.
+HELD = {"high": ("claude-fable-5-2", "claude-fable-5-1", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5"),
+        "low": ("claude-fable-5", "claude-opus-5", "claude-opus-4-8", "claude-sonnet-5", "my-own-model")}
+
+
 @case
 def run_effort(h):
-    """Claude Code sends each request of an agent's run at the effort of the first, whatever a mod returns for a later one. Opus 4.8 takes the effort of each."""
+    """From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code sends each request of an agent's run at the effort of the first, whatever a mod returns for a later one, also once a message reached it at work. A skill that it runs ends that, whether it names an effort or not, and so does a `SubagentStop` hook that sends it on. An older model gets the effort of each."""
     lowers = "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(e.agentId && e.index > 0 ? { ...e, effort: 'low' } : e) }) }"
-    for model, later in (("claude-opus-5-6", "high"), ("claude-sonnet-5-6", "high"), ("claude-opus-4-8", "low")):
+    for model, later in ((model, later) for later, models in HELD.items() for model in models):
         ran = h.session(agent("A"), model=model, args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), shell("echo 2")]})
         yield f"{model} goes on at {later}", ran.efforts("A") == ["high", later, later]
+    h.put("work/.claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: d\n---\nGo on.\n")
+    ran = h.session(agent("A"), args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1"), skill("tidy"), shell("echo 2")]})
+    yield "a skill with no effort that the agent runs ends that", ran.efforts("A") == ["high", "high", "low", "low"]
+    once = "if [ -e ../stopped ]; then exit 0; fi; touch ../stopped; echo '{\"decision\": \"block\", \"reason\": \"Go on.\"}'"
+    ran = h.session(agent("A"), args=["--effort", "high", *h.mod("lowers", lowers)], agents={"A": [shell("echo 1")]}, settings={"hooks": {"SubagentStop": [{"hooks": [{"type": "command", "command": once}]}]}})
+    yield "so does a SubagentStop hook that sends it on", ran.efforts("A") == ["high", "high", "low"]
+    told = tool("SendMessage", to="worker", message="Go on.", summary="go on")
+    ran = h.session(background(agent("A", name="worker")), shell("sleep 1"), told, shell("sleep 3"), args=["--effort", "high", "--allowedTools", "SendMessage", *h.mod("lowers", lowers)],
+                    agents={"A": [shell("echo 1"), shell("sleep 3"), shell("echo 2"), shell("echo 3")]})
+    has = ["Go on." in said_in(row) for row in ran.of("A")]
+    yield "a message that reaches it at work doesn't", ran.efforts("A") == ["high"] * 5 and has[0] is False and has[-1] is True
 
+
+@case
+def turn_effort(h):
+    """From those models on, Claude Code sends each request of a turn at the effort of the first that got an answer, whatever a mod returns for a later one, also where that goes to another of them. It goes by the name before `modelOverrides`, and for an alias by what its variable names. Something new that is said to Claude ends the hold: a message typed over the turn, a skill that it calls, with an effort or not, and a Stop hook that sends it on. So does an answer that a safety classifier stops. A prompt that `session_routing` had moved keeps its effort where plan mode brings it back to the session's own model in mid-turn, and the next one has that model's own again."""
+    opus, sonnet = "claude-opus-5-6", "claude-sonnet-5-6"
+    work = (shell("echo 1"), shell("echo 2"))
+    low, high = "{ ...e, effort: 'low' }", "{ ...e, effort: 'high' }"
+    raises = f"e.index ? {high} : {low}"
+
+    def sends(what: str, more: str = "") -> list:
+        """The arguments of a mod that sends on `what` for each request of the main conversation, in a session at medium effort."""
+        return ["--effort", "medium", *h.mod("sends", "export const register = on => { on('turn.step', async function* ($, e, next) { return yield* next(%s) }); %s }" % (what, more))]
+
+    def ran(what: str, *calls: dict, more: str = "", model: str = opus, **how) -> list:
+        """The requests of a session, as (model, effort)."""
+        done = h.session(*(calls or work), model=model, args=sends(what, more), **how)
+        return list(zip(done.models(), done.efforts("main")))
+    efforts = lambda *how, **more: [effort for _, effort in ran(*how, **more)]  # noqa: E731
+    for model, later in ((model, "low" if later == "high" else "high") for later, models in HELD.items() for model in models):
+        yield f"{model} goes on at {later}", ran(raises, model=model) == [(model, "low"), (model, later), (model, later)]
+    yield "with experimental betas off each request has its own", efforts(raises, env={"CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS": "1"}) == ["low", "high", "high"]
+    for name, to, later in ((opus, "claude-opus-5", "low"), ("claude-opus-5", opus, "high")):
+        yield f"{name} goes on at {later} where modelOverrides makes it {to}", ran(raises, model=name, settings={"modelOverrides": {name: to}}) == [(to, "low"), (to, later), (to, later)]
+    for to, later in (("claude-opus-5", "high"), ("claude-opus-5-5", "low"), ("my-own-model", "high")):
+        yield f"an alias whose variable names {to} goes on at {later}", ran(raises, model="opus", env={"ANTHROPIC_DEFAULT_OPUS_MODEL": to}) == [(to, "low"), (to, later), (to, later)]
+    first = f"e.index ? {high} : {{ ...e, model: '%s', effort: 'low' }}"
+    yield "another of them goes on at that of the first", ran(first % sonnet) == [(sonnet, "low"), (opus, "low"), (opus, "low")]
+    yield "after an older one each has its own", ran(first % "claude-sonnet-5") == [("claude-sonnet-5", "low"), (opus, "high"), (opus, "high")]
+    yield "where the first gets no answer, nothing holds yet", efforts(first % sonnet, model="opus", fails=("main claude-sonnet",)) == ["low", "high", "high", "high"]
+    later = f"e.index === 0 ? {low} : e.index === 1 ? {{ ...e, model: '{sonnet}' }} : {high}"
+    yield "where a later one gets none, that of the first does", efforts(later, model="opus", fails=("main claude-sonnet",)) == ["low"] * 4
+    yield "an answer that is stopped ends the hold", ran(later, stops=("sonnet",))[:3] == [(opus, "low"), (sonnet, "low"), (opus, "high")]
+    for name, line in (("tidy", ""), ("low", "effort: low\n"), ("xhigh", "effort: xhigh\n")):
+        h.put(f"work/.claude/skills/{name}/SKILL.md", f"---\nname: {name}\ndescription: d\n{line}---\nGo on.\n")
+    yield "a skill with no effort that Claude calls ends it", efforts(raises, work[0], skill("tidy"), work[1]) == ["low", "low", "high", "high"]
+    for level in ("low", "xhigh"):
+        yield f"one with an effort sets {level} for the rest of the turn", efforts("e", work[0], skill(level), work[1]) == ["medium", "medium", level, level]
+    again = "let isOn; on('classic.Stop', async ($, e, next) => { const done = await next(e); if (isOn) return done; isOn = true; return { ...done, additionalContext: ['Check it.'] } })"
+    yield "a Stop hook that sends Claude on ends it", efforts(raises, work[0], more=again) == ["low", "low", "high"]
+    typed = threading.Event()
+    script.update(calls={"main": list(work)}, fails=(), fills={}, gone=(), sorts={}, stops=(), half=None, sent=typed)
+
+    def types(live) -> None:
+        live.waits(lambda: any(row["who"] == "main" for row in seen))
+        live.tells(json.dumps(message("and this")) + "\n")
+        time.sleep(1)  # nothing says that Claude Code has read it
+        typed.set()
+    argv = [h.claude, "-p", "--permission-mode", "dontAsk", "--model", opus, "--allowedTools", "Bash", *sends(raises)]
+    over = h.shown(several_prompts(argv, SESSION_TIMEOUT, [GO], types, cwd=h.work, env=session_env(h.folder, h.config, h.given))).turns[0]
+    yield "a message typed over the turn ends it", over.efforts("main") == ["low", "high", "high"] and "and this" in said_in(over.of("main")[1])
+    h.put("config/settings.json", {"modelSettings": {"opus": {"effortLevel": "xhigh"}}})
+    moved, then = h.chat(f"{GO} list", f"{GO} list more", sorts={"list": "sonnet"}, calls=(TRY, TRY), sends={"subtype": "set_permission_mode", "mode": "plan"})
+    yield "a moved prompt that plan mode brings back stays at its effort", list(zip(moved.models(), moved.efforts("main"))) == [(sonnet, "medium"), (opus, "medium"), (opus, "medium")]
+    yield "and the next one has the session's own", then.models() == [opus] and then.efforts("main") == ["xhigh"]
 
 @case
 def saved_efforts(h):
@@ -1193,7 +1263,7 @@ def stopped_answer(h):
         first, second = h.chat(f"{GO} list", f"{GO} list more", sorts=sorts, stops=(moved, own), half=shell(f"echo ran >> {shlex.quote(ran)}"), **how)
         yield f"where the session's own is stopped too, its fallback model answers and keeps the conversation{where}", first.models() == [moved, own, last] and second.models() == [last] and not first.done["is_error"]
         yield f"and no tool call of a stopped answer runs{where}", not lines(ran) and "Interrupted: the response that made this tool call was stopped" in said_in(first.of("main")[1])
-        first, second = h.chat(f"{GO} list", f"{GO} design", sorts=sorts, gone=(moved,), picks="haiku", **how)
+        first, second = h.chat(f"{GO} list", f"{GO} design", sorts=sorts, gone=(moved,), sends={"subtype": "set_model", "model": "haiku"}, **how)
         yield f"a model that is picked while the moved request fails is the person's{where}", set(second.models()) == {"claude-haiku-5-5"} and not second.models("sorter") and "answer was stopped" not in h.ran[-1].out
     first, second = h.chat(f"{GO} design", f"{GO} list", sorts=sorts, stops=(own,))
     yield "where only the session's own was asked, the conversation goes where Claude Code sends it", first.models() == [own, own, last] and second.models() == [last]
@@ -1313,7 +1383,7 @@ def sender_wakes(h):
                 script["calls"]["main"] = [] if prompt == clear else [*script["calls"]["main"], *calls, *([shell(f"touch '{go}'; {waits(sent)}; sleep 2")] if isLast else [])]
                 script["calls"]["B"] = sends if isLast or more not in turns[-1] else []
                 yield prompt
-        script.update(calls={"main": []}, fails=fails, fills={}, gone=(), sorts={}, stops=(), half=None, picked=None)
+        script.update(calls={"main": []}, fails=fails, fills={}, gone=(), sorts={}, stops=(), half=None, sent=None)
         settings = {**router_options(CAP if router else None), "useAutoModeDuringPlan": False, **({"fallbackModel": ["claude-sonnet-5-6"]} if fails else {})}
         argv = [h.claude, "-p", "--permission-mode", "dontAsk", "--model", model, "--allowedTools", "Agent", "Bash", "SendMessage",
                 *(["--plugin-dir", h.hooks] if router else []), "--settings", json.dumps(settings)]

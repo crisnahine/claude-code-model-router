@@ -726,6 +726,32 @@ test('a moved conversation runs at the level saved for its model, else at that m
   assert.deepEqual(await ran({ env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-4-6' } }), twice('sonnet', 'xhigh'))
 })
 
+test('a turn that comes back to the session\'s model keeps the effort of its first answer, and the next prompt has that model\'s own again', async () => {
+  const none = { answer: '', stopReason: null, usage: null }
+  const begins = async (how: Dict = {}) => {
+    const s = await talk({ answers: { list: 'sonnet' }, effort: 'xhigh', ...how })
+    const goes = async (index: number, ...replies: Dict[]) => { const { sent } = await s.step({ index }, {}, { replies }); return [sent!.model, sent!.effort] }
+    const asks = async (text: string) => { await s.prompt(text); await s.fire('turn.start', { text, turnId: text }) }
+    await asks('list it')
+    return { goes, plans: async () => { await s.state.set('engine.mode', 'plan') }, next: async () => { await s.ends('list it'); await asks('go on'); return goes(0) } }
+  }
+  const [low, held, own] = [['sonnet', 'medium'], [OPUS, 'medium'], [OPUS, 'xhigh']]
+  const planned = await begins()
+  assert.deepEqual([await planned.goes(0), await planned.plans(), await planned.goes(1), await planned.goes(2), await planned.next()], [low, undefined, held, held, own], 'plan mode')
+  const lost = await begins()
+  assert.deepEqual([await lost.goes(0), await lost.goes(1, none), await lost.goes(2), await lost.next()], [low, held, held, own], 'no answer later on')
+  // Where the first request has none, nothing holds yet.
+  const first = await begins()
+  assert.deepEqual([await first.goes(0, none), await first.goes(1)], [own, own], 'no answer at first')
+  const stopped = await begins()
+  assert.deepEqual([await stopped.goes(0), await stopped.goes(1, { answer: 'HALF', stopReason: 'refusal' }), await stopped.goes(1)], [low, low, own], 'a stopped answer')
+  // An older model gets the effort of each request, and so does every model with experimental betas off.
+  for (const [how, ran] of [[{ model: 'claude-opus-5' }, ['claude-opus-5', 'xhigh']], [{ env: { CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1' } }, own]] as const) {
+    const each = await begins(how)
+    assert.deepEqual([await each.goes(0), await each.plans(), await each.goes(1)], [low, undefined, ran], JSON.stringify(how))
+  }
+})
+
 test('an effort that somebody chose for a turn holds on any model', async () => {
   const s = await talk({ answers: { list: 'sonnet', Work: 'sonnet' }, effort: 'high' })
   const goes = async (index: number, effort: string) => { const { sent } = await s.step({ index, effort }); return [sent!.model, sent!.effort] }

@@ -445,6 +445,16 @@ test('explain says what an agent that a rule\'s level lifts runs at where the se
   }
 })
 
+test('a changed option counts for an agent from its next run on, but on an older model from its next request on', async () => {
+  for (const [model, then] of [['claude-opus-5-6', 'high'], ['claude-opus-5-5', 'high'], ['claude-opus-5', 'medium'], ['claude-opus-4-8', 'medium']] as const) {
+    const s = await inTurn({ model })
+    let later: unknown
+    const first = await s.agent({}, { work: async (agentId: string) => { await s.reload({ agent_effort: 'medium' }); later = (await s.step({ agentId, index: 1 })).sent!.effort } })
+    await s.begins('go on')
+    assert.deepEqual([first.steps[0]!.effort, later, (await s.resumes(first)).effort], ['high', then, 'medium'], model)
+  }
+})
+
 test('an agent at work goes by the options as they stand: held no more once routing or the option is off, and to less where that says less', async () => {
   const after = async (change: (s: Awaited<ReturnType<typeof inTurn>>) => unknown, how: Parameters<typeof play>[0] = {}, ask: object = {}): Promise<unknown[]> => {
     const s = await inTurn(how)
@@ -3231,7 +3241,7 @@ const efforts = async (s: Awaited<ReturnType<typeof play>>): Promise<unknown[]> 
 }
 
 test('the line under a call has the effort while its agent still runs, and the one its next run goes out at as soon as that begins', async () => {
-  // Claude Code sends each request of a run at the effort of its first. Only Opus 4.8 takes the one each asks for.
+  // Claude Code sends each request of a run at the effort of its first. An older model, such as Opus 4.8, takes the one each asks for.
   for (const [model, later] of [['claude-opus-5-6', 'high'], ['claude-opus-4-8', 'low']] as const) {
     const s = await play({ isInteractive: true, model, effort: 'high' })
     const seen: unknown[][] = []
