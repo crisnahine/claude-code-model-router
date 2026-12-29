@@ -26,6 +26,9 @@
 - `make -i`, `mvn -fn` and `-Dmaven.test.failure.ignore` end well whatever failed, so their exit code no longer counts as a pass. The output has to show it.
 - **A check that the command may have left out no longer counts as passed on silence.** Such is one inside an `if`, in a loop that may have nothing to go through, or in `[ -f Makefile ] && make test; true`. Its output has to show the pass, so Claude can be asked for one more run there.
 - **A failed test behind a loop, brackets or `bash -c` no longer counts as passed** where `head`, `tail` or a filter cut the failure off. With several filters each has to look for failures, and a loop that prints exit codes has to print only 0.
+- **A slow moment no longer stops an agent whose tool calls run side by side.** This is where your organization blocks mods and you set `max_tier`. If the router failed at several calls at once, they counted as failures in a row. The shell guard could then stop an agent that your own rule lets run above the limit. They now count as one.
+- **A project's Node.js version no longer switches the routing off.** This too is where your organization blocks mods. With asdf, mise, nodenv or Volta, a project that names a version you haven't installed made every hook fail. The hooks now take the version you set for all projects, and the project's own only where you set none that is new enough.
+- **An agent that was stopped outside your limits stays without messages all day.** Where your organization blocks mods, the plugin remembers the last 100 agents of a session. After that a message could wake such an agent, for one more answer outside. Now the agent's own log says where it ran.
 
 ## 0.4.0 - 2026-12-29
 

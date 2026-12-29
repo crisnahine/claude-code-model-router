@@ -6,7 +6,7 @@
 # macOS can have zsh as its `sh` (`man sh`), which keeps the word `end` for itself and never ends some of the processes below. bash is there too, and SHELL
 # says that this is it: a project's settings can set the variable of each shell's version, and no argument.
 [ -z "$ZSH_VERSION" ] || [ "$2" ] || [ ! -x /bin/bash ] || exec /bin/bash "$0" "$1" /bin/bash
-stands='' input='' mark='' job=''
+stands='' input='' mark='' marked='' job=''
 [ -n "$CLAUDE_PID" ] && case $MODEL_ROUTER_MOD in
   "$CLAUDE_PID") stands=aside ;;
   "$CLAUDE_PID "[1-9]*) kill -0 "${MODEL_ROUTER_MOD#* }" 2>/dev/null && stands=aside ;;
@@ -147,11 +147,26 @@ within() {
   kill "$!" 2>/dev/null
   return "$code"
 }
+# Whether the Node.js that starts in the folder $1 is new enough. One that is slow to tell its version counts as that.
+fits() {
+  (CDPATH='' cd "$1" && within 1 node -e 'process.exit(parseInt(process.versions.node) < 18 ? 1 : 0)') 2>/dev/null
+  case $? in 0|137) ;; *) return 1 ;; esac
+}
+# By a call that failed before this one began: those of one answer run side by side, and one slow moment can fail them all.
+[ ! -f "$mark" ] || marked=1
+here=$PWD from=$dir
 why=missing room=7
 if command -v node >/dev/null 2>&1; then
-  # The router ends by itself after 5 seconds, unless a loop that something in a repository made slow holds up its timers too.
-  out=$(within 6 node "$dir/router.mjs" "$1")
+  # The router ends by itself after 5 seconds, unless a loop that something in a repository made slow holds up its timers too. With asdf and its like the
+  # folder that `node` starts in picks the version, and a project can name one that isn't there. So that is the plugin's own, and the router goes from
+  # there to the project's. Any failure but 70 says that no Node.js new enough ran it, and then the person may have one for the project alone.
+  out=$(CDPATH='' cd "$dir" && within 6 node router.mjs "$here" "$1")
   code=$?
+  if [ "$code" != 0 ] && [ "$code" != 70 ] && [ "$code" -le 128 ]; then
+    from=.
+    out=$(within 6 node "$dir/router.mjs" "$1")
+    code=$?
+  fi
   if [ "$code" = 0 ]; then
     [ ! -f "$mark" ] || rm -f "$mark"
     [ -z "$out" ] || printf '%s\n' "$out"
@@ -164,12 +179,11 @@ if command -v node >/dev/null 2>&1; then
   fi
 fi
 # guard.sh knows less of what may stay, and the next tool call asks again. So an agent goes on after one that a Node.js new enough failed at, which
-# leaves a mark. A project can make each fail, so guard.sh answers the second in a row, and the first where there can be no mark. A Node.js that is
-# slow to tell its version counts as new enough. The mark goes once the router answers, and with those of agents long gone.
-if [ "$1$why" = stepfailed ] && [ "$mark" ] && [ ! -f "$mark" ] && (umask 077; mkdir -p "${mark%/*}" && : >"$mark") 2>/dev/null; then
+# leaves a mark. A project can make each fail, so guard.sh answers one that began with the mark there, and the first where there can be none. The mark goes
+# once the router answers, and with those of agents long gone.
+if [ "$1$why" = stepfailed ] && [ "$mark" ] && { [ -z "$marked" ] || [ ! -f "$mark" ]; } && (umask 077; mkdir -p "${mark%/*}" && : >"$mark") 2>/dev/null; then
   find "${mark%/*}" -name '*.guard' -mtime +2 -exec rm -f {} + 2>/dev/null
-  within 1 node -e 'process.exit(parseInt(process.versions.node) < 18 ? 1 : 0)' 2>/dev/null
-  case $? in 0|137) exit 0 ;; esac
+  ! fits "$from" || exit 0
 fi
 # The other events have no limit to hold and nothing to say.
 case $1 in prompt|agent|skill|command|step) ;; *) exit 0 ;; esac

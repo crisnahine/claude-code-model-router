@@ -3395,6 +3395,14 @@ async function logOf(path, since = 0, most = WHOLE3) {
   log.underWay = [...open3.values()];
   return log;
 }
+async function resolvedFor(path, agentId) {
+  const { lines = [] } = typeof path === "string" ? await lastLines(path, WHOLE3) ?? {} : {};
+  for (const line of lines) {
+    const result = line.includes('"resolvedModel"') && line.includes(agentId) ? rowOf(line)?.toolUseResult : null;
+    if (isDict(result) && result.agentId === agentId && typeof result.resolvedModel === "string") return result.resolvedModel;
+  }
+  return null;
+}
 async function causeOf(path, id) {
   for (const most of typeof path === "string" ? [NEAR, 8 * NEAR, WHOLE3] : []) {
     const part = await lastLines(path, most);
@@ -5786,7 +5794,7 @@ async function writesIn(log, within2) {
 async function checksIn({ host: host2, input }, { steps }, root, writes, work, left = {}) {
   const [found, changed, folders] = [[], new Set(unsettled(work).map((path) => joined(root, path))), /* @__PURE__ */ new Map()];
   const [away, passed] = [new Map(Object.entries(left)), []];
-  const inOrder = [...writes].sort((a, b) => a.at - b.at);
+  const inOrder2 = [...writes].sort((a, b) => a.at - b.at);
   let next = 0;
   for (const step2 of [...steps].sort((a, b) => a.at - b.at)) {
     const { tool, input: { command }, cwd, output, at } = step2;
@@ -5797,7 +5805,7 @@ async function checksIn({ host: host2, input }, { steps }, root, writes, work, l
       else passed.push(started2);
     }
     if (!SHELLS.includes(tool) || typeof command !== "string") continue;
-    for (; next < inOrder.length && inOrder[next].at <= at; next++) changed.add(joined(root, inOrder[next].path));
+    for (; next < inOrder2.length && inOrder2[next].at <= at; next++) changed.add(joined(root, inOrder2[next].path));
     const folder = cwd || String(input.cwd ?? root);
     if (!folders.has(folder)) folders.set(folder, await real2(folder));
     const where = { cwd: folders.get(folder), root, home: slashed(host2.home), changed };
@@ -5903,6 +5911,8 @@ async function strayOf({ agentId }, found, name, { model, stands }, about) {
   const agent = await nameOf3(name);
   return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where;
 }
+var lastAsked = ({ models }) => models.filter((one) => one.isAsked).at(-1)?.name;
+var inOrder = (names, on) => [.../* @__PURE__ */ new Set([...names.filter((one) => one !== on), ...on ? [on] : []])];
 var ranIn = (setup, { models }) => models.map(({ name, isAsked }) => isAsked ? ranOn2(setup, name) : setup.ranFamily(name) ?? name);
 function isOne(setup, name, own2) {
   const newer = /claude-(?:\d{1,2}-)*([a-z]+)/.exec(bare(own2))?.[1];
@@ -5960,13 +5970,18 @@ async function neverInside(setup, names, own2, whereOf) {
   const isOutside = await Promise.all(names.map(async (name) => isOne(setup, name, ranOn2(setup, last)) || !!await whereOf(name)));
   return isOutside.every(Boolean) ? where : null;
 }
+async function namesLogged(folder, { id, about }) {
+  const log = await logOf(join6(folder, `agent-${id}.jsonl`));
+  return about.finished || log.isOver ? inOrder(log.models.map(({ name }) => name), lastAsked(log)) : [];
+}
 async function beforeMessage(hook) {
   const given2 = hook.input.tool_input;
   if (!isDict(given2) || typeof given2.to !== "string" || isDict(given2.message)) return null;
   const found = await look(hook);
   const { setup, session, world: { options } } = found;
   if (options.mode !== "auto" || !(options.cap || options.floor)) return null;
-  const one = await reachedBy(agentsIn2(hook), given2.to, session.ends);
+  const folder = agentsIn2(hook);
+  const one = await reachedBy(folder, given2.to, session.ends);
   if (!one) return null;
   const { id, about } = one;
   const called = String(about.agentType ?? "");
@@ -5974,7 +5989,15 @@ async function beforeMessage(hook) {
   const whereOf = (model, stands = outsideOf(found, model)) => strayOf({ ...hook, agentId: id }, found, name, { model, stands }, async () => about);
   const on = wakesOn(setup.input.options, about.model);
   const wakes = await Promise.all(wakesAt(found, on).map(([model, stands]) => whereOf(model, stands)));
-  const where = wakes.find(Boolean) ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, (name2) => whereOf(name2));
+  const outside3 = (names) => neverInside(setup, names, on === INHERIT ? on : about.model, (name2) => whereOf(name2));
+  let where = wakes.find(Boolean);
+  if (!where) {
+    const end = session.ends[id];
+    const names = end ? end.names ?? [] : await namesLogged(folder, one);
+    where = await outside3(names);
+    const from = where && !end ? await resolvedFor(hook.input.transcript_path, id) : null;
+    if (from) where = await outside3([from, ...names]);
+  }
   return where ? { deny: wakesText(name, where, on === INHERIT && setup.input.nested) } : null;
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {
@@ -6041,9 +6064,7 @@ async function agentStops(hook, isBack = true, found, stopped, looked) {
   const strayed = isNew ? await strayOf(hook, seen2, name, { model, stands: outsideOf(seen2, model) }, about) : null;
   const ranOut = strayed && ranText(name, strayed);
   const outside3 = stopped ?? moved;
-  const on = model ?? log.models.filter((one) => one.isAsked).at(-1)?.name;
-  const earlier = [...last?.names ?? [], ...startedAs2 ? [startedAs2] : [], ...log.models.map(({ name: name2 }) => name2)].filter((one) => one !== on);
-  const names = [.../* @__PURE__ */ new Set([...earlier, ...on ? [on] : []])];
+  const names = inOrder([...last?.names ?? [], ...startedAs2 ? [startedAs2] : [], ...log.models.map(({ name: name2 }) => name2)], model ?? lastAsked(log));
   const isSentOutside = !!sent?.asked && !!outsideOf(seen2, sent.asked);
   const at = log.effort ?? effort;
   const isOneModel = new Set(models).size <= 1;
@@ -7188,6 +7209,14 @@ async function answer(event, input, host2, now = Date.now(), tell3 = () => {
 // classic/main.ts
 var LEFT2 = 1e3;
 var DEADLINE = 5e3;
+var workFolder = process.argv.length > 3 ? process.argv[2] : void 0;
+if (workFolder) {
+  if (parseInt(process.versions.node) < 18) process.exit(1);
+  try {
+    process.chdir(workFolder);
+  } catch {
+  }
+}
 var host = {
   env: process.env,
   platform: process.platform,
@@ -7206,13 +7235,13 @@ async function giveUp(why) {
   process.stderr.write(`Model Router: ${why instanceof Error ? why.stack : why}
 `);
   await told;
-  process.exit(told ? 0 : 1);
+  process.exit(told ? 0 : workFolder ? 70 : 1);
 }
 var timer = setTimeout(giveUp, DEADLINE - performance.now(), "no answer in time");
 try {
   const parts = [];
   for await (const part of process.stdin) parts.push(part);
-  tell2(await answer(process.argv[2] ?? "", JSON.parse(Buffer.concat(parts).toString("utf8")), host, Date.now(), tell2));
+  tell2(await answer(process.argv.at(-1) ?? "", JSON.parse(Buffer.concat(parts).toString("utf8")), host, Date.now(), tell2));
 } catch (error) {
   await giveUp(error);
 }

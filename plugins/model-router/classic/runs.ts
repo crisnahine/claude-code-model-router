@@ -20,7 +20,7 @@ import type { Setup } from '../hooks/core/setup'
 import type { Dict } from '../hooks/core/text'
 import { hookModels, isSame, joined, pathIn, slashed, under } from '../hooks/core/world'
 import { agentOf } from './calls'
-import { failedIn, late, logOf, TAIL } from './log'
+import { failedIn, late, logOf, resolvedFor, TAIL } from './log'
 import type { Log, Step } from './log'
 import { endOf, projectOf } from './machine'
 import type { Host, Place } from './machine'
@@ -295,6 +295,11 @@ async function strayOf({ agentId }: Hook, found: Look, name: string, { model, st
   return leftAlone({ agent, definition: await define(agent) }, reg) ? null : where
 }
 
+/** The model that the last request of a transcript asked for. */
+const lastAsked = ({ models }: Log): string | undefined => models.filter(one => one.isAsked).at(-1)?.name
+/** Each of the names once, and `on` behind the others. */
+const inOrder = (names: readonly string[], on: string | undefined): string[] => [...new Set([...names.filter(one => one !== on), ...(on ? [on] : [])])]
+
 /** What the requests of a transcript ran on, by family where one is known. An answer names that itself, so no override moves it on. */
 const ranIn = (setup: Setup, { models }: Log): string[] => models.map(({ name, isAsked }) => (isAsked ? ranOn(setup, name) : setup.ranFamily(name) ?? name))
 
@@ -380,6 +385,13 @@ async function neverInside(setup: Setup, names: readonly string[], own: unknown,
   return isOutside.every(Boolean) ? where : null
 }
 
+/** The models that an ended agent's runs were on, by its own log, for one that the record has forgotten. None for one at work, or where the log can't be read:
+ *  its next tool call is then looked at all the same. */
+async function namesLogged(folder: string, { id, about }: Kept): Promise<string[]> {
+  const log = await logOf(join(folder, `agent-${id}.jsonl`))
+  return about.finished || log.isOver ? inOrder(log.models.map(({ name }) => name), lastAsked(log)) : []
+}
+
 /** A message is about to go to an agent. One that would wake it outside the limits as they are now is refused. So is one to an agent that ran on another
  *  model than its own and never inside them: a setting that no file here holds may do that again. A request, such as to end, is no text and goes. */
 export async function beforeMessage(hook: Hook): Promise<Answer> {
@@ -388,7 +400,8 @@ export async function beforeMessage(hook: Hook): Promise<Answer> {
   const found = await look(hook)
   const { setup, session, world: { options } } = found
   if (options.mode !== 'auto' || !(options.cap || options.floor)) return null
-  const one = await reachedBy(agentsIn(hook), given.to, session.ends)
+  const folder = agentsIn(hook)
+  const one = await reachedBy(folder, given.to, session.ends)
   if (!one) return null
   const { id, about } = one
   const called = String(about.agentType ?? '')
@@ -396,7 +409,16 @@ export async function beforeMessage(hook: Hook): Promise<Answer> {
   const whereOf = (model: string, stands = outsideOf(found, model)): Promise<string | null> => strayOf({ ...hook, agentId: id }, found, name, { model, stands }, async () => about)
   const on = wakesOn(setup.input.options, about.model)
   const wakes = await Promise.all(wakesAt(found, on).map(([model, stands]) => whereOf(model, stands)))
-  const where = wakes.find(Boolean) ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, name => whereOf(name))
+  const outside = (names: readonly string[]): Promise<string | null> => neverInside(setup, names, on === INHERIT ? on : about.model, name => whereOf(name))
+  let where = wakes.find(Boolean)
+  if (!where) {
+    const end = session.ends[id]
+    const names = end ? end.names ?? [] : await namesLogged(folder, one)
+    where = await outside(names)
+    // The log lacks a first request that failed, which the record has.
+    const from = where && !end ? await resolvedFor(hook.input.transcript_path, id) : null
+    if (from) where = await outside([from, ...names])
+  }
   return where ? { deny: wakesText(name, where, on === INHERIT && setup.input.nested) } : null
 }
 
@@ -487,9 +509,7 @@ export async function agentStops(hook: Hook, isBack = true, found?: Log, stopped
   const ranOut = strayed && ranText(name, strayed)
   const outside = stopped ?? moved
   // For a call that Claude waited for, only its answer tells of a first request that failed.
-  const on = model ?? log.models.filter(one => one.isAsked).at(-1)?.name
-  const earlier = [...(last?.names ?? []), ...(startedAs ? [startedAs] : []), ...log.models.map(({ name }) => name)].filter(one => one !== on)
-  const names = [...new Set([...earlier, ...(on ? [on] : [])])]
+  const names = inOrder([...(last?.names ?? []), ...(startedAs ? [startedAs] : []), ...log.models.map(({ name }) => name)], model ?? lastAsked(log))
   const isSentOutside = !!sent?.asked && !!outsideOf(seen, sent.asked)
 
   const at = log.effort ?? effort
