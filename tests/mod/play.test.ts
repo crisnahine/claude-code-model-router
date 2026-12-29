@@ -76,11 +76,13 @@ test('the fake keeps a turn\'s effort where Claude Code does: until something ne
   } as Record<string, (s: Played) => unknown>)) assert.deepEqual(await went(what), freed, name)
   assert.deepEqual(await went(), held, 'a tool\'s result')
   assert.deepEqual(await went(s => s.loads('tidy', { context: 'fork' })), held, 'a skill that forks')
+  for (const kind of ['task-notification', 'peer']) assert.deepEqual(await went(s => s.prompt('done', { kind })), held, `a ${kind} that reaches it at work`)
+  assert.deepEqual(await went(s => s.prompt('and this', { drop: true })), held, 'a message that a hook drops')
   assert.deepEqual(await went(undefined, { reply: { answer: 'HALF', stopReason: 'refusal' } }), freed, 'a stopped answer')
   assert.deepEqual(await went(undefined, { reply: { answer: '', stopReason: null, usage: null } }), freed, 'no answer')
   assert.deepEqual(await went(undefined, { env: { CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1' } }), freed, 'experimental betas off')
   const moved = (from: string, to: string) => ({ model: from, settings: { user: { modelOverrides: { [from]: to } } } })
-  for (const [how, is] of [...['claude-fable-5-1', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-6[1m]', 'us.anthropic.claude-opus-5-6-v1:0', 'opus'].map(model => [{ model }, held] as const),
+  for (const [how, is] of [...['claude-fable-5-1', 'claude-fable-5-2', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5', 'claude-opus-5-6[1m]', 'us.anthropic.claude-opus-5-6-v1:0', 'opus', 'opus[1m]', 'claude-mythos-5-2'].map(model => [{ model }, held] as const),
     ...['claude-fable-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-sonnet-5', 'my-model', 'claude-mythos-5-1'].map(model => [{ model }, freed] as const),
     // Claude Code goes by the name before modelOverrides turns it into another.
     [moved('claude-opus-5-6', 'claude-opus-5'), held], [moved('claude-opus-5', 'claude-opus-5-6'), freed], [moved('claude-opus-5', 'my-model'), freed],

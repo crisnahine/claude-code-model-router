@@ -81,9 +81,10 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const underWay = new Map<string, { index: number; effort: string; isOpen: boolean }>()
   /** Whether it does so on `name`, as that stands before `modelOverrides`: an older model gets the effort of each request, and so does one whose name says no version. */
   const holds = (name: string): boolean => {
-    const id = USUAL_IDS[name] && (world.variables[`ANTHROPIC_DEFAULT_${name.toUpperCase()}_MODEL`] ?? USUAL_IDS[name])
-    const [, family, major, minor = 0] = /(haiku|sonnet|opus|fable)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id ?? name) ?? []
-    return !world.variables.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS && Number(major) * 100 + Number(minor) >= (family === 'fable' ? 501 : 505)
+    const alias = name.replace('[1m]', '')
+    const id = USUAL_IDS[alias] && (world.variables[`ANTHROPIC_DEFAULT_${alias.toUpperCase()}_MODEL`] ?? USUAL_IDS[alias])
+    const [, family, major, minor = 0] = /(haiku|sonnet|opus|fable|mythos)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id ?? name) ?? []
+    return !world.variables.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS && Number(major) * 100 + Number(minor) >= ({ fable: 501, mythos: 502 }[family!] ?? 505)
   }
   /** Something new is said to the one at work, the main conversation or an agent: the effort of its next request counts. */
   const says = (agentId = ''): void => { const at = underWay.get(agentId); if (at) at.isOpen = true }
@@ -388,7 +389,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     if (Array.isArray(rows)) rows.push({ role: 'user', text: `<system-reminder>\n${text}\n</system-reminder>`, isBeside: true })
   }
   const prompt = async (text: string, { kind = 'composer', drop = false, ...e }: Input = {}): Promise<string[]> => {
-    says()
+    if (!drop && !['task-notification', 'peer'].includes(kind)) says() // what an agent tells at work ends nothing (tools/facts.py, turn-effort)
     const done = await fire('prompt.submit', { text, wait: false, origin: { kind }, ...e }, async sent => (drop ? { drop: 'no', kept: sent.context } : sent))
     const said = done.context ?? done.kept ?? []
     if (!drop && e.turnId === undefined && said.length) beside(said.join('\n'))
