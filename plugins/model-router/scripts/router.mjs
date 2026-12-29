@@ -4456,7 +4456,15 @@ function runs(command, where, deep) {
   }
   return scriptChecks(rest, where);
 }
-var NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/;
+var NO_FAIL = /(?:^| )--(?:issues-|failure-)?exit-(?:zero|code[= ]0)(?= |$)/;
+var [MAKES_OWN, MAVENS_OWN] = [/^(?:-[^-CfIoWjlOE]*i|--ignore-errors$)/, /^(?:-fn|--fail-never|-Dmaven\.test\.failure\.ignore(?:=true)?)$/];
+var PASSES_OVER = /* @__PURE__ */ new Map([["make", MAKES_OWN], ["gmake", MAKES_OWN], ["mvn", MAVENS_OWN], ["mvnw", MAVENS_OWN]]);
+var passesOver = (words2) => {
+  const { rest } = unwrapped(words2);
+  const flag = PASSES_OVER.get(base(rest[0] ?? ""));
+  return !!flag && rest.some((word2) => flag.test(word2));
+};
+var endsWell = (words2) => NO_FAIL.test(words2.join(" ")) || passesOver(words2);
 var among = (check, isMixed) => ({ ...check, isOneOf: true, isMixed });
 function placed2(group) {
   let at = group;
@@ -4477,7 +4485,7 @@ function checkIn(line, where, posix, deep = 0) {
     const at = from ? { ...where, cwd: from.cwd } : where;
     const fed = command.piped && before?.input !== void 0 && before.words.join(" ") === "cat";
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep);
-    const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some((word2) => word2 === "!" || NO_FAIL.test(word2)), isElse: !!command.isElse || found !== true && found.isElse };
+    const own2 = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.includes("!") || endsWell(command.words), isElse: !!command.isElse || found !== true && found.isElse, isOneOf: passesOver(command.words) };
     if (own2) {
       speak += own2.isMixed ? 2 : Number(!isQuiet(own2));
       first = !first || !first.isLost && !own2.isLost && !own2.isElse ? own2 : among(first, speak > 1);
@@ -4673,7 +4681,7 @@ function heard({ commands, at }, rows) {
   const bare2 = rows.map((row) => row.trim());
   const [own2, printed2] = [/* @__PURE__ */ new Set(), new Set(bare2)];
   const { words: words2 } = commands[at];
-  const [isTurned, isKept] = [words2.includes("!"), words2.some((word2) => NO_FAIL.test(word2))];
+  const [isTurned, isKept] = [words2.includes("!"), endsWell(words2)];
   let says = null;
   for (const [n, command] of commands.slice(0, ECHOS).entries()) {
     const [name = "", ...args] = unwrapped(command.words).rest;
@@ -4705,7 +4713,9 @@ function showsPass(check, output) {
   const { commands, at } = check;
   const text2 = plain2(output).replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(PASSED, "").replace(LAST_COUNT, " ?").trimEnd();
   const rows = text2.split("\n");
-  const { rest, says } = heard(check, rows);
+  const { rest: others, says } = heard(check, rows);
+  const isOver2 = passesOver(commands[at].words);
+  const rest = isOver2 ? others.filter((row) => !/\bBUILD SUCCESS\b/.test(row)) : others;
   const shown2 = rest.join("\n");
   if (PERSISTED.test(output) || says === false || FAILED.some((one) => one.test(shown2))) return false;
   if (says && !check.isElse) return true;
@@ -4723,7 +4733,7 @@ function showsPass(check, output) {
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some((one) => ROW.test(one)) || rest.some((row) => TOLD.test(row)));
   if (picks.length || isAway || commands.slice(at).some(({ then }) => then === "$(")) return false;
   if (check.isElse && !rest.length) return false;
-  return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || !check.isElse && TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !HELP.test(shown2) && !isTroubled(0);
+  return rest.every((row) => AROUND.test(row)) && isQuiet(check) && !pipe.some((one) => SHORT.test(one)) || !check.isElse && !isOver2 && TELLS.test(base(unwrapped(commands[at].words).rest[0] ?? "")) && !HELP.test(shown2) && !isTroubled(0);
 }
 var isOpen = (check, output) => BACKGROUND.test(output) || (check.isLost || check.isElse) && !showsPass(check, output);
 function verdictOn(line, { tool, output, isError = false }, where) {

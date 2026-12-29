@@ -12,6 +12,7 @@
 - A project's agent file with hundreds of maps inside maps no longer makes a session slow. The plugin reads 12 levels, and takes a deeper file for one that Claude Code may skip.
 - The plugin no longer pauses after a long shell command that changed many files. It took the command apart again for each file.
 - Scripts named `type:check`, `types:check`, `ts:check`, `tsc:check` or `eslint:check` count as a check, and their silence as a pass.
+- `make -i`, `mvn -fn` and `-Dmaven.test.failure.ignore` end well whatever failed, so their exit code no longer counts as a pass. The output has to show it.
 
 ## 0.4.0 - 2026-12-29
 

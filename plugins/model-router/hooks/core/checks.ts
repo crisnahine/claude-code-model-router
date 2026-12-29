@@ -363,10 +363,19 @@ function runs(command: Command, where: Where, deep: number): boolean | Check {
 }
 
 /** The check that a command line runs: its simple commands and which of them that is. `isLost`: what comes after it, or a flag of its own,
- *  keeps its exit code from being the line's. `isElse`: the line can end well without it. `isOneOf`: another check follows it. `isMixed`: two of
+ *  keeps its exit code from being the line's. `isElse`: the line can end well without it. `isOneOf`: another check follows it, or it goes on after a failure. `isMixed`: two of
  *  them print something where they pass, and nothing tells whose word it is. */
-export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isElse: boolean; isOneOf?: true; isMixed?: boolean }
-const NO_FAIL = /^--(?:issues-)?exit-(?:zero|code=0)$/ // `ruff check --exit-zero`; and a `!` before a command turns its code round
+export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isElse: boolean; isOneOf?: boolean; isMixed?: boolean }
+const NO_FAIL = /(?:^| )--(?:issues-|failure-)?exit-(?:zero|code[= ]0)(?= |$)/ // `ruff check --exit-zero`; and a `!` before a command turns its code round
+/** The flags by which a tool goes on after a failure and ends well all the same. After `make -k` and `mvn -fae` the exit code still tells. */
+const [MAKES_OWN, MAVENS_OWN] = [/^(?:-[^-CfIoWjlOE]*i|--ignore-errors$)/, /^(?:-fn|--fail-never|-Dmaven\.test\.failure\.ignore(?:=true)?)$/]
+const PASSES_OVER = new Map([['make', MAKES_OWN], ['gmake', MAKES_OWN], ['mvn', MAVENS_OWN], ['mvnw', MAVENS_OWN]])
+const passesOver = (words: readonly string[]): boolean => {
+  const { rest } = unwrapped(words)
+  const flag = PASSES_OVER.get(base(rest[0] ?? ''))
+  return !!flag && rest.some(word => flag.test(word))
+}
+const endsWell = (words: readonly string[]): boolean => NO_FAIL.test(words.join(' ')) || passesOver(words)
 
 const among = (check: Check, isMixed: boolean): Check => ({ ...check, isOneOf: true, isMixed })
 
@@ -392,7 +401,7 @@ function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | 
     const at = from ? { ...where, cwd: from.cwd! } : where
     const fed = command.piped && before?.input !== undefined && before.words.join(' ') === 'cat' // `cat <<EOF | python3`
     const found = runs(fed ? { ...command, input: before.input, piped: false } : command, at, deep)
-    const own: Check | null = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.some(word => word === '!' || NO_FAIL.test(word)), isElse: !!command.isElse || (found !== true && found.isElse) }
+    const own: Check | null = !found ? null : found !== true && found.isLost ? found : { commands, at: n, isLost: n <= loses || command.words.includes('!') || endsWell(command.words), isElse: !!command.isElse || (found !== true && found.isElse), isOneOf: passesOver(command.words) }
     if (own) {
       speak += own.isMixed ? 2 : Number(!isQuiet(own))
       first = !first || (!first.isLost && !own.isLost && !own.isElse) ? own : among(first, speak > 1)
@@ -603,7 +612,7 @@ function heard({ commands, at }: Check, rows: readonly string[]): { rest: readon
   const bare = rows.map(row => row.trim())
   const [own, printed] = [new Set<string>(), new Set(bare)]
   const { words } = commands[at]!
-  const [isTurned, isKept] = [words.includes('!'), words.some(word => NO_FAIL.test(word))]
+  const [isTurned, isKept] = [words.includes('!'), endsWell(words)]
   let says: boolean | null = null
   for (const [n, command] of commands.slice(0, ECHOS).entries()) {
     const [name = '', ...args] = unwrapped(command.words).rest
@@ -640,7 +649,9 @@ function showsPass(check: Check, output: string): boolean {
   const { commands, at } = check
   const text = plain(output).replace(/\r\n?|[\u2028\u2029]/g, '\n').replace(PASSED, '').replace(LAST_COUNT, ' ?').trimEnd()
   const rows = text.split('\n')
-  const { rest, says } = heard(check, rows)
+  const { rest: others, says } = heard(check, rows)
+  const isOver = passesOver(commands[at]!.words)
+  const rest = isOver ? others.filter(row => !/\bBUILD SUCCESS\b/.test(row)) : others // Maven then says it of any run
   const shown = rest.join('\n')
   if (PERSISTED.test(output) || says === false || FAILED.some(one => one.test(shown))) return false
   if (says && !check.isElse) return true
@@ -660,7 +671,7 @@ function showsPass(check: Check, output: string): boolean {
   // It says nothing, or nothing of a failure where a tool would.
   if (picks.length || isAway || commands.slice(at).some(({ then }) => then === '$(')) return false
   if (check.isElse && !rest.length) return false
-  return (rest.every(row => AROUND.test(row)) && isQuiet(check) && !pipe.some(one => SHORT.test(one))) || (!check.isElse && TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !HELP.test(shown) && !isTroubled(0))
+  return (rest.every(row => AROUND.test(row)) && isQuiet(check) && !pipe.some(one => SHORT.test(one))) || (!check.isElse && !isOver && TELLS.test(base(unwrapped(commands[at]!.words).rest[0] ?? '')) && !HELP.test(shown) && !isTroubled(0))
 }
 /** Whether a check that came back without an error leaves open how it went: it still runs, or its exit code is lost or can be that of a line
  *  without it, and its output doesn't show that it passed. */

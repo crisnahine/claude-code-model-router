@@ -604,6 +604,21 @@ test('a check behind `||` counts only where its output shows that it ran and pas
     for (const text of ['', 'done']) assert.equal(says(line, text), false, `${line}: ${text}`)
 })
 
+const passes = ([line, output, tool]: readonly [line: string, output: string, tool?: string]): boolean => {
+  const verdict = verdictOf(line, output, false, {}, tool)
+  assert.ok(verdict, line)
+  return verdict.isPassed
+}
+
+// The first two rows are GNU make 3.81's own. Maven's stand in its docs or are typed.
+test('a tool told to pass over failures says nothing by its exit code', () => {
+  const ignored = 'make: [test] Error 1 (ignored)'
+  for (const line of ['make -i test', 'make -ik test', 'make -ki test', 'make -s -i test', 'make --ignore-errors test', 'gmake -i test', 'sudo make -i test', 'make -i test; echo $?', 'make -i test && echo done']) for (const [output, isPassed] of [[ignored, false], ['', false], [`${ignored}\n3 passed`, false], ['3 passed', true], ['0\ndone', false]] as const) assert.equal(passes([line, output]), isPassed, `${line}: ${output}`)
+  for (const line of ['mvn -fn test', 'mvn --fail-never verify', './mvnw test -Dmaven.test.failure.ignore', 'mvn -Dmaven.test.failure.ignore=true verify | tail -20']) for (const [output, isPassed] of [['[INFO] BUILD SUCCESS\n[INFO] Total time:  2 s', false], ['', false], ['[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0\n[INFO] BUILD SUCCESS', true]] as const) assert.equal(passes([line, output]), isPassed, `${line}: ${output}`)
+  for (const line of ['make -k test', 'make -I include test', 'make -C ci test', 'make --keep-going test', 'mvn -fae test', 'mvn -Dmaven.test.failure.ignore=false test']) assert.equal(passes([line, '']), true, line)
+  for (const line of ['rspec --failure-exit-code 0', 'golangci-lint run --issues-exit-code 0']) assert.equal(passes([line, 'x']), false, line)
+})
+
 test('what an agent read of a run in the background shows whether that ended and passed', () => {
   const numbered = (text: string): string => text.split('\n').map((row, n) => `${n + 1}\t${row}`).join('\n')
   for (const [line, text, passed] of [['npm test', '# pass 1\n# fail 0\n\n[exited with code 0]\n', true], ['npm run lint', '\n[exited with code 0]', true], ['npm test', '# pass 1\n# fail 0', false], ['npm test', '# fail 1\n[exited with code 1]', false], ['npm test', '# pass 1\n[killed]', false],
