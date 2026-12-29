@@ -55,10 +55,10 @@ function readSource($: EngineInterface, seen: Seen, source: Source): Promise<voi
   return read
 }
 
-/** Waits until all `reads` are done, or for so long. */
+/** Waits until all `reads` are done, or for so long. With no time left, that is until the next turn of the clock, which takes no number below zero. */
 function within($: EngineInterface, ms: number, reads: readonly Promise<void>[]): Promise<void> {
   return new Promise(resolve => {
-    const timer = $.clock.after(ms, resolve)
+    const timer = $.clock.after(Math.max(0, ms), resolve)
     void Promise.all(reads).then(() => { timer.cancel(); resolve() })
   })
 }

@@ -1157,13 +1157,13 @@ test("a request whose check takes too long stops where a project's settings may 
   slow.$.settings.read = (how: any) => (how.source === 'project' ? new Promise(() => {}) : read(how))
   slow.$.clock.after = (ms: number, run: () => void) => { waits.push(ms); return after(Math.min(ms, 5), run) }
   await slow.step({ agentId: 'a0', model: SONNET }) // the read that hangs is another hook's
-  for (const catchMs of [15_000, 1_000]) {
+  for (const catchMs of [15_000, 1_000, 200]) {
     waits.splice(0)
     slow.engine.catchMs = catchMs
     const { sent, done } = await slow.step({ agentId: 'a1', model: SONNET }, {}, { isLate: 'before' })
     assert.equal(sent, undefined)
     assert.match(done.answer, /^Model Router: its check of this agent's next request failed or took too long/)
-    assert.ok(waits.length && waits.every(ms => ms < catchMs), String(waits))
+    assert.ok(waits.length && waits.every(ms => ms >= 0 && ms < catchMs), String(waits))
   }
   // A read that takes two seconds is waited for.
   const tardy = await play({ options: { max_tier: 'sonnet' }, begin: false })
