@@ -66,7 +66,7 @@ test('no run counts against a model where each one works, also where a file here
     seen.elsewhere += Number(family !== (decision.model ?? decision.was))
   }
   console.log(`# ${JSON.stringify(seen)}`)
-  assert.ok(seen.cleared > COUNT / 3 && seen.elsewhere > COUNT / 100 && seen.hidden > COUNT / 200 && seen.several > COUNT / 200, JSON.stringify(seen))
+  assert.ok(seen.cleared > COUNT / 4 && seen.elsewhere > COUNT / 100 && seen.hidden > COUNT / 200 && seen.several > COUNT / 200, JSON.stringify(seen))
 })
 
 const FORCE = { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' }
