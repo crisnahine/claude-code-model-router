@@ -638,6 +638,17 @@ test('a check that the line may have left out counts only where its output shows
   for (const line of ['if (Test-Path a) { npm test }', 'if (Test-Path a) { cd web; npm test }', 'foreach ($p in $all) { npx tsc -p $p }', 'npm run build; if ($LASTEXITCODE -ne 0) { npm test }']) for (const [output, isPassed] of [['', false], ['3 passed', true]] as const) assert.equal(passes([line, output, 'PowerShell']), isPassed, line)
 })
 
+test('what stands behind a loop, brackets or a shell of its own, and each filter of a pipe, can hide a failure', () => {
+  for (const [line, output] of [
+    ['for p in a b c; do python3 -m unittest $p; done 2>&1 | head -10', '.\nRan 1 test in 0.0s\n\nOK'], ['for p in a b; do python3 -m unittest $p; done 2>&1 | tail -4', '-----\nRan 1 test in 0.0s\n\nOK'], ['(cd web; npm test; echo done) | head -20', '3 passed'], ['{ npm test; } 2>&1 | head -20', '3 passed'], ['if true; then npm test; fi | head -5', '3 passed'],
+    ['bash -c "npm test; echo done" | head -20', '3 passed'], ['bash -c "npm test 2>&1 | tail -50" | head -5', '3 passed'], ['docker compose exec web sh -c "go test ./...; echo done" 2>&1 | head -5', 'ok  \tx/a\t0.10s'], ['{ npm test; echo done; } | grep passed', '3 passed'], ['npm test | (cat; head -3)', '3 passed'], ['(npx tsc; pytest -q) | tail -3', '..\n\n3 passed in 0.1s'],
+    ['node --test | grep pass | grep -v duration', '# pass 3'], ['npm test | grep -E "passed|failed" | grep passed', '3 passed'], ['npm test | grep -v FAILED', '3 passed'], ['npm test | sed -n 1,5p | grep -E "passed|failed"', '3 passed'], ["npm test | sed -e 's/a//' -e '/b/d' | grep fail", '3 passed'], ['npm test | awk -v n=1 /pass/', '3 passed'], ['out=$(npm test 2>&1); echo "$out" | head -5', '3 passed'],
+    // One round of a loop can fail and the next one pass.
+    ['for p in a b; do npm --prefix $p test > /dev/null; echo $?; done', '1\n0'], ['for p in a b; do npm --prefix $p test > /dev/null && echo ok; done', 'ok'], ['for t in a b; do sh run_checks.sh $t; done', 'Segmentation fault\n3 passed'], ['npm test > /dev/null; echo exit=$?; npm run lint > /dev/null; echo exit=$?', 'exit=1\nexit=0'],
+    ['(npm test | tail -3); echo ${PIPESTATUS[0]}', 'x\n0'], ["bash -c 'npm test | tail -5'; echo '3 passed'", 'compiled\n3 passed'],
+  ] as const) assert.equal(passes([line, output]), false, `${line}: ${output}`)
+})
+
 // The first two rows are GNU make 3.81's own. Maven's stand in its docs or are typed.
 test('a tool told to pass over failures says nothing by its exit code', () => {
   const ignored = 'make: [test] Error 1 (ignored)'

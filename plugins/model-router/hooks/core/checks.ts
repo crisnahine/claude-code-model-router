@@ -85,11 +85,11 @@ const BACKSLASHED = /^(?:[A-Za-z]:)?(?:[^\\:*?"'<>|;=\n]*\\)+[^\\*?"'<>|;=\n]*$/
 const PATH = 1_024 // characters of the longest folder that a `cd` is followed to, as macOS takes no longer one
 
 /** One simple command: its words with quotes gone, and the heredoc it reads. `isSent`: a lone `&` sends it off, so the line doesn't wait for it.
- *  `then` is what stands between it and the next one. `isAway`: some of its
+ *  `then` is what stands between it and the next one, and `depth` in how many brackets, branches and loops that stands. `isAway`: some of its
  *  output goes elsewhere. `isElse`: a line that ends well may not have run it, since it stands behind `||`. `isLeft`: nor where it stands in a branch,
  *  in a loop that may have nothing to go through, or behind an `exit 0`. `isTested`: a test that says nothing where it fails stands before it, as in
- *  `[ -f a ] && npm test`. */
-type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; isAway?: true; isElse?: true; isLeft?: true; isTested?: true; group?: Group }
+ *  `[ -f a ] && npm test`. `isLooped`: it stands in a loop. */
+type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; depth?: number; isAway?: true; isElse?: true; isLeft?: true; isTested?: true; isLooped?: true; group?: Group }
 /** A bracket, branch or loop that is open, with what holds for each list in it. `isIdle`: its `do` may never be reached. `isShell`: an `exit` ends it. */
 type Frame = { isElse: boolean; isTested: boolean; isLeft: boolean; isLooped: boolean; isIdle?: boolean; isShell?: boolean }
 /** The brackets a command stands in: a `cd` there lasts to their end. `was` is the folder before the last one, for `cd -`. */
@@ -157,7 +157,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
     const last = command.words.length ? command : found.at(-1)
     const rest = step(command.words)
     if (command.words.length) {
-      found.push(Object.assign(command, { group }, isElse && { isElse }, isTested && { isTested }, within.isLeft && { isLeft: true }))
+      found.push(Object.assign(command, { group }, isElse && { isElse }, isTested && { isTested }, within.isLeft && { isLeft: true }, within.isLooped && { isLooped: true }))
     }
     // What comes after one of these in the same loop or shell may not run.
     const ends = /^(?:(break|continue)|exit 0)$/.exec(rest.slice(0, 3).join(' '))
@@ -170,7 +170,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
       isElse = then === '||' || (then === '|' && isElse) || frames.at(-1)!.isElse
       isTested = (then === '&&' && (isTested || isTest(rest))) || (then === '|' && isTested) || frames.at(-1)!.isTested
     }
-    if (last && then) last.then ??= then
+    if (last && then && last.then === undefined) Object.assign(last, { then, depth: frames.length })
     ;[command, drop] = [{ words: [], piped: then === '|' }, false]
   }
   const open = (joined: boolean): void => {
@@ -427,7 +427,7 @@ function runs(command: Command, where: Where, deep: number): boolean | Check {
 
 /** The check that a command line runs: its simple commands and which of them that is. `isLost`: what comes after it, or a flag of its own,
  *  keeps its exit code from being the line's. `isElse`: the line can end well without it, behind `||`. `isLeft`: or for a branch, a loop, an `exit 0` or
- *  a test before it. `isOneOf`: another check follows it, or it goes on after a failure. `isMixed`: two of them print something where they pass, and nothing
+ *  a test before it. `isOneOf`: another check follows it, or it runs more than once. `isMixed`: two of them print something where they pass, and nothing
  *  tells whose word it is. */
 export type Check = { commands: readonly Command[]; at: number; isLost: boolean; isElse: boolean; isLeft?: boolean; isTested?: boolean; isOneOf?: boolean; isMixed?: boolean }
 const NO_FAIL = /(?:^| )--(?:issues-|failure-)?exit-(?:zero|code[= ]0)(?= |$)/ // `ruff check --exit-zero`; and a `!` before a command turns its code round
@@ -455,6 +455,13 @@ function isHidden(commands: readonly Command[], at: number): boolean {
   const n = commands.findIndex(({ then = '' }, k) => k >= at && /^(?:\|\||&|;)$/.test(then) && !(then === ';' && commands[k + 1]?.words[0] === '}'))
   return n >= 0 && (commands[n]!.then === '||' ? !/^(?:exit [1-9]|false$)/.test(commands[n + 1]?.words.join(' ') ?? '') : n < commands.length - 1)
 }
+/** A check whose exit code a shell inside the line keeps to itself, among the commands of the whole line: `bash -c "npm test; echo done" | head`. */
+function inlined({ commands: own, at, ...check }: Check, commands: readonly Command[], n: number): Check {
+  const { then, depth = 0, isAway, isLooped } = commands[n]!
+  const inner = own.map((command, k): Command => ({ ...command, ...(isLooped ? { isLooped } : {}), ...(k < own.length - 1 ? { depth: (command.depth ?? 0) + depth } : { then, depth, ...(isAway ? { isAway } : {}) }) } as Command))
+  return { ...check, commands: [...commands.slice(0, n), ...inner, ...commands.slice(n + 1)], at: n + at }
+}
+
 /** The first check in a command line, down to 3 shells inside shells. */
 function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | null {
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? []
@@ -475,8 +482,8 @@ function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | 
       const inner = found === true ? null : found
       const isTested = !!command.isTested || !!inner?.isTested
       own = {
-        ...(inner?.isLost ? inner : { commands, at: n }), isTested, isLost: n <= loses || !!inner?.isLost || command.words.includes('!') || endsWell(command.words),
-        isElse: !!command.isElse || !!inner?.isElse, isLeft: !!command.isLeft || !!inner?.isLeft || (isTested && isHidden(commands, n)), isOneOf: !!inner?.isOneOf || passesOver(command.words),
+        ...(!inner?.isLost ? { commands, at: n } : first ? inner : inlined(inner, commands, n)), isTested, isLost: n <= loses || !!inner?.isLost || command.words.includes('!') || endsWell(command.words),
+        isElse: !!command.isElse || !!inner?.isElse, isLeft: !!command.isLeft || !!inner?.isLeft || (isTested && isHidden(commands, n)), isOneOf: !!command.isLooped || !!inner?.isOneOf || passesOver(command.words),
       }
     }
     if (own) {
@@ -680,6 +687,11 @@ const HANDS_ON = /^(?:tail|cat|tee|less|more|sort|uniq|Select-Object|select|Out-
 const CUTS = /^(?:head(?!\S)|(?:Select-Object|select)\b(?!.* -Last ))/i
 /** The commands that show the file a check's output went to. */
 const SHOWS = /^(?:tail|head|cat|[ef]?grep|rg|sed|g?awk|cut|sort|uniq)$/
+/** The filters that look for failures, and those that change a row but leave none out. */
+const isSeeking = (one: string): boolean => (/(?:^|[ /])(?:[efg]?grep|rg|ack|ag) /.test(one) && / -\w*v/.test(one) ? !/\b(?:fail|err)/i.test(one) : /fail|err/i.test(one))
+const REWRITES = /^(?:(?:tr|cut|col|fold|nl|expand)(?: |$)|perl -[ln\d]*p|sed(?: -(?:[Eeru]+|-regexp-extended|-unbuffered))*(?:[; ]+(?:-e )?s([^\w\s\\])(?:\\.|(?!\1)[^\\])*\1(?:\\.|(?!\1)[^\\])*\1[gI]*)+$)/
+/** How many rows a `tail` leaves, 0 where it counts something else. */
+const rowsOf = (tail: string): number => (/ (?:-n ?|--lines[= ])?\+/.test(tail) ? Infinity : Number(/ -(?:n ?|-lines[= ]|Last )?(\d+)(?!\S)/i.exec(tail)?.[1] ?? (/^tail(?: -[fFqv])*$/i.test(tail) ? 10 : 0)))
 const ECHOS = 100 // commands of a line that are looked at for what they print
 const ECHOES = /^(?:echo|printf|Write-(?:Host|Output))$/i
 const CODE = /^(?:[^$]*\\n)?((?:(?!\\n)[^$])*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i
@@ -688,31 +700,39 @@ const CODE = /^(?:[^$]*\\n)?((?:(?!\\n)[^$])*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPES
 function heard({ commands, at }: Check, rows: readonly string[]): { rest: readonly string[]; says: boolean | null } {
   const bare = rows.map(row => row.trim())
   const [own, printed] = [new Set<string>(), new Set(bare)]
-  const { words } = commands[at]!
+  const { words, isLooped, depth } = commands[at]!
   const [isTurned, isKept] = [words.includes('!'), endsWell(words)]
   let says: boolean | null = null
-  for (const [n, command] of commands.slice(0, ECHOS).entries()) {
+  const texts = commands.slice(0, ECHOS).map(command => {
     const [name = '', ...args] = unwrapped(command.words).rest
-    if (!ECHOES.test(name)) continue
-    const text = args.filter(arg => !/^-[neE]+$/.test(arg)).join(' ').trim()
+    return ECHOES.test(name) ? args.filter(arg => !/^-[neE]+$/.test(arg)).join(' ').trim() : null
+  })
+  const codes = new Map<string, readonly string[]>()
+  for (const [n, text] of texts.entries()) {
+    if (text === null) continue
+    const command = commands[n]!
     /** Whether only `signs` stand between the check and the command before this one, and `last` after that. */
     const follows = (signs: readonly string[], last: string): boolean => n > at && commands[n - 1]!.then === last && commands.slice(at, n - 1).every(({ then = '' }) => signs.includes(then))
     const [, label, status, after = ''] = CODE.exec(text) ?? []
     if (label !== undefined) {
       const codeIn = (row: string): string => (row.startsWith(label) && row.endsWith(after) ? row.slice(label.length, row.length - after.length) : '')
-      const row = [...bare].reverse().find(one => /^\d+$/.test(codeIn(one)))
-      if (row === undefined) continue
-      own.add(row)
-      const [isZero, isNext] = [!Number(codeIn(row)), follows([status ? '&&' : '|'], ';')]
+      // One row for each time that the line prints it, which a loop does nobody knows how often.
+      const found = codes.get(text) ?? bare.filter(one => /^\d+$/.test(codeIn(one))).slice(isLooped ? 0 : -texts.filter(one => one === text).length)
+      codes.set(text, found)
+      if (!found.length) continue
+      for (const row of found) own.add(row)
+      // A shell of its own hands on one code, and not those of the pipe in it.
+      const isNext = follows([status ? '&&' : '|'], ';') && (!!status || commands.slice(at, n).every(one => one.depth === depth))
       // After `!` a 0 is a check that failed, while a pipe keeps the code that the check itself gave.
-      if (isZero === (isTurned && isNext && !!status)) return { rest: rows, says: false }
-      if (isZero && isNext && !isKept) says = true
+      if (found.some(row => !Number(codeIn(row)) === (isTurned && isNext && !!status))) return { rest: rows, says: false }
+      if (isNext && !isKept && !(isTurned && status)) says = true
     } else {
       const lines = text.split(/\\n|\n/).map(line => line.trim()).filter(Boolean)
       if (!lines.length || !lines.every(line => printed.has(line))) continue
       const isNext = follows(['&&'], '&&')
       if ((isTurned && isNext) || follows(['&&', '||', '|'], '||') || (n > at && command.words[0] === 'else')) return { rest: rows, says: false }
-      if (isNext && !isKept) says = true
+      // In a loop it can be the word on another round, unless a failure has a word of its own.
+      if (isNext && !isKept && (!isLooped || command.then === '||')) says = true
       for (const line of lines) own.add(line)
     }
   }
@@ -721,6 +741,29 @@ function heard({ commands, at }: Check, rows: readonly string[]): { rest: readon
 
 /** Node's word on tests that tested nothing: beside it, one on those that ran has to show, which `tail -5` cuts off. */
 const LEFT_OUT = /^(?:#|\u2139) (?:skipped|todo) [1-9]/m
+/** What the output of a check went through: the rest of its pipe, what stands behind the brackets, the branch or the loop around it, or what shows the file
+ *  or the variable it went to. `isAfter`: other commands print into that one too. */
+function wayOf({ commands, at }: Check): { line: string; isAfter: boolean }[] {
+  const isAway = commands.slice(at).some(command => command.isAway)
+  const way: { line: string; isAfter: boolean }[] = []
+  let [isIn, isAfter, isCaught, level] = [true, false, false, Infinity]
+  for (let n = at + 1; n < commands.length; n++) {
+    const { then, depth = 0 } = commands[n - 1]!
+    const { words } = commands[n]!
+    isCaught ||= then === '$(' && depth <= level
+    const isEcho = isCaught && ECHOES.test(words[0] ?? '') && words.some(word => word.includes('$'))
+    if (then === '|') isIn ||= depth < level
+    else if (depth <= level || !isIn) {
+      isIn = isEcho || (isAway && SHOWS.test(words[0] ?? ''))
+      isAfter = !isIn
+      if (isIn) level = depth
+    }
+    level = Math.min(level, depth)
+    if (isIn && !isEcho) way.push({ line: words.join(' '), isAfter })
+  }
+  return way
+}
+
 /** Whether the output of a check whose exit code is lost, or that may not have run, shows plainly that it passed. */
 function showsPass(check: Check, output: string): boolean {
   const { commands, at } = check
@@ -733,15 +776,13 @@ function showsPass(check: Check, output: string): boolean {
   if (PERSISTED.test(output) || says === false || FAILED.some(one => one.test(shown))) return false
   if (says && !check.isElse) return true
   if ([...LACKING, ...CUT_OFF].some(one => one.test(shown)) || isShort(rest) || (LEFT_OUT.test(shown) && !RAN.test(shown))) return false
-  const isAway = commands.slice(at).some(command => command.isAway)
-  // What the output went through: the rest of the pipe, or what shows the file it went to.
-  let isIn = true
-  const pipe = commands.slice(at + 1).flatMap(({ words }, n) => {
-    if (commands[at + n]!.then !== '|') isIn = isAway && SHOWS.test(words[0] ?? '')
-    return isIn ? [words.join(' ')] : []
-  })
+  const [isAway, way] = [commands.slice(at).some(command => command.isAway), wayOf(check)]
+  const pipe = way.map(({ line }) => line)
   const picks = pipe.filter(one => !HANDS_ON.test(one))
-  if (check.isMixed || pipe.some(one => CUTS.test(one)) || (picks.length && !picks.some(one => /fail|err|-v/i.test(one)))) return false
+  if (check.isMixed || pipe.some(one => CUTS.test(one)) || (picks.length && !(picks.some(isSeeking) && picks.every(one => isSeeking(one) || REWRITES.test(one))))) return false
+  // An end that is all the output of several checks can leave out the first of them. Blank rows at either end are gone from what is here.
+  const count = plain(output).trim().split('\n').length
+  if (check.isOneOf && way.some(({ line, isAfter }) => isAfter && /^(?:tail|Select-Object|select)(?!\S)/i.test(line) && 2 * count >= rowsOf(line))) return false
   const clear = rest.map(row => CLEAR.some(one => one.test(row)) && !SOME_BAD.test(row))
   const isTroubled = (from: number): boolean => rest.some((row, n) => n >= from && !clear[n] && (TROUBLE.test(row) || SOME_BAD.test(row)))
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some(one => ROW.test(one)) || rest.some(row => TOLD.test(row)))

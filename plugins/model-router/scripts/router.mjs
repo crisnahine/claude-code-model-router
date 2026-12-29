@@ -4264,7 +4264,7 @@ function commandsOf(text2, posix) {
     const last = command.words.length ? command : found.at(-1);
     const rest = step2(command.words);
     if (command.words.length) {
-      found.push(Object.assign(command, { group }, isElse && { isElse }, isTested && { isTested }, within2.isLeft && { isLeft: true }));
+      found.push(Object.assign(command, { group }, isElse && { isElse }, isTested && { isTested }, within2.isLeft && { isLeft: true }, within2.isLooped && { isLooped: true }));
     }
     const ends2 = /^(?:(break|continue)|exit 0)$/.exec(rest.slice(0, 3).join(" "));
     if (ends2) for (let n = frames.length - 1; n >= 0 && (!ends2[1] || frames[n].isLooped); n--) {
@@ -4275,7 +4275,7 @@ function commandsOf(text2, posix) {
       isElse = then === "||" || then === "|" && isElse || frames.at(-1).isElse;
       isTested = then === "&&" && (isTested || isTest(rest)) || then === "|" && isTested || frames.at(-1).isTested;
     }
-    if (last && then) last.then ??= then;
+    if (last && then && last.then === void 0) Object.assign(last, { then, depth: frames.length });
     [command, drop] = [{ words: [], piped: then === "|" }, false];
   };
   const open3 = (joined2) => {
@@ -4529,6 +4529,11 @@ function isHidden(commands, at) {
   const n = commands.findIndex(({ then = "" }, k) => k >= at && /^(?:\|\||&|;)$/.test(then) && !(then === ";" && commands[k + 1]?.words[0] === "}"));
   return n >= 0 && (commands[n].then === "||" ? !/^(?:exit [1-9]|false$)/.test(commands[n + 1]?.words.join(" ") ?? "") : n < commands.length - 1);
 }
+function inlined({ commands: own2, at, ...check }, commands, n) {
+  const { then, depth = 0, isAway, isLooped } = commands[n];
+  const inner2 = own2.map((command, k) => ({ ...command, ...isLooped ? { isLooped } : {}, ...k < own2.length - 1 ? { depth: (command.depth ?? 0) + depth } : { then, depth, ...isAway ? { isAway } : {} } }));
+  return { ...check, commands: [...commands.slice(0, n), ...inner2, ...commands.slice(n + 1)], at: n + at };
+}
 function checkIn(line, where, posix, deep = 0) {
   const commands = (deep > 3 ? null : commandsOf(line, posix)) ?? [];
   if (isWindows(where.root)) for (const command of commands) command.words = command.words.map((word2) => BACKSLASHED.test(word2) ? word2.replaceAll("\\", "/") : word2);
@@ -4548,12 +4553,12 @@ function checkIn(line, where, posix, deep = 0) {
       const inner2 = found === true ? null : found;
       const isTested = !!command.isTested || !!inner2?.isTested;
       own2 = {
-        ...inner2?.isLost ? inner2 : { commands, at: n },
+        ...!inner2?.isLost ? { commands, at: n } : first ? inner2 : inlined(inner2, commands, n),
         isTested,
         isLost: n <= loses || !!inner2?.isLost || command.words.includes("!") || endsWell(command.words),
         isElse: !!command.isElse || !!inner2?.isElse,
         isLeft: !!command.isLeft || !!inner2?.isLeft || isTested && isHidden(commands, n),
-        isOneOf: !!inner2?.isOneOf || passesOver(command.words)
+        isOneOf: !!command.isLooped || !!inner2?.isOneOf || passesOver(command.words)
       };
     }
     if (own2) {
@@ -4744,41 +4749,69 @@ var TROUBLE = /(?:\b|[a-z])(?:error|fail(?:ed|ure|s|ing)?|exception|fatal|panic(
 var HANDS_ON = /^(?:tail|cat|tee|less|more|sort|uniq|Select-Object|select|Out-(?:String|Host))(?!\S)/i;
 var CUTS = /^(?:head(?!\S)|(?:Select-Object|select)\b(?!.* -Last ))/i;
 var SHOWS = /^(?:tail|head|cat|[ef]?grep|rg|sed|g?awk|cut|sort|uniq)$/;
+var isSeeking = (one) => /(?:^|[ /])(?:[efg]?grep|rg|ack|ag) /.test(one) && / -\w*v/.test(one) ? !/\b(?:fail|err)/i.test(one) : /fail|err/i.test(one);
+var REWRITES = /^(?:(?:tr|cut|col|fold|nl|expand)(?: |$)|perl -[ln\d]*p|sed(?: -(?:[Eeru]+|-regexp-extended|-unbuffered))*(?:[; ]+(?:-e )?s([^\w\s\\])(?:\\.|(?!\1)[^\\])*\1(?:\\.|(?!\1)[^\\])*\1[gI]*)+$)/;
+var rowsOf = (tail) => / (?:-n ?|--lines[= ])?\+/.test(tail) ? Infinity : Number(/ -(?:n ?|-lines[= ]|Last )?(\d+)(?!\S)/i.exec(tail)?.[1] ?? (/^tail(?: -[fFqv])*$/i.test(tail) ? 10 : 0));
 var ECHOS = 100;
 var ECHOES = /^(?:echo|printf|Write-(?:Host|Output))$/i;
 var CODE2 = /^(?:[^$]*\\n)?((?:(?!\\n)[^$])*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPESTATUS\[0|pipestatus\[1)\])\}?([^$]*)$/i;
 function heard({ commands, at }, rows) {
   const bare2 = rows.map((row) => row.trim());
   const [own2, printed2] = [/* @__PURE__ */ new Set(), new Set(bare2)];
-  const { words: words2 } = commands[at];
+  const { words: words2, isLooped, depth } = commands[at];
   const [isTurned, isKept] = [words2.includes("!"), endsWell(words2)];
   let says = null;
-  for (const [n, command] of commands.slice(0, ECHOS).entries()) {
+  const texts = commands.slice(0, ECHOS).map((command) => {
     const [name = "", ...args] = unwrapped(command.words).rest;
-    if (!ECHOES.test(name)) continue;
-    const text2 = args.filter((arg) => !/^-[neE]+$/.test(arg)).join(" ").trim();
+    return ECHOES.test(name) ? args.filter((arg) => !/^-[neE]+$/.test(arg)).join(" ").trim() : null;
+  });
+  const codes = /* @__PURE__ */ new Map();
+  for (const [n, text2] of texts.entries()) {
+    if (text2 === null) continue;
+    const command = commands[n];
     const follows = (signs, last) => n > at && commands[n - 1].then === last && commands.slice(at, n - 1).every(({ then = "" }) => signs.includes(then));
     const [, label, status, after = ""] = CODE2.exec(text2) ?? [];
     if (label !== void 0) {
-      const codeIn = (row2) => row2.startsWith(label) && row2.endsWith(after) ? row2.slice(label.length, row2.length - after.length) : "";
-      const row = [...bare2].reverse().find((one) => /^\d+$/.test(codeIn(one)));
-      if (row === void 0) continue;
-      own2.add(row);
-      const [isZero, isNext] = [!Number(codeIn(row)), follows([status ? "&&" : "|"], ";")];
-      if (isZero === (isTurned && isNext && !!status)) return { rest: rows, says: false };
-      if (isZero && isNext && !isKept) says = true;
+      const codeIn = (row) => row.startsWith(label) && row.endsWith(after) ? row.slice(label.length, row.length - after.length) : "";
+      const found = codes.get(text2) ?? bare2.filter((one) => /^\d+$/.test(codeIn(one))).slice(isLooped ? 0 : -texts.filter((one) => one === text2).length);
+      codes.set(text2, found);
+      if (!found.length) continue;
+      for (const row of found) own2.add(row);
+      const isNext = follows([status ? "&&" : "|"], ";") && (!!status || commands.slice(at, n).every((one) => one.depth === depth));
+      if (found.some((row) => !Number(codeIn(row)) === (isTurned && isNext && !!status))) return { rest: rows, says: false };
+      if (isNext && !isKept && !(isTurned && status)) says = true;
     } else {
       const lines = text2.split(/\\n|\n/).map((line) => line.trim()).filter(Boolean);
       if (!lines.length || !lines.every((line) => printed2.has(line))) continue;
       const isNext = follows(["&&"], "&&");
       if (isTurned && isNext || follows(["&&", "||", "|"], "||") || n > at && command.words[0] === "else") return { rest: rows, says: false };
-      if (isNext && !isKept) says = true;
+      if (isNext && !isKept && (!isLooped || command.then === "||")) says = true;
       for (const line of lines) own2.add(line);
     }
   }
   return { rest: rows.filter((_, n) => bare2[n] && !own2.has(bare2[n])), says };
 }
 var LEFT_OUT = /^(?:#|\u2139) (?:skipped|todo) [1-9]/m;
+function wayOf({ commands, at }) {
+  const isAway = commands.slice(at).some((command) => command.isAway);
+  const way = [];
+  let [isIn, isAfter, isCaught, level] = [true, false, false, Infinity];
+  for (let n = at + 1; n < commands.length; n++) {
+    const { then, depth = 0 } = commands[n - 1];
+    const { words: words2 } = commands[n];
+    isCaught ||= then === "$(" && depth <= level;
+    const isEcho = isCaught && ECHOES.test(words2[0] ?? "") && words2.some((word2) => word2.includes("$"));
+    if (then === "|") isIn ||= depth < level;
+    else if (depth <= level || !isIn) {
+      isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
+      isAfter = !isIn;
+      if (isIn) level = depth;
+    }
+    level = Math.min(level, depth);
+    if (isIn && !isEcho) way.push({ line: words2.join(" "), isAfter });
+  }
+  return way;
+}
 function showsPass(check, output) {
   const { commands, at } = check;
   const text2 = plain2(output).replace(/\r\n?|[\u2028\u2029]/g, "\n").replace(PASSED, "").replace(LAST_COUNT, " ?").trimEnd();
@@ -4790,14 +4823,12 @@ function showsPass(check, output) {
   if (PERSISTED.test(output) || says === false || FAILED.some((one) => one.test(shown2))) return false;
   if (says && !check.isElse) return true;
   if ([...LACKING, ...CUT_OFF].some((one) => one.test(shown2)) || isShort2(rest) || LEFT_OUT.test(shown2) && !RAN.test(shown2)) return false;
-  const isAway = commands.slice(at).some((command) => command.isAway);
-  let isIn = true;
-  const pipe = commands.slice(at + 1).flatMap(({ words: words2 }, n) => {
-    if (commands[at + n].then !== "|") isIn = isAway && SHOWS.test(words2[0] ?? "");
-    return isIn ? [words2.join(" ")] : [];
-  });
+  const [isAway, way] = [commands.slice(at).some((command) => command.isAway), wayOf(check)];
+  const pipe = way.map(({ line }) => line);
   const picks = pipe.filter((one) => !HANDS_ON.test(one));
-  if (check.isMixed || pipe.some((one) => CUTS.test(one)) || picks.length && !picks.some((one) => /fail|err|-v/i.test(one))) return false;
+  if (check.isMixed || pipe.some((one) => CUTS.test(one)) || picks.length && !(picks.some(isSeeking) && picks.every((one) => isSeeking(one) || REWRITES.test(one)))) return false;
+  const count2 = plain2(output).trim().split("\n").length;
+  if (check.isOneOf && way.some(({ line, isAfter }) => isAfter && /^(?:tail|Select-Object|select)(?!\S)/i.test(line) && 2 * count2 >= rowsOf(line))) return false;
   const clear = rest.map((row) => CLEAR.some((one) => one.test(row)) && !SOME_BAD.test(row));
   const isTroubled = (from) => rest.some((row, n) => n >= from && !clear[n] && (TROUBLE.test(row) || SOME_BAD.test(row)));
   if (clear.includes(true)) return !isTroubled(check.isOneOf ? 0 : clear.lastIndexOf(true)) && (!pipe.some((one) => ROW.test(one)) || rest.some((row) => TOLD.test(row)));
@@ -6801,7 +6832,7 @@ function sparedRun(setup, call, { facts, decision }, model) {
     reason: `${decision.reason}, and ${holds.join(" and ")} ${holds.length > 1 ? "hold" : "holds"} each of its requests`
   };
 }
-function wayOf(setup, { facts, decision: { action }, answer: answer2, ends: ends2, orElse, mayStay }) {
+function wayOf2(setup, { facts, decision: { action }, answer: answer2, ends: ends2, orElse, mayStay }) {
   if (action === "deny") return "";
   const { reg, named: named4, input: { parent } } = setup;
   const goes = action === "rewrite" && answer2?.model;
@@ -6821,7 +6852,7 @@ function oneEnd(setup, call, routed3) {
   const listed5 = action === "keep" && answer2?.model;
   const lost = mayStay && !spared ? decision.model || decision.was : null;
   const [goes, closed] = [answer2?.model, closedName(setup, routed3)];
-  const moved = spared ? "" : wayOf(setup, routed3);
+  const moved = spared ? "" : wayOf2(setup, routed3);
   const why = closed ? `${decision.reason.replace(`; the router writes ${goes} on the call`, "")}; availableModels or deniedModels closes ${plain(closed)} here, so the router sends ${goes}` : spared?.reason ?? decision.reason;
   return {
     action: decision.isHeld || listed5 ? "rewrite" : action,
