@@ -1,7 +1,7 @@
 // The pane in a terminal: the sign and the count, the look's picture, the agents, and what the person can do, each with the rows it takes.
 import type { Elements, RenderElement } from 'claude-code'
 import { sumOf } from '../core/usage'
-import { briefly, countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, lineOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
+import { answersOf, briefly, countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, lineOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
 import type { Shown } from './facts'
 import { costOf, modelOf, routeOf, shortSumOf, sightOf } from './ladder'
 import type { Agent } from './ladder'
@@ -52,7 +52,7 @@ function ends(kit: Kit, width: number, left: readonly Part[], right: readonly Pa
   return { rows: beside, drawn: kit.Box({ justifyContent: 'space-between', columnGap: 2, children: [start(room).drawn, kit.Box({ flexShrink: 0, children: paneLine(kit, right) })] }) }
 }
 
-const countParts = (agents: readonly Agent[], shown: Shown): Part[] => joined(counts(agents, shown.board?.past).map(({ state, count }) => countPart(state, count, shown.manner)), shown.manner)
+const countParts = (agents: readonly Agent[], shown: Shown, is: (one: ReturnType<typeof counts>[number]) => boolean = () => true): Part[] => joined(counts(agents, shown.board?.past).filter(is).map(({ state, count }) => countPart(state, count, shown.manner)), shown.manner)
 
 /** An agent's state in a word, where the mark alone would not say it. */
 function statePart({ status }: Agent): Part[] {
@@ -446,7 +446,20 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
   const state = leadOf(board, manner)
   const isUrgent = !!state.color // that it is off, or lets no agent start, has to show
   const [title, name] = [sign(manner), { text: 'Model Router', strong: true as const }]
-  const inHead = (room: number): Part[] => [...title, ...(agents.length ? fitted(counts(agents, past), [cost, brief], manner, room - size(title)) : [name])]
+  const answers = answersOf(board, manner)
+  /** What the head can say, the one to have first. */
+  const heads = (room: number): Part[][] => {
+    if (!agents.length) return [[...title, name]]
+    const left = room - size(title)
+    const [said, plain] = [[answers], []].map(lead => fitted(counts(agents, past), [cost, brief], manner, left, lead)) as [Part[], Part[]]
+    const tight = !isUrgent && width >= NARROW ? [briefly(board, manner, left, answers)] : []
+    return [...(answers.length ? [said, ...tight] : []), plain].map(parts => [...title, ...parts])
+  }
+  const inHead = (room: number): Part[] => {
+    const all = heads(room)
+    return all.find(parts => size(parts) <= room) ?? all.at(-1)!
+  }
+  const beside = (room: number): Part[] => [joined([[state], answers], manner), ...(isUrgent || !answers.length ? [] : [answers])].find(parts => size(parts) <= room) ?? [state]
   const short = inHead(width - (isUrgent ? size([state]) + 2 : 0))
   const { trouble } = sortedOut(agents, shown.seen)
   const seen = trouble.length ? [seenOf(trouble, shown)] : []
@@ -454,19 +467,25 @@ function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts 
    *  count of those that are done and the cost give way to the one for the look. */
   const headWith = (made: readonly Made[], isForLook = false): Block | undefined => {
     const room = width - cellsFor(made, NEAR)
-    const ways = [isUrgent ? joined([inHead(room - size([state]) - 3), [state]], manner) : inHead(room), ...(isForLook ? [] : [briefly(board, manner, room)])]
+    const ways = [...(isUrgent ? heads(room - size([state]) - 3).map(parts => joined([parts, [state]], manner)) : heads(room)), ...(isForLook ? [] : [briefly(board, manner, room)])]
     const parts = ways.find(some => size(some) <= room && (!seen.length || some.some(({ text }) => /failed|stopped/.test(text))))
     return parts && withButtons(kit, parts, made)
   }
   const [low, only] = [seen.length ? headWith(seen) : undefined, headWith([...seen, turnOf(shown)], true)]
   const pictures = look.terminal(kit, scene, width)
+  const named = ends(kit, width, [...title, name], beside(width - size([...title, name]) - 2))
+  const tallied = (on: Part[], some: Part[], price: Part[]): Block => ends(kit, width, [...title, ...joined([isUrgent ? [state] : [], on, some], manner)], price)
+  const [each, open] = [countParts(agents, shown), countParts(agents, shown, ({ state }) => state !== 'done')]
+  const bare = tallied([], each, cost)
+  // The model that answers costs the list no row: the count of those that are done gives way to it.
+  const tally = answers.length ? ([[each, cost], [open, cost], [open, brief]] as const).map(([some, price]) => tallied(answers, some, price)).find(({ rows }) => rows <= bare.rows) ?? bare : bare
   return {
     top: column(kit, [ends(kit, width, [...title, name], [state]), words(kit, sessionParts(shown), width)]),
     pictures,
     sums: pictures[0]?.hasSums ? [] : [ends(kit, width, countParts(agents, shown), cost)],
-    head: ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []),
-    title: ends(kit, width, [...title, name], [state]),
-    ...(spent && !pictures[0]?.hasSums ? { tally: ends(kit, width, [...title, ...joined([isUrgent ? [state] : [], countParts(agents, shown)], manner)], cost) } : {}),
+    head: agents.length ? ends(kit, width, short, isUrgent || size(short) + 2 + size([state]) <= width ? [state] : []) : named,
+    title: named,
+    ...(spent && !pictures[0]?.hasSums ? { tally } : {}),
     ...(low ? { low } : {}), ...(only ? { only } : {}),
     draws: look.table && width >= NARROW ? [[agentRow, 0]] : [[agentCard, 1], [agentCard, 0], ...(width < NARROW ? [[shortCard, 0]] as const : [])], end: spent ? [quiet(kit, ESTIMATES, width)] : [], gap: 1,
   }

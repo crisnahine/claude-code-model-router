@@ -104,6 +104,9 @@ export function fitted(states: ReturnType<typeof counts>, costs: readonly Part[]
 export const leadOf = ({ routing, blocked }: Board, manner: Manner): Part => (routing === false ? urgent('routing off', 'warning', manner)
   : blocked ? urgent('no agent can start', 'warning', manner) : { text: 'routing on', dim: true })
 
+/** The model that answers the person, where that isn't the session's own. */
+export const answersOf = ({ on }: Board, manner: Manner): Part[] => (on ? [...chip(on, manner), { text: held(' answers', manner) }] : [])
+
 type Fits = (parts: readonly Part[]) => boolean
 /** What is left of the line where even that has no room: the model that answers, the states that may need the person first, and how many more agents there are. */
 function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[], manner: Manner, fits: Fits): Part[] {
@@ -121,10 +124,10 @@ function squeezed(states: ReturnType<typeof counts>, lead: Part, answers: Part[]
 /** How the routing and its agents stand, in one line. An app can cut it anywhere, so there what the person needs comes first. A terminal cuts
  *  what goes past its last row, so there the line keeps to those it has, as `fits` tells. */
 export function statusParts(board: Board, manner: Manner, room = Infinity, fits: Fits = () => true): Part[] {
-  const { agents, past, on } = board
+  const { agents, past } = board
   const spent = total(agents, past)
   const lead = leadOf(board, manner)
-  const answers: Part[] = on ? [...chip(on, manner), { text: held(' answers', manner) }] : [] // where that isn't the session's own model
+  const answers = answersOf(board, manner)
   const [states, cost] = [counts(agents, past).filter(({ state }) => state !== 'ended'), spent ? [{ text: held(`${spent} est.`, manner), dim: true as const }] : []]
   if (manner !== 'app') {
     const parts = fitted(states, [cost], manner, room, [[lead], answers])
@@ -135,8 +138,8 @@ export function statusParts(board: Board, manner: Manner, room = Infinity, fits:
   return joined([answers, ...(lead.color || !states.length ? [[lead]] : []), ...facts], manner)
 }
 
-/** The counts in the one row that a low pane has for them, those that may need the person first. */
-export const briefly = (board: Board, manner: Manner, room: number): Part[] => squeezed(counts(board.agents, board.past), leadOf(board, manner), [], manner, parts => size(parts) <= room)
+/** The counts in the one row that a low pane has for them, those that may need the person first, after the model that `answers` where that is given. */
+export const briefly = (board: Board, manner: Manner, room: number, answers: Part[] = []): Part[] => squeezed(counts(board.agents, board.past), leadOf(board, manner), answers, manner, parts => size(parts) <= room)
 
 /** What the person may want to act on. `isShort` leaves out what to do about it. */
 export function notices(shown: Shown, isShort = false): string[] {

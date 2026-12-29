@@ -128,6 +128,20 @@ test('no agent at work goes out of sight for the figures, and many failed ones l
   for (const rows of [20, 24, 28]) assert.match(said(terminalPane(kit(), shown(steps, { board }), 97, rows)).join('\n'), /picture of 1/, `${rows}`)
 })
 
+test('a pane with no room for the line on the session names the model that answers in its first line, and that takes no row, whatever the look', () => {
+  const draw = (look: Look, board: Board, gone: Gone[], columns: number, rows: number): any => terminalPane(kit(), shown(look, { board, gone }), columns, rows)
+  for (const look of Object.values(LOOKS)) for (const [count, working] of [[0, 0], [1, 0], [1, 1], [5, 2], [45, 4], [200, 8]] as const) for (const more of [{}, { routing: false }]) {
+    const { board, gone } = session(count, working)
+    for (const columns of [28, 40, 60, 80, 100]) for (let rows = 4; rows <= 40; rows++) {
+      const [is, was] = [{ on: 'claude-sonnet-5-6' }, {}].map(on => draw(look, { ...board, ...more, ...on }, gone, columns, rows))
+      const say = `${look.name}, ${count} agents, ${columns}x${rows}, ${JSON.stringify(more)}`
+      if (columns >= 80 && !('routing' in more)) assert.match(said(is).join(' ').replaceAll('\u00a0', ' '), /this conversation: ▃ Sonnet 5\.6|Sonnet 5\.6 answers/, say)
+      if (!said(was).join(' ').includes('This session:')) assert.deepEqual([listed(is, board.agents), buttons(is)], [listed(was, board.agents), buttons(was)], say) // that line can take a row more
+      assert.ok(sizeOf(is, columns).rows <= Math.max(rows, sizeOf(was, columns).rows), say)
+    }
+  }
+})
+
 test('however low the pane is, an agent at work is in sight where one works, whatever the look', () => {
   const off = { routing: false }, blocked = { blocked: 'CLAUDE_CODE_SUBAGENT_MODEL is empty. Take it out' }
   for (const look of Object.values(LOOKS)) for (const manner of ['bars', 'plain'] as const) for (const [count, working] of [[1, 1], [5, 2], [45, 4], [500, 120]] as const) for (const more of [{}, off, blocked]) {
