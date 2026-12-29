@@ -3,7 +3,7 @@ import type { Elements, RenderElement } from 'claude-code'
 import { sumOf } from '../core/usage'
 import { briefly, countPart, counts, ESTIMATES, fitted, isOff, isUnfolded, leadOf, lineOf, moreOf, NO_AGENTS, nothingYet, notices, resting, runParts, runsOf, sessionParts, statusParts, timeOf } from './facts'
 import type { Shown } from './facts'
-import { costOf, modelOf, routeOf, sightOf } from './ladder'
+import { costOf, modelOf, routeOf, shortSumOf, sightOf } from './ladder'
 import type { Agent } from './ladder'
 import { listOf, mostOf, openedOf, sortedOut, whenOf } from './list'
 import type { Group, Listing } from './list'
@@ -437,18 +437,19 @@ type Parts = {
 
 function drawnParts(kit: Kit, shown: Shown, width: number, scene: Scene): Parts {
   const { board = { agents: [] }, manner, look } = shown
-  const { cost: spent } = scene
+  const { cost: spent, whole } = scene
   const { agents, past } = board
   const cost: Part[] = spent ? [{ text: held(spent, manner), strong: true }, { text: held(' est.', manner), dim: true }] : []
+  const brief: Part[] = spent ? [{ text: shortSumOf(whole), strong: true }] : []
   const state = leadOf(board, manner)
   const isUrgent = !!state.color // that it is off, or lets no agent start, has to show
   const [title, name] = [sign(manner), { text: 'Model Router', strong: true as const }]
-  const inHead = (room: number): Part[] => [...title, ...(agents.length ? fitted(counts(agents, past), cost, manner, room - size(title)) : [name])]
+  const inHead = (room: number): Part[] => [...title, ...(agents.length ? fitted(counts(agents, past), [cost, brief], manner, room - size(title)) : [name])]
   const short = inHead(width - (isUrgent ? size([state]) + 2 : 0))
   const { trouble } = sortedOut(agents, shown.seen)
   const seen = trouble.length ? [seenOf(trouble, shown)] : []
-  /** The head with these buttons at its end, where they leave its words the room. The one of the failed needs the word it speaks of, and no count gives
-   *  way to the one for the look. */
+  /** The head with these buttons at its end, where they leave its words the room. The one of the failed needs the word it speaks of, and only the
+   *  count of those that are done and the cost give way to the one for the look. */
   const headWith = (made: readonly Made[], isForLook = false): Block | undefined => {
     const room = width - cellsFor(made, NEAR)
     const ways = [isUrgent ? joined([inHead(room - size([state]) - 3), [state]], manner) : inHead(room), ...(isForLook ? [] : [briefly(board, manner, room)])]

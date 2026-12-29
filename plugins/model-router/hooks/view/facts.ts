@@ -92,10 +92,10 @@ export function moreOf(agent: Agent, { view }: Shown): string[] {
   return [agent.doing && `Now: ${agent.doing}`, reason && `${reason.charAt(0).toUpperCase()}${reason.slice(1).replace(/(?<!\.)\.+$/, '').replace(/(?<!…)$/, '.')}`, facts].filter(line => !!line) as string[]
 }
 
-/** The counts and the cost as far as `room` takes them: those that are done give way first, then the cost. */
-export function fitted(states: ReturnType<typeof counts>, cost: Part[], manner: Manner, room: number, lead: Part[][] = []): Part[] {
+/** The counts and the cost as far as `room` takes them: those that are done give way first, then the cost to each shorter one of `costs`, then all of it. */
+export function fitted(states: ReturnType<typeof counts>, costs: readonly Part[][], manner: Manner, room: number, lead: Part[][] = []): Part[] {
   const open = states.filter(({ state }) => state !== 'done')
-  const ways = ([[states, cost], [open, cost], [open.length ? open : states, []]] as const)
+  const ways = ([[states, costs[0]!], ...costs.map(cost => [open, cost] as const), [open.length ? open : states, []]] as const)
     .map(([some, sum]) => joined([...lead, ...some.map(({ state, count }) => countPart(state, count, manner)), sum], manner))
   return ways.find(parts => size(parts) <= room) ?? ways.at(-1)!
 }
@@ -127,7 +127,7 @@ export function statusParts(board: Board, manner: Manner, room = Infinity, fits:
   const answers: Part[] = on ? [...chip(on, manner), { text: held(' answers', manner) }] : [] // where that isn't the session's own model
   const [states, cost] = [counts(agents, past).filter(({ state }) => state !== 'ended'), spent ? [{ text: held(`${spent} est.`, manner), dim: true as const }] : []]
   if (manner !== 'app') {
-    const parts = fitted(states, cost, manner, room, [[lead], answers])
+    const parts = fitted(states, [cost], manner, room, [[lead], answers])
     return fits(parts) ? parts : squeezed(states, lead, answers, manner, fits)
   }
   const some = (is: (state: State) => boolean): Part[][] => states.filter(({ state }) => is(state)).map(({ state, count }) => countPart(state, count, manner))

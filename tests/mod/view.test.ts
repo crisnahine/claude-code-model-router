@@ -1137,6 +1137,15 @@ test('a pane of 9 rows or more has the button that turns routing off, also where
   assert.deepEqual(without, [])
 })
 
+test('beside the button for the look the word that a cost is an estimate gives way before the cost', () => {
+  const agents = [...Array.from({ length: 4 }, (_, at) => ({ ...WORKING, id: `w${at}` })), ...['failed', 'failed', 'killed', 'killed'].map((status, at) => ({ ...FAILED, id: `f${at}`, status })), ...Array.from({ length: 22 }, (_, at) => ({ ...DONE, id: `d${at}`, usd: 12.6 }))]
+  const head = (columns: number, more: Partial<Board> = {}): string[] => inTerminal({ board: { ...BOARD, agents, ...more } }, columns, 6).slice(0, 3)
+  assert.deepEqual(head(76), ['▁▃▅▇ 4 working · 2 failed · 2 stopped · $278.24', '[seen]', '[look]'], 'what a terminal of 80 by 24 leaves the pane')
+  assert.deepEqual(head(79), ['▁▃▅▇ 4 working · 2 failed · 2 stopped · $278.24 est.', '[seen]', '[look]'])
+  const isOpen = { past: [{ at: NOW - 40 * 3_600_000, status: 'completed', model: 'opus', count: 1, usd: 1, isOpen: true }] } satisfies Partial<Board>
+  assert.deepEqual(head(76, isOpen), ['▁▃▅▇ 4 working · 2 failed · 2 stopped · >$279.24', '[seen]', '[look]'], 'the least that it can be, in few letters')
+})
+
 test('in a narrow pane an agent\'s time and cost end its second line, so its name has the row and all four have their reasons', () => {
   const board = { ...BOARD, now: undefined, agents: FOUR }
   const drawn = inTerminal({ board }, 39, 38) // what a window of 110 columns leaves beside the chat
