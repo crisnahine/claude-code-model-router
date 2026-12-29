@@ -37,6 +37,14 @@ export function gitCopy(folder: string): void {
   writeFileSync(join(folder, '.git/HEAD'), 'ref: refs/heads/main\n')
 }
 
+/** Has Git refuse each repository as another user's while `run` goes, by the switch of its own tests. No settings of the machine make an exception. */
+export async function asOthers<T>(run: () => Promise<T>): Promise<T> {
+  const set: Record<string, string> = { GIT_TEST_ASSUME_DIFFERENT_OWNER: '1', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: join(top, 'none') }
+  const before = Object.keys(set).map(name => [name, process.env[name]] as const)
+  Object.assign(process.env, set)
+  try { return await run() } finally { for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value }
+}
+
 /** Makes tree/ a linked worktree of repo/, by the two files Git links them with. */
 export function linkTree({ root, write }: { root: string; write: (path: string, content: string) => unknown }): void {
   write('repo/.git/worktrees/tree/commondir', '../..\n')

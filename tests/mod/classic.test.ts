@@ -8,7 +8,7 @@ import { userInfo } from 'node:os'
 import { delimiter, dirname, join, posix, win32 } from 'node:path'
 import { mock, test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { DATA, disk, gitCopy, hooksOn, linkTree, nextBase, PLUGIN } from './disk.ts'
+import { asOthers, DATA, disk, gitCopy, hooksOn, linkTree, nextBase, PLUGIN } from './disk.ts'
 import { filesUnder, SLOWDOWN } from './load.ts'
 import { handedBack } from './play.ts'
 import type { Place } from '../../plugins/model-router/classic/machine.ts'
@@ -36,7 +36,7 @@ const ASKED: Dict = Object.fromEntries(Object.entries<Dict[]>(JSON.parse(readFil
   .flatMap(([name, groups]) => groups.flatMap(({ hooks }) => hooks.map(({ args }: Dict) => [args.at(-1), name]))))
 
 /** A machine in a folder of its own: `files` by path under it, with home/, repo/ (a Git copy) and managed/. */
-function machine({ files = {}, env = {}, options = {}, at = 'repo', uid }: { files?: Dict; env?: Dict; options?: Dict; at?: string; uid?: number } = {}) {
+function machine({ files = {}, env = {}, options = {}, at = 'repo', uid }: { files?: Dict; env?: Dict; options?: Dict; at?: string; uid?: number | null } = {}) {
   const { base: root, write } = disk(files, [DATA, 'managed', at])
   gitCopy(join(root, 'repo'))
   const [data, host] = [join(root, DATA), hooksOn(root, { at, env, options, uid })]
@@ -297,17 +297,32 @@ test('the local settings lie at the repository\'s root too, in the main copy of 
   assert.deepEqual((await theirs.place()).near, [join(theirs.root, 'repo/a')], 'a repository of another user')
 })
 
-test('where no file tells its owner, as on Windows, Git says whether the repository above is the person\'s own', async t => {
-  const m = machine({ at: 'repo/a', files: { 'repo/a/x': '', 'empty.gitconfig': '' } })
+test('where no file tells its owner, as on Windows, Git says whether the repository above is the person\'s own', async () => {
+  const m = machine({ at: 'repo/a' })
   const near = async (at: string) => (await placeOf({ ...m.host, uid: null }, join(m.root, at))).near.map((folder: string) => folder.slice(m.root.length + 1).replaceAll('\\', '/'))
-  const set = { GIT_CONFIG_GLOBAL: join(m.root, 'empty.gitconfig'), GIT_CONFIG_NOSYSTEM: '1' }
-  const before = Object.keys({ ...set, GIT_TEST_ASSUME_DIFFERENT_OWNER: '' }).map(name => [name, process.env[name]] as const)
-  t.after(() => { for (const [name, value] of before) if (value === undefined) delete process.env[name]; else process.env[name] = value })
-  Object.assign(process.env, set)
   assert.deepEqual(await near('repo/a'), ['repo/a', 'repo'], 'their own')
-  process.env.GIT_TEST_ASSUME_DIFFERENT_OWNER = '1' // Git's own switch, for its tests of this
-  assert.deepEqual(await near('repo/a'), ['repo/a'], 'one that Git refuses')
-  assert.deepEqual(await near('repo'), ['repo'], 'the start folder counts either way')
+  assert.deepEqual(await asOthers(() => near('repo/a')), ['repo/a'], 'one that Git refuses')
+  assert.deepEqual(await asOthers(() => near('repo')), ['repo'], 'the start folder counts either way')
+  const path = process.env.PATH
+  process.env.PATH = join(m.root, 'nowhere')
+  try { assert.deepEqual(await asOthers(() => near('repo/a')), ['repo/a', 'repo'], 'no Git to say so') } finally { process.env.PATH = path }
+})
+
+test('one hook asks Git once whose a repository is, whatever folder of it the agent worked in', async () => {
+  const [run, asked]: [typeof execFile, string[]] = [childProcess.execFile, []]
+  mock.method(childProcess, 'execFile', (...given: Parameters<typeof execFile>) => {
+    if ((given[1] as string[]).includes('rev-parse')) asked.push((given[1] as string[])[1]!)
+    return run(...given)
+  })
+  syncBuiltinESMExports()
+  try {
+    for (const cwd of ['repo/a', 'repo/b']) {
+      asked.length = 0
+      const m = machine({ at: 'repo/a', uid: null, files: { 'repo/b/x': '', 'agent.jsonl': '' } })
+      await m.send('stopped', { agent_id: 'a1', agent_type: 'general-purpose', agent_transcript_path: join(m.root, 'agent.jsonl'), cwd: join(m.root, cwd) })
+      assert.deepEqual(asked, [join(m.root, 'repo')], cwd)
+    }
+  } finally { allowing() }
 })
 
 test('a worktree\'s .git file is read as Claude Code reads it, blanks and all', async () => {

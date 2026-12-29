@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { DATA, disk, hooksOn } from './disk.ts'
+import { DATA, disk, gitCopy, hooksOn } from './disk.ts'
 import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 
@@ -52,7 +52,8 @@ function mod(at: Machine) {
 function hooks(at: Machine) {
   const { limits, session, user = {}, managed, project, local, above, file } = at
   const work = above ? 'repo/part' : 'repo'
-  const { base: root, write } = disk({}, [DATA, 'repo/.git', 'managed', work])
+  const { base: root, write } = disk({}, [DATA, 'managed', work])
+  gitCopy(join(root, 'repo'))
   write('home/.claude/settings.json', { ...user, pluginConfigs: { 'model-router@x': { options: limits } } })
   for (const [path, content] of [['managed/managed-settings.json', managed], [`${work}/.claude/settings.json`, project], [`${work}/.claude/settings.local.json`, local], ['repo/.claude/settings.local.json', above]] as const) if (content) write(path, content)
   write(`${work}/.claude/agents/helper.md`, `---\nname: helper\ndescription: d\n${file ? `model: ${file}\n` : ''}---\nx`)
