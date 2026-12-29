@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
-import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
+import type { Agent, Board } from '../../plugins/model-router/hooks/view/ladder.ts'
 import type { Look } from '../../plugins/model-router/hooks/view/looks/look.ts'
-import { ACTS, all, below, kit, listed, MINUTE, MOVING, NOW, raw, said, sizeOf, stillOf } from './drawing.ts'
+import { all, below, FAMILIES, kit, listed, MINUTE, MODELS, MOVING, NOW, raw, said, session, shown, sizeOf, stillOf, VIEW } from './drawing.ts'
 import type { Node } from './drawing.ts'
 
 const { appPane } = await import('../../plugins/model-router/hooks/view/app.ts')
@@ -12,22 +12,6 @@ const { terminalPane } = await import('../../plugins/model-router/hooks/view/ter
 const { LOOKS, lookNamed, safe } = await import('../../plugins/model-router/hooks/view/looks/index.ts')
 const { sceneOf } = await import('../../plugins/model-router/hooks/view/looks/scene.ts')
 
-const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable'] as const
-const VIEW: Routes = {
-  session: { model: 'opus', effort: 'medium' }, rungs: FAMILIES.map(name => ({ name })),
-  routes: { t0: { model: 'haiku', why: 'it only finds and reads' }, t1: { model: 'sonnet', was: 'opus', why: 'your limit is Sonnet' } },
-}
-const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
-/** A session of `count` agents, the last `working` of them at work, as the board has it: 30 have a row and the others are counted. */
-function session(count: number, working: number): { board: Board; gone: Gone[] } {
-  const agents = Array.from({ length: count }, (_, at): Agent => ({
-    id: `a${at}`, name: `task ${at}`, model: MODELS[at % 4]!, call: `t${at % 4}`, usd: 0.25, started: NOW - (count - at) * 3 * MINUTE,
-    ...(at >= count - working ? { status: 'running' } : { status: at % 11 === 4 ? 'failed' : at % 17 === 6 ? 'killed' : 'completed', ms: 2 * MINUTE }),
-  }))
-  const gone = agents.slice(0, -30).map(row => ({ row, past: { at: new Date(row.started! + row.ms!).setMinutes(0, 0, 0), status: row.status, model: FAMILIES[MODELS.indexOf(row.model!)]!, count: 1, usd: 0.25 } }))
-  return { board: { model: 'claude-opus-5-6', routing: true, ...(working ? { now: NOW } : {}), agents: agents.slice(-30), ...(gone.length ? { past: gone.map(({ past }) => past) } : {}) }, gone }
-}
-const shown = (look: Look, more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: ACTS, ...more })
 const has = (pane: Node, key: string): boolean => buttons(pane).some(one => one.split('-')[0] === key)
 const buttons = (pane: Node): string[] => all(pane, 'Button').map(({ props }) => String(props.key))
 const text = (words: string): any => kit().Text({ children: words })
@@ -126,20 +110,6 @@ test('no agent at work goes out of sight for the figures, and many failed ones l
   const { board } = session(30, 3)
   board.agents.slice(0, 27).forEach(one => Object.assign(one, { status: 'failed' }))
   for (const rows of [20, 24, 28]) assert.match(said(terminalPane(kit(), shown(steps, { board }), 97, rows)).join('\n'), /picture of 1/, `${rows}`)
-})
-
-test('a pane with no room for the line on the session names the model that answers in its first line, and that takes no row, whatever the look', () => {
-  const draw = (look: Look, board: Board, gone: Gone[], columns: number, rows: number): any => terminalPane(kit(), shown(look, { board, gone }), columns, rows)
-  for (const look of Object.values(LOOKS)) for (const [count, working] of [[0, 0], [1, 0], [1, 1], [5, 2], [45, 4], [200, 8]] as const) for (const more of [{}, { routing: false }]) {
-    const { board, gone } = session(count, working)
-    for (const columns of [28, 40, 60, 80, 100]) for (let rows = 4; rows <= 40; rows++) {
-      const [is, was] = [{ on: 'claude-sonnet-5-6' }, {}].map(on => draw(look, { ...board, ...more, ...on }, gone, columns, rows))
-      const say = `${look.name}, ${count} agents, ${columns}x${rows}, ${JSON.stringify(more)}`
-      if (columns >= 80 && !('routing' in more)) assert.match(said(is).join(' ').replaceAll('\u00a0', ' '), /this conversation: ▃ Sonnet 5\.6|Sonnet 5\.6 answers/, say)
-      if (!said(was).join(' ').includes('This session:')) assert.deepEqual([listed(is, board.agents), buttons(is)], [listed(was, board.agents), buttons(was)], say) // that line can take a row more
-      assert.ok(sizeOf(is, columns).rows <= Math.max(rows, sizeOf(was, columns).rows), say)
-    }
-  }
 })
 
 test('however low the pane is, an agent at work is in sight where one works, whatever the look', () => {
@@ -334,16 +304,6 @@ test('each picture for an app stays as small as Claude Code takes one, whatever 
       const sizes = all(appPane(kit(), shown(look, { board, gone, manner: 'app' }), surface, columns), 'Svg').map(({ props }) => String(props.source).length)
       assert.ok(sizes.length && Math.max(...sizes) < 131_072, `${look.name}, ${count} agents, ${surface} ${columns}: ${Math.max(...sizes)}`)
     }
-  }
-})
-
-test('a pane with rows to spare says what all agents cost, whatever the look', () => {
-  const { board } = session(5, 2)
-  const long = { ...board, agents: board.agents.map((one, at) => ({ ...one, name: `${one.name}, with a name that takes two lines`, status: ['completed', 'failed', 'killed'][at] ?? one.status })) }
-  for (const look of Object.values(LOOKS)) for (const columns of [36, 44]) for (let rows = 12; rows <= 60; rows++) {
-    const pane = terminalPane(kit(), shown(look, { board: long }), columns, rows)
-    const free = rows - sizeOf(pane, columns).rows
-    assert.ok(free < 4 || said(pane).some(line => line.includes('$1.25')), `${look.name}, ${columns}x${rows}: ${free} rows free`)
   }
 })
 

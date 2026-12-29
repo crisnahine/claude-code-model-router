@@ -3,13 +3,32 @@ import { readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from './load.ts'
 import type { Shown } from '../../plugins/model-router/hooks/view/facts.ts'
-import type { Agent } from '../../plugins/model-router/hooks/view/ladder.ts'
+import type { Agent, Board, Gone, Routes } from '../../plugins/model-router/hooks/view/ladder.ts'
+import type { Look } from '../../plugins/model-router/hooks/view/looks/look.ts'
 
 export const NOW = new Date(2026, 11, 28, 15, 20).getTime()
 export const MINUTE = 60_000
 const none = async (): Promise<void> => {}
 /** The buttons of a pane, none of which does a thing. */
 export const ACTS: Shown['acts'] = { route: none, retry: none, close: none, unfold: none, open: none, putAway: none, look: none }
+
+export const FAMILIES = ['haiku', 'sonnet', 'opus', 'fable'] as const
+/** The table of models that a session has. */
+export const VIEW: Routes = {
+  session: { model: 'opus', effort: 'medium' }, rungs: FAMILIES.map(name => ({ name })),
+  routes: { t0: { model: 'haiku', why: 'it only finds and reads' }, t1: { model: 'sonnet', was: 'opus', why: 'your limit is Sonnet' } },
+}
+export const MODELS = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6', 'claude-fable-5-2']
+/** A session of `count` agents, the last `working` of them at work, as the board has it: 30 have a row and the others are counted. */
+export function session(count: number, working: number): { board: Board; gone: Gone[] } {
+  const agents = Array.from({ length: count }, (_, at): Agent => ({
+    id: `a${at}`, name: `task ${at}`, model: MODELS[at % 4]!, call: `t${at % 4}`, usd: 0.25, started: NOW - (count - at) * 3 * MINUTE,
+    ...(at >= count - working ? { status: 'running' } : { status: at % 11 === 4 ? 'failed' : at % 17 === 6 ? 'killed' : 'completed', ms: 2 * MINUTE }),
+  }))
+  const gone = agents.slice(0, -30).map(row => ({ row, past: { at: new Date(row.started! + row.ms!).setMinutes(0, 0, 0), status: row.status, model: FAMILIES[MODELS.indexOf(row.model!)]!, count: 1, usd: 0.25 } }))
+  return { board: { model: 'claude-opus-5-6', routing: true, ...(working ? { now: NOW } : {}), agents: agents.slice(-30), ...(gone.length ? { past: gone.map(({ past }) => past) } : {}) }, gone }
+}
+export const shown = (look: Look, more: Partial<Shown> = {}): Shown => ({ view: VIEW, manner: 'bars', now: NOW, look, acts: ACTS, ...more })
 
 // The files that Claude Code draws on a thread of their own, by the name that a look gives a `Client`.
 const LOOKS = join(ROOT, 'plugins/model-router/hooks/view/looks')

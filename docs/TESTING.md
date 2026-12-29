@@ -33,10 +33,11 @@ On a busy machine a test with a time limit can fail with nothing wrong. `MODEL_R
 ## Where the tests are
 
 - `tests/mod/` holds the tests of `hooks/core`, the mod and the settings hooks. `load.ts` lets Node.js run the source as it is, `disk.ts` makes a machine's files, and `host.ts` stands in for Claude Code on it. `play.ts` plays a session over that, with its `/clear`, `/resume`, `/branch` and rewind and a reload of the mod.
-- `drawing.ts` there builds a drawing as plain objects, says its words, and works out its rows and columns as Claude Code would. `view.test.ts` uses it for the pane, and `looks.test.ts` for what all its looks share. `cast.test.ts`, `night.test.ts`, `board.test.ts` and `tide.test.ts` have the look of that name, and `view.test.ts` has the ladder's too. `turning.test.ts` goes from one look to another in a session that is open.
+- `drawing.ts` there builds a drawing as plain objects, says its words, and works out its rows and columns as Claude Code would. `view.test.ts` uses it for the pane, and `looks.test.ts` and `heights.test.ts` for what all its looks share. `cast.test.ts`, `night.test.ts`, `board.test.ts` and `tide.test.ts` have the look of that name, and `view.test.ts` has the ladder's too. `turning.test.ts` goes from one look to another in a session that is open.
 - Most other files there have the name of the part that they test.
-- `invariants.test.ts` there checks random calls on random machines against the limits. `classic.test.ts` runs each settings hook with real files.
+- `invariants.test.ts` there checks random calls on random machines against the limits. `classic.test.ts` runs each settings hook with real files, on a machine of `hooked.ts`. `same.test.ts` checks that they and the core give a call the same answer.
 - `changes.test.ts` there has what a person or an agent changes in a session, and `undone.test.ts` what an agent puts back to a commit.
+- Node.js runs the files side by side, and the tests of one file in turn. So a slow test does best in a file of its own.
 - `readers.test.ts` there is one table of machines for both readers, the mod's and the settings hooks'. A row says what they make of it, and why where they differ. A new thing that both read gets a row.
 - `asks.test.ts` there has one table of what agents and Claude run and change, with whether Claude is then asked for a check. The mod and the settings hooks both play it, and a row says where the two differ on purpose.
 - `won.test.ts` there plays sessions and compares what each [protected part](STRATEGY.md#what-may-not-change-without-a-new-won-round) does with `bench/won.json`. `tests/test_won.py` covers the tool that keeps this record.
