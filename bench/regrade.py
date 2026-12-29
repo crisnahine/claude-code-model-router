@@ -1,6 +1,6 @@
 """Grade the rows of a task again with today's check, from the work each row kept, after a change to the check alone
 or when the check broke for a cause that has passed, such as a full disk.
-A task whose brief or repo/ changed needs new runs: its rows answered another question.
+A task whose brief or repo/ changed needs new runs: its rows answered another question, so they are left as they are.
 
   python3 bench/regrade.py bench/results/*.jsonl --tasks review-three-changes,deadlock-three-modules
 """
@@ -31,16 +31,10 @@ def lay_out(row: dict, task: dict, scratch: Path) -> str | None:
         return "it kept only the start of its reply"
     work = scratch / "work"
     shutil.copytree(task["dir"] / "repo", work)
-    for name in final["removed"]:
-        (work / name).unlink()
-    for name, text in final["files"].items():
-        for above in (work / name).parents:  # a run can put a folder where the task ships a file
-            if above.is_file():
-                above.unlink()
-        if (work / name).is_dir():  # or a file where it ships a folder
-            shutil.rmtree(work / name)
-        (work / name).parent.mkdir(parents=True, exist_ok=True)
-        (work / name).write_bytes(text.encode("utf-8"))
+    try:
+        rowfile.lay_out(final, work)
+    except rowfile.RowError as exc:
+        return str(exc)
     (scratch / "answer.txt").write_text(final["reply"], encoding="utf-8")
     return None
 
@@ -53,6 +47,11 @@ def regrade(row: dict, task: dict) -> tuple[dict, str | None]:
         return row, None
     if row["grade"]["verdict"] == "stopped":
         return row, "the bench stopped the run before its check finished"
+    asked = row.get("task_hash")
+    if asked is None and row["task_revision"] != task["revision"]:
+        return row, "it is on an earlier revision, and nothing says whether its task's brief or files have changed since"
+    if asked is not None and asked != run.task_hash(task):
+        return row, "its task's brief or files have changed since it ran"
     with tempfile.TemporaryDirectory(prefix="mrbench-regrade-", dir=run.runs_folder()) as tmp:
         missing = lay_out(row, task, Path(tmp))
         if missing:

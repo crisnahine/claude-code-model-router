@@ -841,7 +841,13 @@ class Analysis(unittest.TestCase):
                 analyze.load([path])
             self.assertIn(f"`lookup-retry-limit`: a row graded by check ffffffffffffffff, today's is {today['check_hash']}",
                           str(raised.exception))
-            path.write_text(json.dumps(dict(other, task_revision=0)) + "\n", encoding="utf-8")
+            path.write_text(json.dumps(dict(good, task_hash=run.task_hash(task))) + "\n", encoding="utf-8")
+            self.assertEqual(len(analyze.load([path]).rows), 1)
+            path.write_text(json.dumps(dict(good, task_hash="f" * 16)) + "\n", encoding="utf-8")
+            with self.assertRaises(SystemExit) as raised:
+                analyze.load([path])
+            self.assertIn("`lookup-retry-limit`: a row on another brief or other files", str(raised.exception))
+            path.write_text(json.dumps(dict(other, task_revision=0, task_hash="f" * 16)) + "\n", encoding="utf-8")
             self.assertEqual(len(analyze.load([path]).stale), 1)  # an earlier revision is left out, not checked
 
     def test_pass_rate_intervals_are_exact_binomial(self):
@@ -2083,7 +2089,7 @@ class Runner(unittest.TestCase):
         self.assertEqual((row["exit_code"], row["passed"], row["cost_known"], row["total_cost_usd"], row["answer"]),
                          (None, False, False, 0.5, ""))
         self.assertGreaterEqual(row["wall_ms"], 1000)
-
+        self.assertEqual(row["task_hash"], run.task_hash(task))
 
     def test_a_run_the_harness_stopped_is_not_solved_whatever_its_files_hold(self):
         task = next(t for t in run.load_tasks() if t["id"] == "security-path-traversal")
@@ -4468,7 +4474,7 @@ class Limits(unittest.TestCase):
             subprocess.run(["git", "init", "-q", str(repo)], check=True)
             (repo / "bench" / "results").mkdir(parents=True)
             (repo / "tools").mkdir()
-            for name in ("bench/run.py", "tools/record.py", "tools/release.py"):
+            for name in ("bench/run.py", "tools/record.py", "tools/headless.py", "tools/release.py"):
                 (repo / name).write_text("x = 1\n", encoding="utf-8")
             subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
             subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t",
@@ -4477,12 +4483,21 @@ class Limits(unittest.TestCase):
                 (repo / "bench" / "results" / "m6-lookup.jsonl").write_text("{}\n", encoding="utf-8")
                 (repo / "tools" / "release.py").write_text("x = 2\n", encoding="utf-8")  # no run loads it
                 self.assertFalse(run._git_dirty())
-                for name in ("bench/run.py", "tools/record.py"):  # run.py takes what the router kept from record.py
+                # run.py takes what the router kept from record.py, and starts each session and check through headless.py.
+                for name in ("bench/run.py", "tools/record.py", "tools/headless.py"):
                     (repo / name).write_text("x = 2\n", encoding="utf-8")
                     self.assertTrue(run._git_dirty(), name)
                     (repo / name).write_text("x = 1\n", encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.object(run, "ROOT", Path(tmp)):
             self.assertTrue(run._git_dirty(), "a folder outside Git, whose code no commit names")
+
+    def test_every_file_of_the_repository_that_a_run_loads_counts_as_its_code(self):
+        loaded = ("import json, sys; sys.path.insert(0, sys.argv[1]); import run; "
+                  "print(json.dumps([m.__file__ for m in sys.modules.values() if getattr(m, '__file__', None)]))")
+        done = subprocess.run([sys.executable, "-B", "-c", loaded, str(ROOT / "bench")], capture_output=True, text=True, check=True)
+        ours = {Path(f).resolve().relative_to(ROOT).as_posix() for f in json.loads(done.stdout) if ROOT in Path(f).resolve().parents}
+        self.assertGreaterEqual(ours, {"bench/run.py", "tools/headless.py"})
+        self.assertEqual([f for f in sorted(ours) if not any(f == one or f.startswith(one + "/") for one in run.CODE)], [])
 
     def test_the_messages_claude_code_prints_for_a_limit_are_limits(self):
         # https://code.claude.com/docs/en/errors.md, the usage-limit and server-error rows.

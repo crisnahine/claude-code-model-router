@@ -509,6 +509,11 @@ def check_hash(check: Path) -> str:
     return digest.hexdigest()[:16]
 
 
+def task_hash(task: dict) -> str:
+    """A hash of what a run was asked: the brief and the files of `repo/`. An answer to another one doesn't compare with later ones."""
+    return hashlib.sha256(f"{task['brief']}\0{plugin_hash(task['dir'] / 'repo')}".encode()).hexdigest()[:16]
+
+
 def _score(data: bytes) -> Optional[dict]:
     """The `{"found", "of", "stray"}` a check printed through `passcheck.finish(score=...)`, from its last score line;
     None when it printed none or the numbers don't hold together."""
@@ -988,11 +993,13 @@ def _git_head() -> str | None:
     return res.stdout.strip() or None
 
 
+CODE = ("bench", "plugins", "tools/headless.py", "tools/record.py")  # the plugin, and all that a run loads of the repository
+
+
 def _git_dirty() -> bool:
-    """Whether bench/, the plugin or tools/record.py, which reads what the router kept, has changes HEAD doesn't hold, so
-        bench_commit isn't the code that ran; the bench's own output under bench/results/ isn't code, so a results file written earlier in a run doesn't count."""
-    res = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "bench", "plugins", "tools/record.py",
-                          ":(exclude)bench/results"], capture_output=True, text=True)
+    """Whether CODE has changes HEAD doesn't hold, so bench_commit isn't the code that ran; the bench's own output under
+        bench/results/ isn't code, so a results file written earlier in a run doesn't count."""
+    res = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", *CODE, ":(exclude)bench/results"], capture_output=True, text=True)
     return res.returncode != 0 or bool(res.stdout.strip())  # outside Git no commit names the code either
 
 
@@ -1146,6 +1153,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
     work = scratch / "work"
     try:
         shutil.copytree(task["dir"] / "repo", work)
+        asked = task_hash(task)  # now, since somebody can change the task while the run goes on
         cmd, env = command(prompt(task, config), config,
                            {**options, "config_dir": str(scratch / "config"), "scratch": str(scratch)}, dict(os.environ))
     except BaseException:
@@ -1202,7 +1210,7 @@ def run_one(task: dict, config: dict, options: dict) -> dict:
         graded = Grade("stopped", f"the bench stopped before the check finished: {stopped!r}",
                        check_hash(task["dir"] / "check.py"))
     row = record(task, config, options, result,
-                 {"started_at": started, "wall_ms": wall_ms, "exit_code": code, "stderr": stderr, "stopped_by": stopped_by,
+                 {"started_at": started, "task_hash": asked, "wall_ms": wall_ms, "exit_code": code, "stderr": stderr, "stopped_by": stopped_by,
                   "unstarted": timing.get("unstarted"), "grade": graded._asdict(), "final_answer": final,
                   "router": routed, "agent_types": types, "transcript_spend": spent, "quality": extras,
                   "kept": kept and str(kept), "init": init, "agents_started": started_agents,
@@ -1332,7 +1340,8 @@ def record(task: dict, config: dict, options: dict, result: dict, facts: dict) -
     auth = (facts.get("init") or {}).get("apiKeySource")
     costs = spend_by_agent(facts["agent_types"], facts["transcript_spend"]) if facts.get("transcript_spend") else None
     return {
-        "schema": rowfile.SCHEMA, "task": task["id"], "task_revision": task["revision"], "class": task["class"],
+        "schema": rowfile.SCHEMA, "task": task["id"], "task_revision": task["revision"], "task_hash": facts.get("task_hash"),
+        "class": task["class"],
         "config": config["id"],
         "batch": options.get("batch"), "order_seed": options.get("seed"),
         "started_at": facts["started_at"], "claude_version": options["claude_version"],
