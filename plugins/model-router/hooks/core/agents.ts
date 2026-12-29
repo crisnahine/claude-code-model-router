@@ -126,7 +126,7 @@ const QUOTED = /"(?:[^"\\]|\\[^])*(?:"|\\?$)|'(?:[^']|'')*'/g // whatever its es
 const ITEM = String.raw`(?:"" *|(?:[\w$/.~(]|-(?=[\w-]))(?:[^\0,:#[\]{}"']|:(?=[\w*/]))*)`
 const PAIR = String.raw`(?:"" *:|[\w-]+ *:(?= )) *${ITEM}`
 const FLOW = new RegExp(String.raw`\[ *(?:${ITEM}(?:, *${ITEM})*(?:, *)?)?\]|\{ *(?:${PAIR}(?:, *${PAIR})*(?:, *)?)?\}`, 'g')
-const DEEP = 12
+const DEEP = 12 // maps inside maps that are read, in brackets or by their blanks: a hook with headers in an agent's file has 5
 /** Whether YAML surely takes a list or a map in brackets, over any number of lines. It is read from the inside out. A comment, `\0` here, can stand
  *  beside a comma or a bracket, and breaks a word off that goes on after it. */
 function isFlow(text: string): boolean {
@@ -304,17 +304,17 @@ function inner(lines: readonly string[]): Map<string, Entry> | null {
   return lines.every(line => indent(line) >= at) ? entries(lines.map(line => line.slice(at)).join('\n'), true) : null
 }
 const isTaken = (entry: Pick<Entry, 'value' | 'below'>): boolean => sound(entry) && (!/^[[{]/.test(entry.value) || isFlow([entry.value, ...entry.below].join('\n')))
-/** Whether YAML surely takes a map, all the way in. */
-const isWhole = (keys: Map<string, Entry> | null): boolean => !!keys && [...keys.values()].every(entry => (entry.value ? entry.value.startsWith(UNSURE) || isTaken(entry) : !entry.below.length || areWhole(entry.below)))
+/** Whether YAML surely takes a map, all the way in. One with more maps inside it counts as unsure, since each is read again for all around it. */
+const isWhole = (keys: Map<string, Entry> | null, depth = 0): boolean => !!keys && depth < DEEP && [...keys.values()].every(entry => (entry.value ? entry.value.startsWith(UNSURE) || isTaken(entry) : !entry.below.length || areWhole(entry.below, depth + 1)))
 /** The same of the lines under a key. */
-function areWhole(below: readonly string[]): boolean {
+function areWhole(below: readonly string[], depth: number): boolean {
   const isAlone = (item: readonly string[]): boolean => item.length === 1 && !KEY.test(item[0]!.trim())
   const isOne = (value: string, more: string[] = []): boolean => isTaken({ value, below: more }) && !needsQuotes(value)
   const isTextBelow = ([line = '', ...more]: readonly string[]): boolean => {
     const [first, value] = [line.trim(), uncommented(line.trim())]
     return !KEY.test(first) && !/^[|>]/.test(first) && (!more.length || value === first) && isOne(value, more)
   }
-  return itemsOf(below)?.every(item => (isAlone(item) ? isOne(uncommented(item[0]!.trim())) : isWhole(inner(item)))) ?? (isTextBelow(below) || isWhole(inner(below)))
+  return itemsOf(below)?.every(item => (isAlone(item) ? isOne(uncommented(item[0]!.trim())) : isWhole(inner(item), depth))) ?? (isTextBelow(below) || isWhole(inner(below), depth))
 }
 
 // What a hook of each type has to have, and what each key of a hook or its group holds. Claude Code skips the file for another kind (measured).

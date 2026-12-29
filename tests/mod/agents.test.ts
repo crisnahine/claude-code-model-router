@@ -229,6 +229,22 @@ test('a file a repository made to be slow to read takes no longer than another',
     const line = start + piece.repeat(Math.ceil(FAR / piece.length)) + end
     assert.ok(spent(line) < 2_000 * SLOWDOWN, `${start}${piece} ${spent(line)}`)
   }
+  const nested = maps(800)
+  assert.ok(spent(nested) < 300 * SLOWDOWN, `800 maps inside maps ${spent(nested)}`)
+})
+
+/** Maps inside maps, each on a line of its own and one blank further in. */
+const maps = (deep: number): string => Array.from({ length: deep }, (_, n) => `${' '.repeat(n)}k:`).join('\n')
+
+test('a file with more than 12 maps inside maps keeps its model, and counts as one that Claude Code may skip', () => {
+  for (const [deep, isSure] of [[12, true], [13, false]] as const) {
+    const { path, text } = file(`model: opus\n${maps(deep)}`)
+    const { isSound, isSure: own, definition } = agentIn(path, text)
+    assert.deepEqual([isSound, own, definition.model, defines(text, 'scout'), defines(text, 'scout', true)], [isSure, isSure, 'opus', true, isSure || undefined], `${deep}`)
+    // A plugin's file that YAML may not take runs on no model of its own.
+    assert.equal(blind(definitionOf('lab:scout', { ...PROJECT, source: 'plugin' }, [{ path: '/lab/agents/scout.md', text }])), !isSure, `${deep}`)
+  }
+  assert.equal(agentIn('/a.md', '---\nname: a\ndescription: b\nhooks:\n  PreToolUse:\n    - matcher: Bash\n      hooks:\n        - type: http\n          url: https://a.b\n          headers:\n            X-A: b\n---\n').isSure, true, 'a hook with headers')
 })
 
 test('a file of the project\'s local settings is a project\'s, one with a byte order mark reads, and two that differ in effort alone are unsure', () => {

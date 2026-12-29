@@ -3716,15 +3716,15 @@ function inner(lines) {
   return lines.every((line) => indent(line) >= at) ? entries(lines.map((line) => line.slice(at)).join("\n"), true) : null;
 }
 var isTaken = (entry) => sound(entry) && (!/^[[{]/.test(entry.value) || isFlow([entry.value, ...entry.below].join("\n")));
-var isWhole2 = (keys) => !!keys && [...keys.values()].every((entry) => entry.value ? entry.value.startsWith(UNSURE) || isTaken(entry) : !entry.below.length || areWhole(entry.below));
-function areWhole(below2) {
+var isWhole2 = (keys, depth = 0) => !!keys && depth < DEEP && [...keys.values()].every((entry) => entry.value ? entry.value.startsWith(UNSURE) || isTaken(entry) : !entry.below.length || areWhole(entry.below, depth + 1));
+function areWhole(below2, depth) {
   const isAlone = (item) => item.length === 1 && !KEY.test(item[0].trim());
   const isOne2 = (value, more = []) => isTaken({ value, below: more }) && !needsQuotes(value);
   const isTextBelow = ([line = "", ...more]) => {
     const [first, value] = [line.trim(), uncommented(line.trim())];
     return !KEY.test(first) && !/^[|>]/.test(first) && (!more.length || value === first) && isOne2(value, more);
   };
-  return itemsOf(below2)?.every((item) => isAlone(item) ? isOne2(uncommented(item[0].trim())) : isWhole2(inner(item))) ?? (isTextBelow(below2) || isWhole2(inner(below2)));
+  return itemsOf(below2)?.every((item) => isAlone(item) ? isOne2(uncommented(item[0].trim())) : isWhole2(inner(item), depth)) ?? (isTextBelow(below2) || isWhole2(inner(below2), depth));
 }
 var HOOKS = new Map(Object.entries({ command: ["command"], prompt: ["prompt"], agent: ["prompt"], http: ["url"], mcp_tool: ["server", "tool"] }));
 var isWritten = (entry) => isText(entry) === true || /^(?:""|'')$/.test(entry?.value ?? "");
