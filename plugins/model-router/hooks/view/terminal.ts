@@ -398,11 +398,12 @@ function tightPane(pane: Page, once: Once): RenderElement {
     const { isWhole, paint } = drawn(one)
     if (isWhole) return paint()
   }
-  // The list scrolls. The tallest picture stays that leaves room for those at work and for the failed. The lowest one also does where nothing leaves that room.
-  const needed = Math.max(SCROLLED, working.length + trouble.length + 2)
+  // The list scrolls. The tallest picture stays that leaves room for those at work and for the failed. Where the pane has no room for all those, the lowest one
+  // stays that leaves it for those at work.
+  const [least, needed] = [working.length + 2, working.length + trouble.length + 2]
   for (const [at, above] of aboves.entries()) {
     const { free, paint } = drawn([above, apartBelow, cutRow, true])
-    if (free >= (at === aboves.length - 1 && needed > rows ? SCROLLED : needed)) return paint()
+    if (free >= Math.max(SCROLLED, at === aboves.length - 1 && needed > rows ? least : needed)) return paint()
   }
   return lowestPane(pane, once, low, lowTrouble)
 }

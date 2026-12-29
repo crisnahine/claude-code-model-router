@@ -107,21 +107,25 @@ test('of the pictures of a look the pane takes the tallest that leaves its agent
   assert.deepEqual([10, 24, 30].map(at), [0, 1, 6], 'where the list scrolls, those at work and the failed stay in sight')
 })
 
-test('the figures go before agents at work go out of sight, where the pane has the rows for all of them', () => {
+test('no agent at work goes out of sight for the figures, and many failed ones leave the figures there', () => {
   const listIn = (node: any): any => below(node).reduce((found: any, one: any) => found ?? (one.props?.key === 'agents' ? one : listIn(one)), undefined)
-  const inSight = (look: Look, count: number, rows: number): number => {
-    const { board } = session(count + 1, count)
+  const inSight = (look: Look, count: number, rows: number, failed = 0): number => {
+    const { board } = session(count + failed + 1, count)
+    board.agents.slice(0, failed).forEach(one => Object.assign(one, { status: 'failed' }))
     const pane: any = terminalPane(kit(), shown(look, { board }), 97, rows)
     const high = sizeOf(pane, 97).rows
     if (high <= rows) return count
     const list = listIn(pane)
     const room = rows - (high - sizeOf(list, 97).rows) - 1 // the last row counts what is below
-    return below(list).slice(0, room).filter(one => all({ type: 'Box', props: { children: one } } as any, 'Button').some(({ props }) => String(props.key).startsWith('agent-'))).length
+    return Math.min(count, below(list).slice(0, room).filter(one => all({ type: 'Box', props: { children: one } } as any, 'Button').some(({ props }) => String(props.key).startsWith('agent-'))).length)
   }
-  for (const look of [...Object.values(LOOKS), steps]) for (const count of [8, 10, 13, 14, 20]) for (let rows = count + 2; rows <= 40; rows++) {
-    const [is, was] = [inSight(look, count, rows), inSight(look, count, rows - 1)]
-    assert.ok(is >= was, `${look.name}, ${count} at work: ${is} in ${rows} rows, and ${was} in one less`)
+  for (const look of [...Object.values(LOOKS), steps]) for (const [count, failed] of [[8, 0], [10, 3], [13, 0], [13, 1], [14, 0], [14, 3], [20, 0], [28, 1]] as const) for (let rows = 10; rows <= 40; rows++) {
+    const [is, was] = [inSight(look, count, rows, failed), inSight(look, count, rows - 1, failed)]
+    assert.ok(is >= was, `${look.name}, ${count} at work and ${failed} failed: ${is} in ${rows} rows, and ${was} in one less`)
   }
+  const { board } = session(30, 3)
+  board.agents.slice(0, 27).forEach(one => Object.assign(one, { status: 'failed' }))
+  for (const rows of [20, 24, 28]) assert.match(said(terminalPane(kit(), shown(steps, { board }), 97, rows)).join('\n'), /picture of 1/, `${rows}`)
 })
 
 test('however low the pane is, an agent at work is in sight where one works, whatever the look', () => {
