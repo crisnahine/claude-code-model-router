@@ -107,7 +107,7 @@ Those of 0.4.0, on 2026-12-29. CI ran at `9b60af83`, on the plugin that is relea
 | Live check, scripted | 5 of 5 pass there too |
 | Facts | 92 of 92 hold on 2.1.358 and on 2.1.355 |
 
-These run on a real model or by hand. The first two ran at `5cdde130`, on 2.1.358. How a call is routed and what Claude reads of agents are the same since. The apps were gone through before the last changes, and none of those touches what they show:
+These run on a real model or by hand. The first two ran at `5cdde130`, on 2.1.358. How a call is routed, the guide and the notes are the same since. With mods blocked, more messages between agents are refused since. The apps were gone through before the last changes, and two of those touch the screen, each with a test. One is the buttons of a narrow pane without an agent in a terminal. The other is what `/model-router` says of a model that Claude Code itself changed:
 
 | Gate | Result |
 | :- | :- |

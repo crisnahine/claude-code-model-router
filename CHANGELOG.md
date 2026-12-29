@@ -168,7 +168,7 @@ This release gives the pane five looks to choose from, opens it in every new ses
 - The mod and the settings hooks are held to the same tables of cases: `readers.test.ts` for what they read of a machine, and `asks.test.ts` for when Claude is asked for a check.
 - A test names each list kept by hand that lacks a new model family (`families.test.ts`), option, settings key or variable (`keys.test.ts`), and each name on the architecture page that the source no longer has.
 - The tests' stand-in for Claude Code plays `/clear`, `/resume`, `/branch`, a rewind and a reload as 2.1.358 does. The type check finds an event or a field in the mod's tests that Claude Code doesn't have.
-- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has thirteen new cases, such as `plan-mode`, `worktree-agents`, `stopped-answer` and `limit-set-later`.
+- The tools that run the real Claude Code on a local endpoint share `tools/local_session.py`. `tools/facts.py` has fifteen new cases, such as `plan-mode`, `worktree-agents`, `stopped-answer` and `limit-set-later`.
 - The pane asks one table for its look: the picture over the list, the marks and the sign. [The architecture page](docs/ARCHITECTURE.md#hooksviewlooks-the-looks-of-the-pane) says how a look is added.
 - `routeCall` says what a call ends on and whether the router changed it. `known` and `ranFamily` tell which family a name counts as, and which one a run used.
 - Benchmark checks no longer fail three kinds of right answer: JSON with a byte order mark, work that prints as it exits, and a folder that a tool left behind. `bench/run.py` keeps a reply with a rare line break in it.
