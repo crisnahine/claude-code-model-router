@@ -524,7 +524,7 @@ test('/model-router says what the option does with the next prompt, and why wher
     await before(s)
     return s.line()
   }
-  const acts = 'Prompt effort is `on`. On Opus an ordinary prompt runs at `medium` at most, but not while ultracode is on. Any other has the effort it would have without the option, which is `xhigh` there.'
+  const acts = 'Prompt effort is `on`. On Opus an ordinary prompt runs at `medium` at most, but not while ultracode is on, nor where `ultrathink` or a skill sets the effort. Any other has the effort it would have without the option, which is `xhigh` there.'
   const saved = { settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'xhigh' } } } } }
   assert.deepEqual([await line(saved, () => {}), await line(), await line({ options: always })], [acts, acts, acts])
   assert.equal(await line({ options: { ...on, prompt_effort: 'off' } }), undefined)
