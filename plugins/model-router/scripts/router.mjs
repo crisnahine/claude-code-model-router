@@ -2838,7 +2838,7 @@ function toldOutside(setup, world, model, turns = null) {
 }
 var named = (agent) => agent && TYPE.test(agent) ? `agent \`${agent}\`` : "an agent";
 var stoppedText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing showed that as it started. Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`;
-var wakesText = (agent, where) => `Model Router: a message would wake ${named(agent)} on ${where}, so this one isn't sent. Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
+var wakesText = (agent, where, isUnsure = false) => `Model Router: ${isUnsure ? "an agent's message can" : "a message would"} wake ${named(agent)} on ${where}, so this one isn't sent. ${isUnsure ? "Say in your report what that agent should be told, so that the main conversation can send it, or start" : "Start"} a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`;
 var ranText = (agent, where) => `Model Router: ${named(agent)} ran on ${where}. Nothing showed that as it started. Say so when you report its result.`;
 function movedOutside(setup, agent, models) {
   const { reg, input: { options: { cap, floor } } } = setup;
@@ -5810,9 +5810,9 @@ function wakesOn({ force, subagentModel }, own2) {
   return !named3 || named3.toLowerCase() === INHERIT ? INHERIT : named3;
 }
 function wakesAt(found, on) {
-  const { setup, world, session } = found;
+  const { setup, world } = found;
   const { sessionModel, nested } = setup.input;
-  if (on === INHERIT) return [sessionModel, nested ? session.other : null].flatMap((one) => one ? [[one, outsideOf(found, one)]] : []);
+  if (on === INHERIT) return (nested ? TIERS : [sessionModel]).flatMap((one) => one ? [[one, outsideOf(found, one)]] : []);
   if (typeof on !== "string") return [];
   return [[on, setup.known(on) ? standsOf(under2(setup, sessionModel), world, on).find(Boolean) ?? null : outsideOf(found, on)]];
 }
@@ -5839,7 +5839,7 @@ async function beforeMessage(hook) {
   const on = wakesOn(setup.input.options, about.model);
   const wakes = await Promise.all(wakesAt(found, on).map(([model, stands]) => whereOf(model, stands)));
   const where = wakes.find(Boolean) ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, (name2) => whereOf(name2));
-  return where ? { deny: wakesText(name, where) } : null;
+  return where ? { deny: wakesText(name, where, on === INHERIT && setup.input.nested) } : null;
 }
 async function endsUntold(hook, { agentId, call, isBack, calls }) {
   const folder = agentsIn2(hook);

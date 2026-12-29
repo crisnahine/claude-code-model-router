@@ -123,10 +123,10 @@ const named = (agent: string | null): string => (agent && TYPE.test(agent) ? `ag
 export const stoppedText = (agent: string, where: string): string =>
   `Model Router: ${named(agent)} ran on ${where}, so it was stopped before its next tool call and its work isn't done. Nothing showed that as it started. `
   + `Start the work another way, on a model inside the limits, or ask the user to change them in ${OPTIONS}.`
-/** What Claude reads in place of sending a message to an agent that would run there. */
-export const wakesText = (agent: string, where: string): string =>
-  `Model Router: a message would wake ${named(agent)} on ${where}, so this one isn't sent. `
-  + `Start a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`
+/** What Claude reads in place of sending a message to an agent that would run there, or that can where `isUnsure`: the main conversation's own may not. */
+export const wakesText = (agent: string, where: string, isUnsure = false): string =>
+  `Model Router: ${isUnsure ? "an agent's message can" : 'a message would'} wake ${named(agent)} on ${where}, so this one isn't sent. `
+  + `${isUnsure ? 'Say in your report what that agent should be told, so that the main conversation can send it, or start' : 'Start'} a new agent on a model inside the limits, with the whole task in its prompt, or ask the user to change the limits in ${OPTIONS}.`
 /** What Claude reads of one that was done before a tool call could stop it. */
 export const ranText = (agent: string, where: string): string =>
   `Model Router: ${named(agent)} ran on ${where}. Nothing showed that as it started. Say so when you report its result.`

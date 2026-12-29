@@ -8,7 +8,7 @@ import { later } from '../hooks/core/book'
 import type { Book } from '../hooks/core/book'
 import { sawPass, settles, verdictOn } from '../hooks/core/checks'
 import type { Verdict } from '../hooks/core/checks'
-import { bare, isSame as isSameModel } from '../hooks/core/ids'
+import { bare, isSame as isSameModel, TIERS } from '../hooks/core/ids'
 import { hookNotice, skillsNote, startNote } from '../hooks/core/notes'
 import { taskOf } from '../hooks/core/call'
 import { lazy } from '../hooks/core/lists'
@@ -345,7 +345,7 @@ async function reachedBy(folder: string, to: string, ends: Session['ends']): Pro
 
 const INHERIT = 'inherit' // what Claude Code keeps of a fork
 /** The model that a message wakes an agent on, whatever a fallback did since: the one its call asked for, or the one that is forced on all but forks. INHERIT is
- *  the conversation's own at that moment, also where one is forced and none is named (measured on 2.1.355 and 2.1.358). */
+ *  the conversation's own, also where one is forced and none is named (measured on 2.1.355 and 2.1.358). */
 function wakesOn({ force, subagentModel }: Setup['input']['options'], own: unknown): unknown {
   if (!force || own === INHERIT) return own
   const named = subagentModel?.trim()
@@ -354,10 +354,10 @@ function wakesOn({ force, subagentModel }: Setup['input']['options'], own: unkno
 
 /** Each model that this can be, with where it stands outside the limits or may by a project's settings. None where nothing tells the model. */
 function wakesAt(found: Look, on: unknown): [model: string, stands: ReturnType<typeof outsideOf>][] {
-  const { setup, world, session } = found
+  const { setup, world } = found
   const { sessionModel, nested } = setup.input
-  // The hook of an agent names no model of the conversation's turn, which a typed skill or a fallback can have on another than the session's own.
-  if (on === INHERIT) return [sessionModel, nested ? session.other : null].flatMap(one => (one ? [[one, outsideOf(found, one)]] : []))
+  // Sent by an agent, it is that of the turn which started or last woke the sender, and no file tells for sure which turn that was.
+  if (on === INHERIT) return (nested ? TIERS : [sessionModel]).flatMap(one => (one ? [[one, outsideOf(found, one)]] : []))
   if (typeof on !== 'string') return []
   return [[on, setup.known(on) ? standsOf(asOn(setup, sessionModel), world, on).find(Boolean) ?? null : outsideOf(found, on)]]
 }
@@ -390,7 +390,7 @@ export async function beforeMessage(hook: Hook): Promise<Answer> {
   const on = wakesOn(setup.input.options, about.model)
   const wakes = await Promise.all(wakesAt(found, on).map(([model, stands]) => whereOf(model, stands)))
   const where = wakes.find(Boolean) ?? await neverInside(setup, session.ends[id]?.names ?? [], on === INHERIT ? on : about.model, name => whereOf(name))
-  return where ? { deny: wakesText(name, where) } : null
+  return where ? { deny: wakesText(name, where, on === INHERIT && setup.input.nested) } : null
 }
 
 /** Puts a run on record that no SubagentStop told of: that of an agent which failed, was stopped or ran out of turns (measured on 2.1.358). It

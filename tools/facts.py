@@ -1289,6 +1289,49 @@ def message_wakes(h):
 
 
 @case
+def sender_wakes(h):
+    """A fork that an agent wakes runs on the conversation's model of the turn that started or last woke that agent, or on the one a fallback stood in for there. Under `opusplan` it goes by plan mode at that moment. An agent that was started before a `/clear` keeps its turn's. The settings hooks refuse each such message under a limit, and let the conversation's own go."""
+    h.put("work/.claude/skills/up/SKILL.md", "---\nname: up\ndescription: d\nmodel: opus\n---\nGo on.\n")
+    split = tool("Agent", subagent_type="fork", name="worker", description="Do a part", prompt="Do your part.", run_in_background=False)
+    sender, more = background(agent("B", "sonnet", name="helper")), tool("SendMessage", to="helper", message="Go on.", summary="go on")
+    plain, up, clear, plans = f"{GO} go on", f"/up {GO}", "/clear", {"subtype": "set_permission_mode", "mode": "plan"}
+    waits = lambda path: f"for n in $(seq 300); do [ -e '{path}' ] && break; sleep 0.2; done"  # noqa: E731
+
+    def woken(name: str, *turns, router: str | None = None, model: str = "sonnet", fails: tuple = ()) -> list:
+        """The models of the fork's requests after its first. Each turn has its prompt and what the conversation calls in it, and plan mode begins between two. The sender works from the last of its starts, and sends once the last turn is under way."""
+        go, sent = (Path(h.folder, f"{name}-{router}-{what}").as_posix() for what in ("go", "sent"))
+        sends, session = [shell(waits(go)), tool("SendMessage", to="worker", message="Go on.", summary="go on"), shell(f"touch '{sent}'")], []
+
+        def prompts():
+            for turn in turns:
+                if turn is plans:
+                    session[-1].tells(json.dumps({"type": "control_request", "request_id": "plan", "request": plans}) + "\n")
+                    continue
+                (prompt, *calls), isLast = turn, turn is turns[-1]
+                script["calls"]["main"] = [] if prompt == clear else [*script["calls"]["main"], *calls, *([shell(f"touch '{go}'; {waits(sent)}; sleep 2")] if isLast else [])]
+                script["calls"]["B"] = sends if isLast or more not in turns[-1] else []
+                yield prompt
+        script.update(calls={"main": []}, fails=fails, fills={}, gone=(), sorts={}, stops=(), half=None, picked=None)
+        settings = {**router_options(CAP if router else None), "useAutoModeDuringPlan": False, **({"fallbackModel": ["claude-sonnet-5-6"]} if fails else {})}
+        argv = [h.claude, "-p", "--permission-mode", "dontAsk", "--model", model, "--allowedTools", "Agent", "Bash", "SendMessage",
+                *(["--plugin-dir", h.hooks] if router else []), "--settings", json.dumps(settings)]
+        ran = h.shown(several_prompts(argv, SESSION_TIMEOUT, prompts(), session.append, cwd=h.work, env=session_env(h.folder, h.config, h.given)))
+        return [row["model"] for turn in ran.turns for row in turn.rows if row["who"] == "fork"][1:]
+    opus, sonnet = ["claude-opus-5-6"], ["claude-sonnet-5-6"]
+    # The report of an agent that has ended starts a turn of its own, so the sleep keeps it in the turn before.
+    for name, on, turns, how in (("started in a turn on Opus", opus, ((plain, split), (up, sender), (plain,)), {}),
+                                 ("started after a turn on Opus", sonnet, ((plain, split), (up,), (plain, sender)), {}),
+                                 ("woken in a turn on Opus", opus, ((plain, split, sender, shell("sleep 3")), (up, more)), {}),
+                                 ("started before plan mode under `opusplan`", opus, ((plain, split, sender), plans, (plain,)), {"model": "opusplan"}),
+                                 ("started where Sonnet stands in for Opus", opus, ((plain, split, sender),), {"model": "opus", "fails": ("main claude-opus",)}),
+                                 ("started in a turn on Opus before a `/clear`", opus, ((up, sender), (clear,), (plain, split)), {})):
+        yield f"a fork that an agent {name} wakes goes on on {'Opus' if on == opus else 'Sonnet'}", woken(re.sub(r"\W+", "-", name), *turns, **how) == on
+    yield "under a max_tier of sonnet no agent's message goes to a fork, also where it would wake on Sonnet", woken("held", (plain, split), (plain, sender), router="hooks") == []
+    told = tool("SendMessage", to="worker", message="Go on.", summary="go on")
+    yield "and the conversation's own message goes", woken("own", (plain, split), (plain, sender), (plain, told), router="hooks") == sonnet
+
+
+@case
 def built_in_guard(h):
     """Where managed settings load Claude Code's built-in guard, a user's mod doesn't hear of a compaction, so a held agent's summary goes out on the agent's own model. Nor does it hear of a skill's loading or of the rows that note `ultrathink` and what a hook put beside a prompt."""
     call, calls = tool("Agent", subagent_type="fork", description="Do a part", prompt="Do your part."), {"fork": [shell("echo part1"), shell("echo part2"), shell("echo part3")]}

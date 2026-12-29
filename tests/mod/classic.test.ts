@@ -2883,17 +2883,26 @@ test('a message to a fork goes by the model of the conversation at that moment',
   const from = async (more: Dict) => (await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' }, ...more }, NOW + 9000))?.hookSpecificOutput.permissionDecisionReason ?? null
   assert.equal(await from({ model: sonnet }), null)
   assert.match((await from({ model: opus }))!, /^Model Router: a message would wake agent `fork` on opus, above the max_tier the user set \(sonnet\)/)
-  assert.equal(await from({ agent_id: 'b1', model: opus }), null, 'an agent on another model that sends it changes nothing')
-  // A typed skill runs this turn on Opus, which the hook of an agent's call told, and an agent's own hooks name only its own model.
-  await m.agent({ model: 'sonnet' }, { model: opus })
-  assert.match((await from({ agent_id: 'b1', model: sonnet }))!, /would wake agent `fork` on opus, above the max_tier/)
-  keeps(m, 'a2', { model: 'sonnet' })
-  const at = (to: string) => from({ agent_id: 'b1', model: sonnet, tool_input: { to, message: 'Go on.' } })
-  assert.equal(await at('a2'), null, 'which wakes on its own')
-  Object.assign(m.host.env, { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
-  assert.match((await at('a2'))!, /would wake agent `general-purpose` on opus/, 'where a model is forced and none is named')
-  await m.send('stop', { model: sonnet })
-  assert.deepEqual([await at('a1'), await at('a2')], [null, null], 'and the next turn is on the session\'s own again')
+})
+
+test('with a limit set no agent wakes a fork, since it wakes on the model of an earlier turn and nothing tells which', async () => {
+  const [sonnet, opus] = ['claude-sonnet-5-6', 'claude-opus-5-6']
+  const from = async (options: Dict, own: string, { about = { agentType: 'fork', model: 'inherit' }, env = {}, rules }: { about?: Dict; env?: Dict; rules?: Dict } = {}): Promise<string | null> => {
+    const m = machine({ options })
+    if (rules) m.write('home/.claude/model-router.json', { agents: rules })
+    Object.assign(m.host.env, env)
+    await m.send('stop', { model: own })
+    keeps(m, 'a1', about)
+    return (await m.send('message', { tool_name: 'SendMessage', tool_use_id: 'm1', tool_input: { to: 'a1', message: 'Go on.' }, agent_id: 'b1', model: own }, NOW + 9000))?.hookSpecificOutput.permissionDecisionReason ?? null
+  }
+  assert.match((await from({ max_tier: 'sonnet' }, sonnet))!, /^Model Router: an agent's message can wake agent `fork` on opus, above the max_tier the user set \(sonnet\), so this one isn't sent\. Say in your report what that agent should be told, so that the main conversation can send it, or start a new agent/)
+  assert.match((await from({ min_tier: 'opus' }, opus))!, /can wake agent `fork` on haiku, below the min_tier/)
+  assert.equal(await from({}, opus), null, 'no limit, so any model will do')
+  assert.equal(await from({ max_tier: 'sonnet' }, sonnet, { rules: { fork: { route: false } } }), null, 'the person\'s own rule leaves forks alone')
+  // An agent with a model of its own wakes on that, unless one is forced on all and none is named.
+  const about = { model: 'sonnet' }
+  assert.equal(await from({ max_tier: 'sonnet' }, sonnet, { about }), null)
+  assert.match((await from({ max_tier: 'sonnet' }, sonnet, { about, env: { CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' } }))!, /can wake agent `general-purpose` on opus/)
 })
 
 test('a message to an agent that the router let start inside its limits is refused once another limit leaves it outside', async () => {
