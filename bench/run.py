@@ -993,11 +993,13 @@ def _git_head() -> str | None:
     return res.stdout.strip() or None
 
 
+CODE = ("bench", "plugins", "tools/headless.py", "tools/record.py")  # the plugin, and all that a run loads of the repository
+
+
 def _git_dirty() -> bool:
-    """Whether bench/, the plugin or tools/record.py, which reads what the router kept, has changes HEAD doesn't hold, so
-        bench_commit isn't the code that ran; the bench's own output under bench/results/ isn't code, so a results file written earlier in a run doesn't count."""
-    res = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", "bench", "plugins", "tools/record.py",
-                          ":(exclude)bench/results"], capture_output=True, text=True)
+    """Whether CODE has changes HEAD doesn't hold, so bench_commit isn't the code that ran; the bench's own output under
+        bench/results/ isn't code, so a results file written earlier in a run doesn't count."""
+    res = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", *CODE, ":(exclude)bench/results"], capture_output=True, text=True)
     return res.returncode != 0 or bool(res.stdout.strip())  # outside Git no commit names the code either
 
 

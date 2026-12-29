@@ -11,6 +11,7 @@
 - The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 - For who grades saved benchmark results again: a row that names a file outside its own folder is now refused. Such a row could delete or overwrite any file of yours.
 - `bench/regrade.py` leaves a row whose task has changed its brief or its files since the run. It used to give the old answer today's revision, so the page would have counted it. No published figure came from such a row.
+- A benchmark run now also counts as run from changed code when `tools/headless.py` has uncommitted changes, since each session and each check starts through it.
 
 ## 0.4.0 - 2026-12-29
 
