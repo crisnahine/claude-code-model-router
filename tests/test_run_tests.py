@@ -27,18 +27,19 @@ class Parts(unittest.TestCase):
         self.assertIn([f"{type(self).__module__}.Parts.{name}" for name in unittest.TestLoader().getTestCaseNames(Parts)], units)
 
     @unittest.skipIf(sys.platform == "win32", "Windows skips the modules that some of them are in")
-    def test_each_name_that_starts_first_is_one_of_a_test(self):
+    def test_each_name_that_starts_first_or_runs_alone_is_one_of_a_test(self):
         self.assertEqual([first for first in run_tests.FIRST if not any(name.startswith(first + ".") for name in run_tests.cases)], [])
+        self.assertEqual([name for name in run_tests.ALONE if name not in run_tests.cases], [])
 
 
 class Outcome(unittest.TestCase):
-    def outcome(self, body: str, *args: str) -> tuple:
+    def outcome(self, body: str, *args: str, module: str = "test_it") -> tuple:
         with tempfile.TemporaryDirectory() as tmp:
             for folder in ("tools", "tests"):
                 (Path(tmp) / folder).mkdir()
             shutil.copy(ROOT / "tools" / "run_tests.py", Path(tmp) / "tools")
             (Path(tmp) / "tests" / "test_fine.py").write_text("import unittest\nclass Fine(unittest.TestCase):\n    def test_it(self): pass\n", encoding="utf-8")
-            (Path(tmp) / "tests" / "test_it.py").write_text(textwrap.dedent(body), encoding="utf-8")
+            (Path(tmp) / "tests" / f"{module}.py").write_text(textwrap.dedent(body), encoding="utf-8")
             done = subprocess.run([sys.executable, str(Path(tmp) / "tools" / "run_tests.py"), "--jobs", "2", *args], capture_output=True, text=True, timeout=300)
             return done.returncode, done.stdout + done.stderr
 
@@ -52,6 +53,22 @@ class Outcome(unittest.TestCase):
                 code, out = self.outcome(body)
                 self.assertEqual(code, 1, out)
                 self.assertIn(said, out)
+
+    def test_one_that_compares_times_runs_when_all_others_have_ended(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "log"
+            _, kind, alone = run_tests.ALONE[0].split(".")
+            body = f"""
+                import time, unittest
+                def note(name):
+                    with open({str(log)!r}, "a") as out: out.write(name + "\\n")
+                class {kind}(unittest.TestCase):
+                    def {alone}(self): note("alone")
+                    def test_one(self): note("one")
+                    def test_two(self): time.sleep(1); note("two")
+                """
+            self.assertEqual(self.outcome(body, "test_bench", module="test_bench")[0], 0)
+            self.assertEqual(log.read_text(encoding="utf-8").split()[2:], ["alone"])
 
     def test_a_run_says_how_many_ran_and_were_skipped_and_a_module_that_is_not_there_is_refused(self):
         body = "import unittest\nclass One(unittest.TestCase):\n    def test_one(self): pass\n    @unittest.skip('why')\n    def test_two(self): pass\n"

@@ -102,9 +102,7 @@ jobs:
           - os: ubuntu-latest
             node: "22"
             part: 1/1
-          - os: macos-latest
-            node: "22"
-            part: 1/1
+          # The probe job on macOS runs them there. GitHub starts three or four Macs at once, and more only five to ten minutes later.
           # A process takes several times as long to start on Windows, so four machines share the files there.
           - os: windows-latest
             node: "22"
@@ -213,9 +211,9 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    # Both versions in turn, since a run gets five Macs at once and a sixth job waits for minutes. For each, six sessions of the live probe
-    # and check, held to 300 s by the tools themselves, five of the skill probe, held to 120 s, 330 s for the calls around them, and the setup.
-    timeout-minutes: 100
+    # For each version, six sessions of the live probe and check, held to 300 s by the tools themselves, five of the skill probe, held to 120 s,
+    # and 330 s for the calls around them. Then 15 minutes for the mod tests, and the setup.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -260,6 +258,9 @@ jobs:
       - name: Live check on the oldest, scripted
         if: success() || failure()
         run: python tools/live_check.py --scripted
+      - name: Mod tests
+        if: (success() || failure()) && runner.os == 'macOS'
+        run: node --experimental-strip-types --test --test-concurrency="$(node -p 'os.availableParallelism()')" "tests/mod/*.test.ts"
 
   facts:
     # What the docs mark as measured, on the real binary with a local endpoint in place of the model.

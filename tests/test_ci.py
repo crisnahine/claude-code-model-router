@@ -115,7 +115,8 @@ GATES = {
     "typecheck": ["sh tests/mod/typecheck.sh"],
     "validate": ["claude plugin validate --strict .", "claude plugin validate --strict plugins/model-router",
                  "claude plugin test plugins/model-router"],
-    "probe": ["python tools/live_probe.py", "python tools/skill_probe.py", "python tools/live_check.py --scripted"] * 2,
+    "probe": ["python tools/live_probe.py", "python tools/skill_probe.py", "python tools/live_check.py --scripted"] * 2
+        + ["""node --experimental-strip-types --test --test-concurrency="$(node -p 'os.availableParallelism()')" "tests/mod/*.test.ts\""""],
     "facts": ["python3 tools/facts.py"],
     "live": ["python tools/live_check.py --shell powershell", "python tools/live_check.py --shell bash"],
 }
@@ -123,6 +124,7 @@ GATES = {
 CONDITIONS = [
     ("ci.yml", "version", "github.event_name == 'pull_request'"),
     *[("ci.yml", "probe", "success() || failure()")] * 4,  # the oldest version is probed also where the newest failed
+    ("ci.yml", "probe", "(success() || failure()) && runner.os == 'macOS'"),  # the other two have a job of their own for the mod tests
     ("ci.yml", "live", "github.event_name == 'workflow_dispatch' && inputs.live"),
     ("ci.yml", "live", "success() || failure()"),
     ("ci.yml", "all", "always()"),
@@ -165,7 +167,7 @@ MATRICES = {
     "test": "include:\n" + "".join(f'  - os: {system}\n    python: "{python}"\n    part: {part}/{parts}\n' for system, python, parts in (
         ("macos-latest", "3.9", 2), ("ubuntu-latest", "3.13", 2), ("windows-latest", "3.13", 1), ("ubuntu-latest", "3.15", 2)) for part in range(1, parts + 1)),
     "mod": "include:\n" + "".join(f'  - os: {system}\n    node: "{node}"\n    part: {part}/{parts}\n' for system, node, parts in (
-        ("ubuntu-latest", "22", 1), ("macos-latest", "22", 1), ("windows-latest", "22", 4), ("ubuntu-latest", "24", 1)) for part in range(1, parts + 1)),
+        ("ubuntu-latest", "22", 1), ("windows-latest", "22", 4), ("ubuntu-latest", "24", 1)) for part in range(1, parts + 1)),
     "probe": SYSTEMS,
 }
 
@@ -354,7 +356,7 @@ class Workflows(unittest.TestCase):
         skill = len(skill_probe.sessions("x")) * skill_probe.SESSION_TIMEOUT + VERSION_TIMEOUT
         # The live probe's five passes, with the version calls and the four that install the plugins of each crew pass, then the live check.
         live = 6 * live_probe.SESSION_TIMEOUT + 10 * VERSION_TIMEOUT
-        self.assertGreaterEqual(limit["probe"], 2 * (live + skill) + 300)  # one round for each version
+        self.assertGreaterEqual(limit["probe"], 2 * (live + skill) + 900 + 300)  # one round for each version, then the mod tests
         self.assertGreaterEqual(limit["node18"], skill + 300)
 
     def test_every_job_has_a_time_limit(self):
