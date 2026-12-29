@@ -57,5 +57,5 @@ export function easeText(setup: Setup, held: Held | null, effort: string | null)
   if (why) return `${is}, but it leaves the effort of your prompts alone ${where}, since ${why}.`
   if (held === 'theirs') return `${is}. You chose the effort of this conversation yourself, so the option leaves it alone until \`/effort auto\` or a new session.`
   if (held === 'low') return `${is}, which acts only above \`${EASED}\` effort.`
-  return `${is}. On ${titled(setup.reg.family(setup.input.sessionModel)!)} an ordinary prompt runs at \`${EASED}\` at most, but not while ultracode is on, nor where \`ultrathink\` or a skill sets the effort. Any other has the effort it would have without the option, which is \`${effort}\` there.`
+  return `${is}. On ${model} an ordinary prompt runs at \`${EASED}\` at most, but not while ultracode is on, nor where \`ultrathink\` or a skill sets the effort. Any other has the effort it would have without the option, which is \`${effort}\` there.`
 }
