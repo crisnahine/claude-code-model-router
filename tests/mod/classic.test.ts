@@ -2869,6 +2869,8 @@ test('a message goes to an agent that ran outside on its own model and that the 
     await stops(m, 'a1', [], { model: ran, agent_transcript_path: m.write('main/subagents/agent-a1.jsonl', transcript([['Read', {}, 1, 2]], { model: ran })) })
     Object.assign(m.host.env, { CLAUDE_PLUGIN_OPTION_MAX_TIER: 'sonnet', CLAUDE_CODE_SUBAGENT_MODEL: 'haiku', CLAUDE_CODE_SUBAGENT_MODEL_FORCE: '1' })
     assert.equal(await sends(m, 'a1') !== null, isHeld, own)
+    Object.assign(m.host.env, { CLAUDE_CODE_SUBAGENT_MODEL: undefined })
+    assert.equal(await sends(m, 'a1'), null, `${own}, which wakes on the conversation's own model where one is forced and none is named`)
   }
 })
 
