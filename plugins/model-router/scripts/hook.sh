@@ -20,19 +20,19 @@ dir=${0%/*}
 call='"tool_input":'
 stop() { printf '%s\n' '{"continue":false,"stopReason":"'"$1"'","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"'"$1"'"}}'; }
 # A shell that the system lets start no more processes ends with an error, which would let an agent go on that nothing was asked about. It can still
-# read and write by itself.
+# read and write by itself. There bash can give the next command the status of an earlier child, so this asks none for it before it has answered.
 ended() {
-  [ "$?" != 0 ] && [ "${BASHPID:-$$}" = "$$" ] || return 0
+  case $?-$BASHPID in 0-*) return 0 ;; *-"$self") ;; *) return 0 ;; esac
   kill -9 "$job" 2>/dev/null || :
-  [ -n "$input" ] || read -r input || :
+  case $input in '') read -r input || : ;; esac
   case ${input%%"$call"*} in *'"agent_type":""'*) ;; *'"agent_id"'*'"agent_type":"'*)
     stop "Model Router: its check ended early, as it does where the system starts no more processes, so nothing shows that this agent runs inside the max_tier the user set. It was stopped before its next tool call and its work isn't done. Try once more." ;;
   esac
   exit 0
 }
 case $1-${CLAUDE_PLUGIN_OPTION_MAX_TIER:-none} in step-none|step-fable) ;; step-*)
-  # In bash a child that is ended before it begins runs this too, and BASHPID tells it. In any other shell this empties one that a project's settings set.
-  read -r BASHPID </dev/null 2>/dev/null || :
+  # In bash a child that is ended before it begins runs this too, and BASHPID tells it. In any other shell it stays as it is.
+  self=$BASHPID
   trap ended EXIT ;;
 esac
 [ -n "$input" ] || input=$(cat)

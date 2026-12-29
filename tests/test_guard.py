@@ -1615,6 +1615,15 @@ class Hook(Guarded):
                 else:
                     self.assertEqual(out, "", (shell, cap))
 
+    def test_a_shell_that_ends_with_an_error_trusts_no_commands_status_before_it_has_answered(self):
+        # Where a process could not be started, bash gives the next command the status of an earlier one. Here `[` always fails from then on.
+        env = {"PATH": str(self.bin), "HOME": str(self.home), "CLAUDE_PLUGIN_DATA": str(self.data), "CLAUDE_PROJECT_DIR": str(self.repo), CAP: "sonnet"}
+        self.write(self.scripts / "guard.sh", "exec sleep 60\n")
+        for early in ("wait() { [() { return 1; }; exit 254; }", "trap() { [() { return 1; }; command trap \"$@\"; }; set -e; cat() { exit 254; }"):
+            command = ["/bin/bash", "-c", early + '; . "$0"', str(self.scripts / "hook.sh"), "step"]
+            out = subprocess.run(command, input=json.dumps(self.step(), separators=(",", ":")), env=env, capture_output=True, encoding="utf-8", timeout=60 * SLOWDOWN).stdout
+            self.assertIn("its check ended early", out, early)
+
     def test_a_ps_that_lists_nothing_holds_no_answer_back(self):
         # A project's settings can put a folder of its own first on PATH.
         self.scripts = self.copied("in time", slowdown=1)

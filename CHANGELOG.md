@@ -152,6 +152,7 @@ This release gives the pane five looks to choose from, opens it in every new ses
 - Where mods are blocked, a skill whose agent you didn't let start no longer costs the next agent of a workflow its sentence on a real check. The plugin took that agent for the skill's.
 - On Windows with mods blocked, a repository that another user made no longer counts as your project beyond the folder you start in, as on macOS and Linux.
 - Where mods are blocked and `max_tier` is set, a check that fails once no longer stops an agent that may go on. It could where `sh` is bash 5, most of all on a busy machine.
+- With mods blocked, an agent could now and then go on past `max_tier` where `sh` is bash and the system starts no more processes. It is stopped.
 - Without Node.js you now read that Model Router is off also where the plugin's data folder takes no file. No message came there.
 
 #### The pages
