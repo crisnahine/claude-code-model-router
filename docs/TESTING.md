@@ -96,11 +96,11 @@ Try the desktop app and the VS Code panel too. The render tests draw the pane fo
 
 ## Latest results
 
-Those of 0.4.0, on 2026-12-29. CI ran at `23a0d333`, on the plugin that is released. All of these gates pass.
+Those of 0.4.0, on 2026-12-29. CI ran at `9869ee99`, on the plugin that is released. All of these gates pass.
 
 | Gate | Result |
 | :- | :- |
-| Unit tests | 1,506. All run on macOS and all but one on Linux. On Windows 278 pass, and the others don't run there |
+| Unit tests | 1,508. All run on macOS and all but one on Linux. On Windows 279 pass, and the others don't run there |
 | Mod tests | 1,715. All run on macOS, all but one on Linux and all but 19 on Windows. On Linux also with Node.js 24 |
 | Bundle, type check, benchmarks page | Pass |
 | Plugin validate, render tests | Pass, with 16 of 16 render tests, on 2.1.358 |
