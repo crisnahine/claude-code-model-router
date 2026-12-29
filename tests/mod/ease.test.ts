@@ -323,6 +323,9 @@ test('a level that they chose and took back to the one before stands too, and so
   assert.equal(await app.says(list), 'medium')
   await app.flags('max'); await app.flags('xhigh')
   assert.equal(await app.says(list), 'xhigh')
+  await app.types('auto')
+  await app.flags('max'); await app.flags('xhigh') // before a next prompt shows what `auto` gave
+  assert.equal(await app.says(list), 'xhigh')
   const other = await talk({ model: FABLE, effort: 'high' })
   await other.says(list)
   Object.assign(other.engine, { model: OPUS, effort: 'xhigh' })
