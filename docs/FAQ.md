@@ -46,7 +46,7 @@ If nearly all your work is ordinary, do that: type `/model sonnet`. `session_rou
 
 ## What does it cost?
 
-The plugin is free, and Claude bills your plan or API account as usual. With `session_routing` on, each prompt that is sorted costs about <!--f sort_usd-->a quarter of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. On a plan such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
+The plugin is free, and Claude bills your plan or API account as usual. With `session_routing` or `prompt_effort` on, each prompt that is sorted costs about <!--f sort_usd-->a quarter of a cent<!--/f--> and <!--f sort_time-->most of a second<!--/f-->. On a plan such as Pro or Max you pay the same as before. There your usage limits count, and we haven't measured whether they last longer. A turn that ends with [unchecked code](GUIDE.md#the-check-before-a-turn-ends) costs a check and one more answer. To keep agents off costly models, set `max_tier`.
 
 ## Can I trust work a cheaper model did?
 
@@ -66,11 +66,11 @@ It asks for `haiku`, `sonnet`, `opus` or `fable`, and Claude Code picks the vers
 
 ## Does anything leave my machine?
 
-The plugin opens no network connection of its own. The guide and its notes go to your model provider with the conversation, like everything Claude reads. When an agent's context is full, the plugin can ask that provider for its summary [in Claude Code's place](SECURITY.md#what-it-sends). Where `session_routing` acts, it also sends your prompts there, with the end of Claude's last answer, for Sonnet to sort. The records it keeps stay on your machine. They hold each agent call's short description, but no prompt and no brief ([what it stores](SECURITY.md#what-it-stores)).
+The plugin opens no network connection of its own. The guide and its notes go to your model provider with the conversation, like everything Claude reads. When an agent's context is full, the plugin can ask that provider for its summary [in Claude Code's place](SECURITY.md#what-it-sends). Where `session_routing` or `prompt_effort` acts, it also sends your prompts there, with the end of Claude's last answer, for Sonnet to sort. The records it keeps stay on your machine. They hold each agent call's short description, but no prompt and no brief ([what it stores](SECURITY.md#what-it-stores)).
 
 ## What if my organization blocks mods?
 
-A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. If an agent still runs outside your limits, it is stopped at its next tool call. `session_routing`, the pane, the status line and `/model-router` are gone. Without Node.js only your limits hold ([the full comparison](GUIDE.md#where-mods-are-blocked)). Where your organization blocks plugin hooks too, nothing of the plugin runs and no limit holds. Nobody tells you then, but `/plugin` shows it with `mod off`.
+A mod is plugin code that runs inside Claude Code. Without it the plugin works through settings hooks, commands that Claude Code runs at set moments, and these need Node.js 18 or later. The guide, redos and the check still work, and your limits hold as an agent starts. If an agent still runs outside your limits, it is stopped at its next tool call. `session_routing`, `prompt_effort`, the pane, the status line and `/model-router` are gone. Without Node.js only your limits hold ([the full comparison](GUIDE.md#where-mods-are-blocked)). Where your organization blocks plugin hooks too, nothing of the plugin runs and no limit holds. Nobody tells you then, but `/plugin` shows it with `mod off`.
 
 ## What happens on an older Claude Code?
 
@@ -78,4 +78,4 @@ Versions 2.1.323 to 2.1.354 refuse to load the plugin from its GitHub marketplac
 
 ## How do I turn it off?
 
-For this conversation, run `/model-router off`. It is on again after `/clear` and in a new session. For good, set `routing_mode` to `off` in `/config`, or [where your app keeps the options](GUIDE.md#configuration). Your limits and the checks stop too. For one project, run `claude plugin disable model-router@claude-code-model-router --scope local` in its folder, in your shell. To leave only your own conversation alone, set `session_routing` to `off`. To unload or remove the plugin, see [install, update and uninstall](GUIDE.md#install-update-and-uninstall).
+For this conversation, run `/model-router off`. It is on again after `/clear` and in a new session. For good, set `routing_mode` to `off` in `/config`, or [where your app keeps the options](GUIDE.md#configuration). Your limits and the checks stop too. For one project, run `claude plugin disable model-router@claude-code-model-router --scope local` in its folder, in your shell. To leave only your own conversation alone, set `session_routing` to `off`, and keep `prompt_effort` at `off`. To unload or remove the plugin, see [install, update and uninstall](GUIDE.md#install-update-and-uninstall).

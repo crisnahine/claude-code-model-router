@@ -163,7 +163,7 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | Run ordinary prompts at `medium` in a session at a higher effort | Set `prompt_effort` to `on` ([more](docs/GUIDE.md#medium-effort-for-ordinary-prompts)) |
 | See what your agents cost and, with `session_routing` on, which models answered you | `/model-router usage` |
 | Turn all of it off until the next `/clear` or session | `/model-router off` |
-| Leave your own conversations alone | Set `session_routing` to `off` |
+| Leave your own conversations alone | Set `session_routing` to `off`, and keep `prompt_effort` at `off` |
 | Turn all of it off for good | Set `routing_mode` to `off` |
 | Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router`. If you turned it on for single projects, [one more command](docs/GUIDE.md#install-update-and-uninstall) |
 
@@ -185,7 +185,7 @@ Two reasons for doubt: we measured our own plugin, and Claude wrote the tasks. T
 
 - Claude Code 2.1.355 or later. `claude --version` shows yours, and `claude update` updates it. [Older ones](docs/FAQ.md#what-happens-on-an-older-claude-code) refuse it or aren't supported.
 - `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
-- Mods, which are plugin code that runs inside Claude Code. Where your organization blocks them, `session_routing` does nothing, [less works](docs/GUIDE.md#where-mods-are-blocked), and you need Node.js 18 or later.
+- Mods, which are plugin code that runs inside Claude Code. Where your organization blocks them, `session_routing` and `prompt_effort` do nothing, [less works](docs/GUIDE.md#where-mods-are-blocked), and you need Node.js 18 or later.
 
 This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began. CI also checks it on 2.1.355.
 
