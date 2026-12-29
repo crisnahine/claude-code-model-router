@@ -752,13 +752,12 @@ function wayOf({ commands, at }: Check): { line: string; isAfter: boolean }[] {
     const { words } = commands[n]!
     isCaught ||= then === '$(' && depth <= level
     const isEcho = isCaught && ECHOES.test(words[0] ?? '') && words.some(word => word.includes('$'))
-    if (then === '|') isIn ||= depth < level
-    else if (depth <= level || !isIn) {
-      isIn = isEcho || (isAway && SHOWS.test(words[0] ?? ''))
-      isAfter = !isIn
-      if (isIn) level = depth
-    }
-    level = Math.min(level, depth)
+    const isNew = then !== '|' && (depth <= level || !isIn)
+    if (isNew) isIn = isEcho || (isAway && SHOWS.test(words[0] ?? ''))
+    else if (then === '|') isIn ||= depth < level
+    if (isNew) isAfter = !isIn
+    // One that shows a file can stand deeper than what is before it, as in `echo "$(tail -5 log)"`.
+    level = isNew && isIn ? commands[n]!.depth ?? depth : Math.min(level, depth)
     if (isIn && !isEcho) way.push({ line: words.join(' '), isAfter })
   }
   return way

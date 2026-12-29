@@ -4811,13 +4811,11 @@ function wayOf({ commands, at }) {
     const { words: words2 } = commands[n];
     isCaught ||= then === "$(" && depth <= level;
     const isEcho = isCaught && ECHOES.test(words2[0] ?? "") && words2.some((word2) => word2.includes("$"));
-    if (then === "|") isIn ||= depth < level;
-    else if (depth <= level || !isIn) {
-      isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
-      isAfter = !isIn;
-      if (isIn) level = depth;
-    }
-    level = Math.min(level, depth);
+    const isNew = then !== "|" && (depth <= level || !isIn);
+    if (isNew) isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
+    else if (then === "|") isIn ||= depth < level;
+    if (isNew) isAfter = !isIn;
+    level = isNew && isIn ? commands[n].depth ?? depth : Math.min(level, depth);
     if (isIn && !isEcho) way.push({ line: words2.join(" "), isAfter });
   }
   return way;
