@@ -134,6 +134,10 @@ export async function noteCommand($: EngineInterface, live: Live, desk: Desk, { 
   }
   if (!setIn([{ role: 'user', text }])) return
   await wake($, live)
+  if (isMeta) { // read already, for this load of the mod and for later ones, which don't see the mark
+    if (uuid) live.rows.add(uuid)
+    return noteSaid($, live, { ...live.book.choice, row: uuid })
+  }
   if (pickIn([{ role: 'user', text }])) {
     noteTheirs(live)
     keepSession($, live)

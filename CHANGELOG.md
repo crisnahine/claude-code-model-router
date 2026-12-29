@@ -10,6 +10,7 @@
 - **The guide now says rightly when a new effort counts.** From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code keeps an effort until something new is said to Claude, such as your next message. So with `session_routing`, a prompt that comes back to your session's model midway, as in plan mode, can stay at the lower effort until then. The guide said that your own came back at once, and that only Opus 4.8 takes a new effort earlier. Every older model does.
 - **A model you picked is no longer lost when you resume twice.** After `claude --continue` in a conversation that the router had moved to Sonnet, a `/resume` of one where you picked Sonnet yourself ran on Opus.
 - `/model-router usage` no longer shows a cost below zero where an agent went on with a model that has no known price.
+- A project's command whose text begins like Claude Code's answer to `/model` no longer counts as a model you picked.
 - The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 
 ## 0.4.0 - 2026-12-29
