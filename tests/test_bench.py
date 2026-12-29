@@ -5110,6 +5110,20 @@ class Grading(unittest.TestCase):
                 with self.subTest(left_out=name):
                     self.assertEqual(write(name), now)
 
+    def test_the_hash_of_what_a_run_was_asked_covers_the_brief_and_each_file_but_what_the_machine_leaves_there(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            (repo / "lib").mkdir(parents=True)
+            (repo / "a.txt").write_text("x", encoding="utf-8")
+            task = {"brief": "Fix a.txt.", "dir": Path(tmp)}
+            asked = run.task_hash(task)
+            for name in (".DS_Store", "lib/.DS_Store", "lib/b.pyc"):  # the Finder writes the first two in a folder that is looked at
+                (repo / name).write_text("x", encoding="utf-8")
+                self.assertEqual(run.task_hash(task), asked, name)
+            self.assertNotEqual(run.task_hash({**task, "brief": "Fix b.txt."}), asked)
+            (repo / "lib/b.txt").write_text("x", encoding="utf-8")
+            self.assertNotEqual(run.task_hash(task), asked)
+
     def test_every_script_beside_the_tasks_is_one_that_checks_load_or_one_that_writes_tasks(self):
         """A check that loaded one of the generators would be graded by code its hash leaves out."""
         tasks = run.BENCH / "tasks"

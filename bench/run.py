@@ -166,7 +166,7 @@ def prompt(task: dict, config: dict) -> str:
 
 
 def _plugin_files(folder: Path) -> list[Path]:
-    return sorted(p for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc")
+    return sorted(p for p in folder.rglob("*") if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc" and p.name != ".DS_Store")
 
 
 def plugin_hash(folder: Path) -> str:
@@ -501,7 +501,7 @@ def check_hash(check: Path) -> str:
     """A hash of all that can change a task's verdict: its folder but for UNGRADED, and the helpers that checks share."""
     folder = Path(check).parent
     files = {path.relative_to(folder).as_posix(): path for path in _plugin_files(folder)
-             if path.relative_to(folder).parts[0] not in UNGRADED and path.name != ".DS_Store"}
+             if path.relative_to(folder).parts[0] not in UNGRADED}
     files.update({f"../{path.name}": path for path in sorted(folder.parent.glob("*.py")) if path.name not in TASK_WRITERS})
     digest = hashlib.sha256()
     for name, path in files.items():
