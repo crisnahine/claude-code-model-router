@@ -373,10 +373,12 @@ test('a level that they chose and took back to the one before stands too, and so
   await other.flags('xhigh')
   assert.equal(await other.says(list), 'xhigh')
   // The one that another model has is none of theirs, nor one that a skill or `ultrathink` set for one turn.
-  const model = await talk()
+  const model = await talk({ sorts: async () => ({ isAnswered: true, text: 'sonnet', model: SONNET, usage: {} }) })
   await model.says(list)
   Object.assign(model.engine, { model: FABLE, effort: 'high' })
   await model.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', source: 'command', requested_model: 'fable', from_model: OPUS, to_model: FABLE }, async () => ({}))
+  await model.loads('fix')
+  assert.equal(await model.says(list, {}, { start: model.typed('fix') }), 'medium', 'also in a command')
   assert.equal(await model.says(list), 'medium')
   const own = await talk()
   await own.begins(list)
