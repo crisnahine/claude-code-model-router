@@ -66,7 +66,10 @@ def units(modules: list) -> list:
 
 def run(names: list) -> tuple:
     began, out = time.monotonic(), io.StringIO()
-    result = unittest.TextTestRunner(stream=out, verbosity=2, warnings="default").run(unittest.TestSuite(cases[name] for name in names))
+    try:
+        result = unittest.TextTestRunner(stream=out, verbosity=2, warnings="default").run(unittest.TestSuite(cases[name] for name in names))
+    except SystemExit as error:  # from a setUpClass, where unittest lets it end the whole run, with 0 too
+        return names[0], False, 0, f"{out.getvalue()}\nSystemExit: {error}", time.monotonic() - began
     return names[0], result.wasSuccessful(), len(result.skipped), out.getvalue().rpartition("-" * 70)[0], time.monotonic() - began
 
 

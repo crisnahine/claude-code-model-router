@@ -48,7 +48,8 @@ class Outcome(unittest.TestCase):
         for body, said in ((case + "self.assertEqual(1, 2)", "FAILED:\ntest_it.One.test_one"), (case + "raise OSError('broken')", "OSError: broken"),
                            (case + "with self.subTest(row=7): self.fail()", "(row=7)"), (case + "os._exit(0)", "It is one of these:\ntest_it.One.test_one\n"), (case + "self.fail('\\ud800')", "\\ud800"),
                            ("import nothing_of_that_name", "nothing_of_that_name"),
-                           (case + "pass\n    @classmethod\n    def setUpClass(cls): raise OSError('no set-up')", "OSError: no set-up")):
+                           (case + "pass\n    @classmethod\n    def setUpClass(cls): raise OSError('no set-up')", "OSError: no set-up"),
+                           (case + "pass\n    @classmethod\n    def setUpClass(cls): raise SystemExit(0)", "FAILED:\ntest_it.One.test_one")):
             with self.subTest(said=said):
                 code, out = self.outcome(body)
                 self.assertEqual(code, 1, out)
