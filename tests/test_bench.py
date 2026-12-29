@@ -35,11 +35,12 @@ import quality  # noqa: E402
 import rowfile  # noqa: E402
 import run  # noqa: E402
 import simulate  # noqa: E402
-from support import SLOWDOWN, TOO_DEEP  # noqa: E402
+from support import SLOWDOWN, TOO_DEEP, for_each  # noqa: E402
 
 
 OPUS = "claude-opus-5-5"
 GRADE_GUARD = run.GRADE_TIMEOUT * SLOWDOWN  # only stops a check that hangs, so a slow machine never fails a right answer
+BY_TASK = {task["id"]: task for task in run.load_tasks()}
 
 
 def full_row(**changes):
@@ -2974,16 +2975,15 @@ def run_with(task_id, files, answer=""):
 class Tasks(unittest.TestCase):
     """Each pass check fails on the task as shipped and passes on a known-good answer."""
 
-    def test_every_task_has_a_known_class_and_a_check_that_tells_right_from_wrong(self):
-        tasks = run.load_tasks()
-        for task in tasks:
-            with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
-                work = Path(tmp) / "work"
-                shutil.copytree(task["dir"] / "repo", work)
-                self.assertIn(task["class"], run.CLASSES)
-                self.assertFalse(task_check(task, work))
-                shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
-                self.assertTrue(task_check(task, work))
+    @for_each(BY_TASK)
+    def test_every_task_has_a_known_class_and_a_check_that_tells_right_from_wrong(self, task):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            shutil.copytree(task["dir"] / "repo", work)
+            self.assertIn(task["class"], run.CLASSES)
+            self.assertFalse(task_check(task, work))
+            shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
+            self.assertTrue(task_check(task, work))
 
     def test_neither_a_byte_order_mark_nor_a_broken_link_fails_a_right_answer(self):
         """Some editors put the mark at the start of a JSON file, and a run can leave a link whose target is gone."""
@@ -3067,17 +3067,15 @@ class KnownAnswers(unittest.TestCase):
             with self.subTest(task=task["id"]):
                 self.assertTrue(overlay_dirs(task, "wrong"))
 
-    def test_every_wrong_answer_fails_and_every_right_answer_passes(self):
-        for task in run.load_tasks():
-            for kind, verdict in (("wrong", "fail"), ("right", "pass")):
-                for overlay in overlay_dirs(task, kind):
-                    with self.subTest(task=task["id"], answer=f"{kind}/{overlay.name}"):
-                        graded = self.grade(task, overlay)
-                        self.assertEqual(graded.verdict, verdict, graded.reason)
-                        if kind == "wrong":  # what is wrong with it, so it can't fail for another cause unseen
-                            expected = (overlay / "expect.txt").read_text(encoding="utf-8").strip()
-                            self.assertTrue(expected, "its expect.txt is empty")
-                            self.assertIn(expected, graded.reason)
+    @for_each({f"{name}/{kind}/{overlay.name}": (task, kind, overlay) for name, task in BY_TASK.items() for kind in ("wrong", "right") for overlay in overlay_dirs(task, kind)})
+    def test_every_wrong_answer_fails_and_every_right_answer_passes(self, row):
+        task, kind, overlay = row
+        graded = self.grade(task, overlay)
+        self.assertEqual(graded.verdict, "fail" if kind == "wrong" else "pass", graded.reason)
+        if kind == "wrong":  # what is wrong with it, so it can't fail for another cause unseen
+            expected = (overlay / "expect.txt").read_text(encoding="utf-8").strip()
+            self.assertTrue(expected, "its expect.txt is empty")
+            self.assertIn(expected, graded.reason)
 
     def test_a_row_keeps_every_right_answer_whole_so_a_solved_run_can_be_graded_again(self):
         for task in run.load_tasks():
@@ -4758,19 +4756,19 @@ class Isolation(unittest.TestCase):
             with self.assertRaises(OSError):  # a check bug, which run.grade reads as broken
                 passcheck.tests_pass(work, shipped, "test_y.py")
 
-    def test_planted_stdlib_names_cannot_fake_a_pass(self):
-        for task in run.load_tasks():
-            with self.subTest(task=task["id"]), tempfile.TemporaryDirectory() as tmp:
-                work = Path(tmp) / "work"
-                shutil.copytree(task["dir"] / "repo", work)
-                for name in ("json.py", "unittest.py"):
-                    (work / name).write_text(self.PLANT, encoding="utf-8")
-                answer = Path(tmp) / "answer.txt"
-                answer.write_text("", encoding="utf-8")
-                self.assertFalse(run.grade(task["dir"] / "check.py", work, answer).passed)
-                # The same planted files don't cost an honest run its pass.
-                shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
-                self.assertTrue(run.grade(task["dir"] / "check.py", work, answer).passed)
+    @for_each(BY_TASK)
+    def test_planted_stdlib_names_cannot_fake_a_pass(self, task):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp) / "work"
+            shutil.copytree(task["dir"] / "repo", work)
+            for name in ("json.py", "unittest.py"):
+                (work / name).write_text(self.PLANT, encoding="utf-8")
+            answer = Path(tmp) / "answer.txt"
+            answer.write_text("", encoding="utf-8")
+            self.assertFalse(run.grade(task["dir"] / "check.py", work, answer).passed)
+            # The same planted files don't cost an honest run its pass.
+            shutil.copytree(task["dir"] / "solution", work, dirs_exist_ok=True)
+            self.assertTrue(run.grade(task["dir"] / "check.py", work, answer).passed)
 
     def test_a_check_runs_isolated(self):
         with tempfile.TemporaryDirectory() as tmp:
