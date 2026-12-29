@@ -319,8 +319,8 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
   const effort = heldEffort(want, current)
   const [shown, was, asks] = [effortNow(loop), loop.picked, `${e.model} ${model} ${current}`]
   // Claude Code picks the effort of a request that the router moves and sets none for. And it sends each later request of a run at the effort the
-  // run has, whatever that one asks for, but on Opus 4.8, on a model it fell back to and once the agent ran a skill that sets one (measured on
-  // 2.1.358). Its list tells.
+  // run has, whatever that one asks for, but on an older model, on one it fell back to and once the agent ran a skill (measured on 2.1.358).
+  // Its list tells.
   const isLater = e.index > 0
   const isSure = (model === e.model || !!effort) && (!isLater || (effort ?? current) === shown)
   const isLike = was?.like === asks
