@@ -63,7 +63,7 @@ const isManaged = (setup: Setup, around: World['around'], family: string): boole
 /** Where the model that an agent's last request went out on stands outside the user's limits, as a clause; null where the agent may stay on it: one
  *  inside or that nobody can place, one that managed settings pin, and one under the floor where the lists leave nothing open from there up
  *  to the conversation that `setup` is for. */
-export function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model: string): string | null {
+function strayedTo(setup: Setup, { around }: Pick<World, 'around'>, model: string): string | null {
   const { reg, input: { options } } = setup
   const family = setup.known(model)
   const where = family && bounds(reg, options, family)
