@@ -377,6 +377,8 @@ Then run `export REAL_OUT=<a new folder>`, and `bash bench/always/run.sh free`. 
 
 A new round is a new study. To measure a newer build or other tasks, copy the scripts and the rule to a folder of their own, and change `conf.py` there before the first paid run.
 
+The folders of the published rounds hold some files twice, such as `money.py` and `api.py`. They stay there: the `code_hash` in each `FROZEN.json` covers these files, by their names in that folder. So anybody who puts the changed lines back can still work it out.
+
 ## The everyday round
 
 `everyday/` holds the round of [docs/BENCHMARK_OPUS_5.6_2026-12-26.md](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests, each typed plainly into three kinds of session. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
