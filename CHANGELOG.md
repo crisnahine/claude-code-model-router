@@ -13,6 +13,7 @@
 - A project's command whose text begins like Claude Code's answer to `/model` no longer counts as a model you picked.
 - After two failures in a row of `opus`, `sonnet`, `haiku` or `fable`, that name is now left out for the whole day, also when a run on one exact version such as `claude-opus-5-5` goes well meanwhile.
 - A redo under `max_tier` or `min_tier` no longer names an effort above a `maxEffortLevel` in your settings, or a project's, where the lists move it to another model.
+- A redo that your model lists keep on your session's own model now gets more effort, also where `CLAUDE_CODE_SUBAGENT_MODEL` names a stronger model. It ran just as before.
 - The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 
 ## 0.4.0 - 2026-12-29

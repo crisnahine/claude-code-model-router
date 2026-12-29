@@ -246,7 +246,7 @@ function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, ea
   const unsure = isLeft ? undefined : (isNamed ? facts : facts.byVariable).unsure.get(name ?? '')
   // The same name went out for the run on record, which shows where it ends.
   const isShown = isNamed && !!ran && facts.onRecord && name === (earlier.as ?? ran) && (!!unsure || !!earlier.isMoved || !!among?.has(ran))
-  const least = reg.byStrength([...among?.keys() ?? [], ...(unsure ? [unsure] : [])])[0]
+  const least = reg.byStrength([...among?.keys() ?? [], ...[unsure, isLeft && among?.size ? mainOn(reg, facts) : null].filter(one => !!one) as string[]])[0]
   const model = isShown ? ran : least ?? (isLeft ? mainOn(reg, facts) : surely(reg, facts, setup.settings(), goes))
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]

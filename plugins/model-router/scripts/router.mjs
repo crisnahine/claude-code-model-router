@@ -2570,7 +2570,7 @@ function getsMore(setup, facts, call, decision, earlier) {
   const isNamed4 = isLeft2 || [goes, facts.definition?.model].includes(found?.name);
   const unsure = isLeft2 ? void 0 : (isNamed4 ? facts : facts.byVariable).unsure.get(name ?? "");
   const isShown = isNamed4 && !!ran2 && facts.onRecord && name === (earlier.as ?? ran2) && (!!unsure || !!earlier.isMoved || !!among2?.has(ran2));
-  const least = reg.byStrength([...among2?.keys() ?? [], ...unsure ? [unsure] : []])[0];
+  const least = reg.byStrength([...among2?.keys() ?? [], ...[unsure, isLeft2 && among2?.size ? mainOn(reg, facts) : null].filter((one) => !!one)])[0];
   const model = isShown ? ran2 : least ?? (isLeft2 ? mainOn(reg, facts) : surely(reg, facts, setup.settings(), goes));
   if (!model || !ran2 || !parseLevel(earlier.level)) return null;
   const at = (level) => capped(level, facts.effortCaps.get(model), facts.effortLock)[0];

@@ -362,3 +362,9 @@ test('a redo that ends on another model than it was weighed for is held to that 
   assert.deepEqual([answer?.model, answer?.effort], ['sonnet', 'medium'])
   assert.match(decision.reason, /effort held to medium by maxEffortLevel; the router writes sonnet on the call$/)
 })
+
+test('a redo on its conversation\'s own model gets a step up, also where the variable for agents names a stronger one', () => {
+  const machine = { options: { min_tier: 'sonnet' }, env: [['CLAUDE_CODE_SUBAGENT_MODEL', 'best']] as [string, string][], sources: { user: { availableModels: ['claude-opus-5-6[1m]'] } }, parent: 'claude-sonnet-5-6' }
+  const last = { model: 'sonnet', effort: 'medium', level: 'standard' }
+  for (const isAliasOnly of [false, true]) assert.equal(answered({ ...machine, isAliasOnly }, { toolInput: { prompt: 'x', description: 'Redo: Fix the bug', model: 'sonnet' }, last }).answer?.effort, 'high', String(isAliasOnly))
+})
