@@ -252,6 +252,11 @@ test('a look that Claude Code refused to save is left to no new session, also wh
   await s.reload(options)
   await wait(100)
   assert.deepEqual([await onIn(s), await waiting(s)], [SECOND, []])
+  // One that another window left there since is that one's.
+  await s.store.set('look-unsaved', { on: after(FIRST, 2), over: [FIRST] })
+  await s.reload(options)
+  await wait(100)
+  assert.deepEqual([await onIn(s), await waiting(s)], [SECOND, ['look-unsaved']])
 })
 
 test('a look pressed right before the window closes is the one of the next session, which saves it', async () => {

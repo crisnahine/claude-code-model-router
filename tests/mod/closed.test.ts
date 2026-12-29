@@ -79,6 +79,10 @@ test("a list that leaves no model open inside max_tier lets no agent's search go
     assert.equal(one.at, 'inherit', `${source}: the agent's own model is inside`)
     await one.ends()
     assert.equal(session.variables[NAME], FABLE)
+    const { set } = session.$.env
+    session.$.env.set = async (name: string, value?: string) => (name === NAME ? { deny: 'held' } : set(name, value))
+    const { deny } = await session.tool('WebSearch', { query: 'q' }, { agentId: 'a1', run: async () => assert.fail('it would run on Fable') })
+    assert.match(deny, /so this search didn't run/, `${source}: where the variable can't be set`)
   }
   // The limit came while this one worked, so no request of its own was held yet.
   const late = await play({ options: { max_tier: 'opus' }, model: OPUS, settings: { project: { availableModels: ['fable'] } } })
