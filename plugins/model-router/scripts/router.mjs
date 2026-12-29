@@ -4665,7 +4665,7 @@ var BESIDE = "(?:[Tt]ests?|doctests?|propert(?:y|ies)|cases?|Spec|Files|Suites|S
 var COUNT = new RegExp(`^(?![^\\w\\n\\r\\u2028\\u2029]*\\d+ (?:errors?|failures?)[^\\w\\n]*$)(?:Summary(?: \\[ *[\\d.]+s\\]|:)|\\[ERROR\\]|[^\\w\\n\\r\\u2028\\u2029]|\\d+ \\||\\d+ errors?\\b|(?:\\d+%? )?${BESIDE})*?([1-9]\\d*)(?: (?:out )?of \\d+)?(?: tests?)? (?:failed|FAILED|fail|failing|failures?|errors?|offenses?|issues?|diagnostics?)\\b(?! \\(\\d+ fixed, 0 remaining\\)| detected, \\1 offenses? corrected|[,:;]? (?!(?:in|out|found|(?:is )?detected|generated|occurred|and)\\b)[A-Za-z])`, "m");
 var FAILED = [
   COUNT,
-  /\b(?<!\b[Ee]xpected )(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
+  /\b(?<!\b[Ee]xpected )(?:[Ff]ail(?:ed|ures?|ing|s)?|FAIL|[Ee]rrors|cancelled)\b(?: *[:=])? *[1-9]\d*(?=[ \t]*(?:$|[,.;|)}\]#\u2139\u2714\u2716]|-->)| (?:failure|(?:doc)?tests?\b|propert))/m,
   /\bFAIL(?:ED|URES?)?\b(?![-_]|(?: *[:=])? *0\b| (?:to|is|if|on)\b)/,
   /\bnot ok \d(?!.*# (?:SKIP|TODO))/i,
   /^(?:!{5,} |INTERNALERROR> )/m,
@@ -4760,7 +4760,7 @@ var HANDS_ON = /^(?:tail|cat|tee|less|more|sort|uniq|Select-Object|select|Out-(?
 var CUTS = /^(?:head(?!\S)|(?:Select-Object|select)\b(?!.* -Last ))/i;
 var SHOWS = /^(?:tail|head|cat|[ef]?grep|rg|sed|g?awk|cut|sort|uniq)$/;
 var isSeeking = (one) => /(?:^|[ /])(?:[efg]?grep|rg|ack|ag) /.test(one) && / -\w*v/.test(one) ? !/\b(?:fail|err)/i.test(one) : /fail|err/i.test(one);
-var REWRITES = /^(?:(?:tr|cut|col|fold|nl|expand)(?: |$)|perl -[ln\d]*p|sed(?: -(?:[Eeru]+|-regexp-extended|-unbuffered))*(?:[; ]+(?:-e )?s([^\w\s\\])(?:\\.|(?!\1)[^\\])*\1(?:\\.|(?!\1)[^\\])*\1[gI]*)+$)/;
+var REWRITES = /^(?:(?:tr|cut|col|fold|nl|expand|paste)(?: |$)|perl -[ln\d]*p|sed(?: -(?:[Eeru]+|-regexp-extended|-unbuffered))*(?:[; ]+(?:-e )?s([^\w\s\\])(?:\\.|(?!\1)[^\\])*\1(?:\\.|(?!\1)[^\\])*\1[gI]*)+$)/;
 var rowsOf = (tail) => / (?:-n ?|--lines[= ])?\+/.test(tail) ? Infinity : Number(/ -(?:n ?|-lines[= ]|Last )?(\d+)(?!\S)/i.exec(tail)?.[1] ?? (/^tail(?: -[fFqv])*$/i.test(tail) ? 10 : 0));
 var ECHOS = 100;
 var ECHOES = /^(?:echo|printf|Write-(?:Host|Output))$/i;
