@@ -44,27 +44,25 @@ def count(rows: list) -> bool:
 
 def grade(rows: list, only: list) -> bool:
     """bench/run.py runs each check in the system's sandbox, as it did in the test."""
-    import run
+    import rowfile, run  # noqa: E401
     run.RUNS, good = Path(tempfile.mkdtemp(prefix="late-", dir="/tmp")).resolve(), True
     was = {(r["task"], r["base"], r["model"]): r["grade"] for r in rows}
     try:
         for left in sorted(lines("replies.jsonl"), key=lambda x: (x["task"], x["base"], x["model"])):
             if only and left["task"] not in only:
                 continue
-            task = next(p for p in (HERE / "tasks" / left["task"], HERE.parent / "tasks" / left["task"]) if p.is_dir())
+            task = next(p for p in (rowfile.inside(top / "tasks", left["task"]) for top in (HERE, HERE.parent)) if p.is_dir())
             work, answer = run.RUNS / "work", run.RUNS / "answer.txt"
             shutil.rmtree(work, ignore_errors=True)
             shutil.copytree(task / "repo", work)
             answer.write_text(left["reply"], encoding="utf-8")
-            for gone in left["removed"]:
-                (work / gone).unlink()
-            for name, text in left["files"].items():
-                (work / name).parent.mkdir(parents=True, exist_ok=True)
-                (work / name).write_bytes(text.encode())
+            rowfile.lay_out(left, work)
             now, then = run.grade(task / "check.py", work, answer, 900), was[left["task"], left["base"], left["model"]]
             good = good and now.verdict == then["verdict"]
             print(f"  {left['task']:31} {left['base']}  {left['model']:6}  {now.verdict}, as recorded" if now.verdict == then["verdict"] else f"  {left['task']} {left['base']} {left['model']}: {now.verdict} ({now.reason}), RECORDED {then['verdict']}",
                   "" if now.check_hash == then["check_hash"] else "(the check has changed since)", flush=True)
+    except rowfile.RowError as exc:
+        sys.exit(f"replies.jsonl can't be graded: {exc}")
     finally:
         shutil.rmtree(run.RUNS, ignore_errors=True)
     return good

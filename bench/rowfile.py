@@ -4,8 +4,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import stat
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import IO
 
 SCHEMA = 4  # a row says which row format it has, and a row of another one is refused
@@ -71,6 +72,34 @@ def redact_files(folder: Path) -> None:
 
 class RowError(ValueError):
     """A line that isn't a row this harness can read, named by file and line."""
+
+
+def inside(folder: Path, name: str) -> Path:
+    """The path of `name` in `folder`, for a name that comes from a saved row. RowError for one that could lead elsewhere:
+    an absolute one, one with `..`, a drive or a backslash, or one that goes through a link."""
+    path, parts = folder, PurePosixPath(name).parts if isinstance(name, str) else ()
+    safe = parts and ".." not in parts and not (name.startswith("/") or "\\" in name or "\0" in name or PureWindowsPath(name).drive)
+    for part in parts if safe else ():
+        path /= part
+        safe = safe and not path.is_symlink()
+    if not safe:
+        raise RowError(f"{name!r} is no path inside its folder")
+    return path
+
+
+def lay_out(kept: dict, work: Path) -> None:
+    """Bring `work`, a copy of what the task ships, to what a run left: without the files it `removed`, with its `files`."""
+    for name in kept["removed"]:
+        inside(work, name).unlink()
+    for name, text in kept["files"].items():
+        path = inside(work, name)
+        for above in path.parents:  # a run can put a folder where the task ships a file
+            if above.is_file():
+                above.unlink()
+        if path.is_dir():  # or a file where it ships a folder
+            shutil.rmtree(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(text.encode("utf-8"))
 
 
 def lock(path: Path) -> IO:

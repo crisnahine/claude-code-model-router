@@ -39,6 +39,34 @@ class Files(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding="ascii"), "".join(json.dumps(one, sort_keys=True) + "\n" for one in rows))
         self.assertEqual(rowfile.read(self.path), rows)
 
+    def test_a_name_that_leads_out_of_its_folder_is_refused(self):
+        work = self.path.parent / "work"
+        (work / "sub").mkdir(parents=True)
+        (self.path.parent / "mine.txt").write_text("mine", encoding="utf-8")
+        names = [str(self.path.parent / "mine.txt"), "../mine.txt", "sub/../../mine.txt", "sub/..", "/etc/hosts", "C:/mine.txt", "C:mine.txt",
+                 "..\\mine.txt", "sub\\mine.txt", "\\\\host\\share\\mine.txt", "//host/share/mine.txt", "", ".", "a\0b", None, 3]
+        for name in names:
+            for kept in ({"removed": [name], "files": {}}, {"removed": [], "files": {name: "taken"}}):
+                with self.subTest(kept=kept), self.assertRaisesRegex(rowfile.RowError, "no path inside its folder"):
+                    rowfile.lay_out(kept, work)
+        self.assertEqual((self.path.parent / "mine.txt").read_text(encoding="utf-8"), "mine")
+        self.assertEqual([p.name for p in work.rglob("*")], ["sub"])
+        self.assertEqual(rowfile.inside(work, "./sub//a b.txt"), work / "sub" / "a b.txt")
+
+    @unittest.skipIf(sys.platform == "win32", "a link needs a right of its own there")
+    def test_a_name_that_goes_through_a_link_is_refused(self):
+        work, out = self.path.parent / "work", self.path.parent / "out"
+        for folder in (work, out):
+            folder.mkdir(parents=True)
+        (out / "mine.txt").write_text("mine", encoding="utf-8")
+        (work / "folder").symlink_to(out)
+        (work / "file.txt").symlink_to(out / "mine.txt")
+        for name in ("folder/mine.txt", "folder", "file.txt"):
+            for kept in ({"removed": [name], "files": {}}, {"removed": [], "files": {name: "taken"}}):
+                with self.subTest(kept=kept), self.assertRaises(rowfile.RowError):
+                    rowfile.lay_out(kept, work)
+        self.assertEqual((out / "mine.txt").read_text(encoding="utf-8"), "mine")
+
     def test_a_blank_line_holds_no_row(self):
         self.write("", "  ", json.dumps(row()), "")
         self.assertEqual(rowfile.read(self.path), [row()])

@@ -111,6 +111,18 @@ class Rows(unittest.TestCase):
         new, why = regrade.regrade(self.row(final_answer=run.final_answer(repo, work, "done")), self.task)
         self.assertEqual((why, new["passed"]), (None, True))
 
+    def test_a_row_that_names_a_file_outside_its_work_is_left_and_the_file_stays(self):
+        mine = self.tmp / "mine.txt"
+        mine.write_text("mine", encoding="utf-8")
+        final = self.row()["final_answer"]
+        for kept in (dict(final, removed=[str(mine)]), dict(final, files={str(mine): "taken"}), dict(final, files={"../../mine.txt": "taken"})):
+            with self.subTest(kept=kept):
+                row = self.row(final_answer=kept)
+                new, why = regrade.regrade(row, self.task)
+                self.assertIs(new, row)
+                self.assertIn("no path inside its folder", why)
+                self.assertEqual(mine.read_text(encoding="utf-8"), "mine")
+
     def test_a_row_that_cannot_be_graded_is_left_as_it_was_and_says_why(self):
         final = self.row()["final_answer"]
         for row, said in ((self.row(final_answer=None), "kept no work"),

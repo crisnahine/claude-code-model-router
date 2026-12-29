@@ -266,7 +266,7 @@ Where every configuration solves nearly every run, a WIN is a cost result and sa
 python3 bench/regrade.py bench/results/*.jsonl --tasks review-three-changes
 ```
 
-This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left. The end of the output counts the rows that had today's grade already. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs.
+This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left, and so is one that names a file outside its work folder. The end of the output counts the rows that had today's grade already. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs.
 
 ## Adding a task
 
