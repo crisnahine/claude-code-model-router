@@ -1161,7 +1161,7 @@ def prompt_effort(h):
     yield "with all the text before it as it was", extends(more.of("main")[0], hard.of("main")[-1]) and extends(hard.of("main")[0], first.of("main")[-1])
     yield "with the option off each has the session's own, and nothing is sorted", [went(turn) for turn in asks("list", "design", options={**on, "prompt_effort": "off"})] == [main("xhigh")] * 2
     yield "so it is in a session at medium", [went(turn) for turn in asks("list", "design", args=["--effort", "medium"])] == [[sorter, *main("medium")], [sorter, *main("xhigh")]]
-    yield "but not in one on Sonnet", [went(turn) for turn in asks("list", "design", args=["--effort", "medium"], model="sonnet")] == [main("medium", model="sonnet")] * 2
+    yield "but not in one on Sonnet", [went(turn) for turn in asks("list", "design", args=["--effort", "medium", "--model", "sonnet"])] == [main("medium", model="sonnet")] * 2
     first, hard, more = asks("list", "design", "list more", options={"session_routing": "always", "prompt_effort": "on"})
     yield "beside session_routing one question sorts the prompt for both", [went(first), went(hard)] == [[sorter, *main("medium", model="sonnet")], [sorter, *main("xhigh")]]
     yield "and once that keeps the conversation on Opus, an ordinary prompt goes out there at medium", went(more) == [sorter, *main("medium")]
