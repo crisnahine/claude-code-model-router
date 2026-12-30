@@ -6,7 +6,7 @@
 
 What Model Router costs in time, disk and context. The times and sizes come from `python3 bench/overhead.py`, which needs Node.js 22.15 or later and Git, calls no model and works in throwaway folders. `--json` prints JSON.
 
-Measured on 2026-12-29 with the code of 0.4.0: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 22.22.3, Claude Code 2.1.358. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 3.0 as it began and 2.7 as it ended.
+Measured on 2026-12-30 with the code of 0.4.1: Apple M3 Pro (11 cores), macOS 27.2.1, Node.js 24.14.0, Claude Code 2.1.358. Each time is the median of 30 runs, and of 200 for the mod's handlers. The one-minute load was 1.6 as it began and 2.2 as it ended.
 
 These times leave out Claude Code's own part, so they aren't what a person waits in a real session. Nobody has measured that on this version yet.
 
@@ -20,7 +20,7 @@ These are its handlers, timed in Node.js with a stand-in for Claude Code. So the
 | :- | -: |
 | `tool.describe`, for the `Agent` tool, once until a compaction | 0.1 |
 | `prompt.submit`, at a prompt of yours | 0.1 |
-| `agent.spawn`, as an agent starts | 0.6 |
+| `agent.spawn`, as an agent starts | 0.5 |
 | `turn.step`, at a request of the main conversation | 0.1 |
 | `turn.step`, at a request of an agent under `max_tier` | 0.2 |
 | `tool.call`, at a Read of the main conversation | 0.003 |
@@ -75,27 +75,27 @@ What moves in [a look](GUIDE.md#the-looks) takes processor time in an app. This 
 
 ## Where mods are blocked
 
-Each settings hook starts `sh` and Node.js, which take 26 ms with nothing to run. Cold is a session's first hook, and warm is a later one.
+Each settings hook starts `sh` and Node.js, which take 23 ms with nothing to run. Cold is a session's first hook, and warm is a later one.
 
 | Hook | Cold, ms | Warm, ms |
 | :- | -: | -: |
-| `opened`, at a session's start | 46 | 46 |
-| `compacted`, after a compaction | 51 | 53 |
-| `switched`, at a change of model | 45 | 46 |
-| `prompt`, at each prompt | 56 | 56 |
-| `command`, at a typed command or skill | 54 | 54 |
-| `agent`, before an `Agent` call | 55 | 56 |
-| `skill`, before a `Skill` call | 54 | 54 |
-| `answered`, after an `Agent` call | 51 | 51 |
-| `stages`, before a `Workflow` call | 49 | 49 |
-| `message`, before a `SendMessage` call | 49 | 50 |
-| `workflow`, after a `Workflow` call | 50 | 50 |
-| `failed`, after an `Agent` call failed | 46 | 46 |
-| `started`, as an agent starts | 50 | 49 |
-| `stopped`, as an agent stops | 91 | 92 |
-| `stop`, before a turn ends | 52 | 50 |
+| `opened`, at a session's start | 44 | 44 |
+| `compacted`, after a compaction | 49 | 49 |
+| `switched`, at a change of model | 44 | 44 |
+| `prompt`, at each prompt | 52 | 52 |
+| `command`, at a typed command or skill | 52 | 52 |
+| `agent`, before an `Agent` call | 53 | 54 |
+| `skill`, before a `Skill` call | 52 | 52 |
+| `answered`, after an `Agent` call | 49 | 49 |
+| `stages`, before a `Workflow` call | 48 | 48 |
+| `message`, before a `SendMessage` call | 47 | 47 |
+| `workflow`, after a `Workflow` call | 49 | 48 |
+| `failed`, after an `Agent` call failed | 44 | 43 |
+| `started`, as an agent starts | 48 | 47 |
+| `stopped`, as an agent stops | 88 | 89 |
+| `stop`, before a turn ends | 50 | 48 |
 
-So an `Agent` call takes 248 ms in all when warm (`agent`, `started`, `stopped`, `answered`), and a turn takes 106 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too.
+So an `Agent` call takes 238 ms in all when warm (`agent`, `started`, `stopped`, `answered`), and a turn takes 100 ms more (`prompt`, `stop`). [`step`](#before-each-tool-call) comes before each tool call on top of that. The `workflow` hook runs after a `Skill` call too.
 
 Nine hooks can read transcripts, and then their times grow with those:
 
