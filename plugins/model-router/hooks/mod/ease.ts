@@ -142,7 +142,8 @@ export function nameAhead($: EngineInterface, live: Live, signal: AbortSignal): 
   const { turn } = live
   if (!isOn(live) || !isPersons(live) || switches(live).sessionRouting === 'off' || !turn.asks || turn.isOver || turn.began !== undefined || turn.names || live.isAsked) return
   begins(live)
-  turn.names = nameLevel($, live, turn, null, signal).catch(() => undefined)
+  // One that was cut short is asked again: an agent's request can have asked, and its end isn't the turn's.
+  turn.names = nameLevel($, live, turn, null, signal).then(level => (level === null && signal.aborted ? undefined : level), () => undefined)
 }
 
 /** The effort of the request that is to go out as `to`, null for the one it has. */

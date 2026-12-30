@@ -164,7 +164,7 @@ test('both questions go out at once, so a prompt waits no longer than for the sl
 
 test('where Claude Code asks for the line under a commit before the first request, and the prompt is sorted for that, the question on the effort goes out then too', async () => {
   // It asks so before each request where that line isn't off, and waits for the answer (measured on 2.1.358).
-  const signs = (s: Awaited<ReturnType<typeof talk>>) => s.fire('attribution.text', { kind: 'commit' }, async () => ({ text: 'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>' }))
+  const signs = (s: Awaited<ReturnType<typeof talk>>, how: Dict = {}) => s.fire('attribution.text', { kind: 'commit' }, async () => ({ text: 'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>' }), how)
   const asks = async (text: string, { effort = 'medium', ...how }: Dict = {}, before: (s: Awaited<ReturnType<typeof talk>>) => unknown = () => {}) => {
     let open = 0, most = 0
     const s: Awaited<ReturnType<typeof talk>> = await talk({ options: always, effort, ...how, sorts: async (e: Dict) => { most = Math.max(most, ++open); await new Promise(done => setTimeout(done, 20)); open--; return answers(onEffort(e) ? 'high' : 'opus') } })
@@ -180,6 +180,11 @@ test('where Claude Code asks for the line under a commit before the first reques
   const failing = await talk({ options: always, sorts: async () => ({ isAnswered: false, reason: 'aborted' }) })
   await failing.begins('mend it'); await signs(failing)
   assert.deepEqual([(await failing.goes())[1], failing.asked.filter(onEffort).length], ['xhigh', 1])
+  // An agent's request can have had it asked, and the end of that agent isn't the turn's.
+  const agent = new AbortController()
+  const cut = await talk({ options: always, sorts: async (e: Dict) => (agent.signal.aborted ? answers(onEffort(e) ? 'high' : 'opus') : (agent.abort(), { isAnswered: false, reason: 'aborted' })) })
+  await cut.begins('mend it'); await signs(cut, { signal: agent.signal })
+  assert.equal((await cut.goes())[1], 'high')
   // What the request comes with is a guess by then: where that leaves nothing to choose, it is asked about once the request tells.
   const guess = await talk({ options: always, isInteractive: false, effort: 'medium', settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'medium' } } } }, sorts: async (e: Dict) => answers(onEffort(e) ? 'high' : 'opus') })
   guess.engine.effort = 'xhigh'
