@@ -20,10 +20,10 @@ export const effortText = (hasBefore: boolean, last: string | null): string => `
 
 Answer with one word, a level from this list:
 - medium: day-to-day work with a clear scope, which is what most requests ask for: look something up, run a command, ${REVIEW}${ORDINARY}.
-- high: work where edge cases are likely or a mistake would stay hidden, so that it has to be checked with care: ${NEW} ${HIDDEN}.
+- high: work where a mistake would stay hidden, so that it has to be checked with care: ${NEW} ${HIDDEN}.
 - xhigh: long work whose way has to be found first: ${UNFOUND}.
 
-Length, tone and size say nothing: a long ticket whose parts are all described is medium, and a short question about a rare hang isn't. A request with several parts goes by its hardest part. More effort takes longer and costs more, and for most requests it changes nothing. So in doubt between two levels take the lower one, unless a mistake would be dear and hard to see.${hasBefore ? `
+Length, tone and size say nothing: a long ticket whose parts are all described is medium, and a short question about a rare hang isn't. A request with several parts goes by its hardest part. More effort takes longer and costs more, and for most requests it changes nothing. So in doubt between two levels take the lower one.${hasBefore ? `
 
 The conversation is under way, and <before> holds the end of its last answer${last ? `. The level of its work was ${last}` : ''}. A request that only goes on with that work, repeats it elsewhere or undoes it ${last ? `is ${last}` : 'goes by that work'}. One that asks for no work is medium. One that agrees to something in <before> goes by the work it agrees to. One that says the last answer is wrong, or that the fault is still there after it, is at least ${LEVELS[LEVELS.indexOf(last ?? 'medium') + 1] ?? last}.` : ''}`
 

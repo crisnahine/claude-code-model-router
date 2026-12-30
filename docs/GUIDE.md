@@ -555,10 +555,10 @@ A line tells you when the conversation runs on another model than your session's
 | Level | The work it is for |
 | :- | :- |
 | `medium` | Day-to-day work with a clear scope, which is most of it. You describe what to build or change, or a fault comes every time and shows itself. So are tests for described behaviour, a review that only says what is wrong, a query, a script or a text, and looking something up |
-| `high` | Work where edge cases are likely or a mistake would stay hidden. That is security and access rights, code that threads or machines share, and data that must survive a crash. It is also a design or a choice between ways, making something much faster, and what hangs, races or fails only now and then |
+| `high` | Work where a mistake would stay hidden. That is security and access rights, code that threads or machines share, and data that must survive a crash. It is also a design or a choice between ways, making something much faster, and what hangs, races or fails only now and then |
 | `xhigh` | Long work whose way has to be found first: a cause that earlier tries or the usual checks didn't find, tests that must catch faults nobody has named, open research, and a large piece of work that nobody has described |
 
-In doubt between two levels Sonnet takes the lower one, unless a mistake would be dear and hard to see. The levels follow [Claude Code's own advice](https://code.claude.com/docs/en/model-config#choose-an-effort-level) and [that of the API](https://platform.claude.com/docs/en/build-with-claude/effort#effort-levels). More effort often changes nothing: of [48 tasks of ours](BENCHMARK_SETTINGS_2026-12.md#48-mixed-tasks), one run each, 45 came out the same at `medium` as at `xhigh`.
+In doubt between two levels Sonnet takes the lower one. The levels follow [Claude Code's own advice](https://code.claude.com/docs/en/model-config#choose-an-effort-level) and [that of the API](https://platform.claude.com/docs/en/build-with-claude/effort#effort-levels). More effort often changes nothing: of [48 tasks of ours](BENCHMARK_SETTINGS_2026-12.md#48-mixed-tasks), one run each, 45 came out the same at `medium` as at `xhigh`.
 
 **In `claude -p` it only lowers.** No prompt gets more than the session's own level there, since a script or a CI job has nobody who sees that it costs more. So in a run at `medium`, the default, it does nothing. A program of your own that runs Claude Code with nobody watching, as with the Agent SDK, counts as that too.
 

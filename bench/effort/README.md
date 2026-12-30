@@ -1,6 +1,6 @@
 # Three levels for each prompt: how to prove them
 
-`prompt_effort` has Sonnet name `medium`, `high` or `xhigh` for each prompt of an Opus session. [The round on the settings](../../docs/BENCHMARK_SETTINGS_2026-12.md) ran an earlier build with two levels. This folder has the two steps that three levels still need. Neither has run.
+`prompt_effort` has Sonnet name `medium`, `high` or `xhigh` for each prompt of an Opus session. [The round on the settings](../../docs/BENCHMARK_SETTINGS_2026-12.md) ran an earlier build with two levels. This folder has the two steps that three levels need. The first has run, and the second hasn't.
 
 ## Step 1: what Sonnet names
 
@@ -23,6 +23,46 @@ It puts the plugin's own question to Sonnet for 103 prompts, three times each. T
 4. The 48 tasks cost no more than with two levels, even if `high` costs what `xhigh` does.
 
 Where one doesn't hold, change the words of the question and ask again, on prompts that nobody tuned it on. This step says nothing about how well the prompts are solved.
+
+**What it gave** on 30 December 2026, with Sonnet 5.6. The answers are in `answers.jsonl`.
+
+| Prompts | medium | high | xhigh | no level | the same each time |
+| :- | -: | -: | -: | -: | -: |
+| 48 mixed tasks: 48 | 103 of 144 (72%) | 27 of 144 (19%) | 13 of 144 (9%) | 1 of 144 (1%) | 43 of 48 (90%) |
+| 14 tasks on quality: 14 | 40 of 42 (95%) | 2 of 42 (5%) | 0 of 42 (0%) | 0 of 42 (0%) | 13 of 14 (93%) |
+| Conversations: 48 | 85 of 144 (59%) | 48 of 144 (33%) | 11 of 144 (8%) | 0 of 144 (0%) | 38 of 48 (79%) |
+
+An answer took 0.8 s in the middle, and 2.5 s for 95 in 100. All 309 cost $0.81.
+
+**Where a run at one level failed** by the task's check, and in brackets by either fair reading of its page
+
+| Task | Opus at medium | Opus at xhigh | Named now |
+| :- | -: | -: | :- |
+| `labels-from-recipes` | 7 of 8 (7) | 12 of 12 (12) | medium, medium, medium |
+| `night-show-ends-at-two` | 3 of 5 (5) | 2 of 14 (13) | medium, medium, medium |
+| `rack-book-double-arm` | 3 of 5 (5) | 21 of 21 (21) | medium, medium, medium |
+| `sync-loses-edits` | 1 of 1 (1) | 2 of 3 (2) | high, xhigh, high |
+| `tests-for-the-shore-outbox` | 0 of 1 (0) | 3 of 3 (3) | high, xhigh, xhigh |
+
+**What a task of the 48 would cost,** from the lowest a prompt at `high` can cost to the highest:
+
+- against a session at `xhigh`: 0.66 to 0.75 times
+- against a session at `medium`: 1.10 to 1.25 times
+- against two levels: 0.85 to 0.97 times
+
+**Four of the six bars held.** 87 of 103 prompts got the same level each time, which is 84 in 100. One prompt got both `medium` and `xhigh`. The other bars held.
+
+**These are the second words of the question.** The first said that `high` is also for "work where edge cases are likely", and to take the lower level in doubt "unless a mistake would be dear and hard to see". Then `high` came too often:
+
+| Prompts | medium | high | xhigh | no level | the same each time |
+| :- | -: | -: | -: | -: | -: |
+| 48 mixed tasks: 48 | 87 of 144 (60%) | 47 of 144 (33%) | 10 of 144 (7%) | 0 of 144 (0%) | 37 of 48 (77%) |
+| 14 tasks on quality: 14 | 35 of 42 (83%) | 7 of 42 (17%) | 0 of 42 (0%) | 0 of 42 (0%) | 11 of 14 (79%) |
+| Conversations: 48 | 59 of 144 (41%) | 72 of 144 (50%) | 12 of 144 (8%) | 1 of 144 (1%) | 36 of 48 (75%) |
+
+We took both out and tuned that on about half of the prompts. On the other half, which nobody had tuned on, 82 in 100 answers on the mixed tasks were `medium`. So were 54 in 100 in the conversations.
+
+**What this doesn't show:** how well a prompt is solved at the level it gets. `rack-book-double-arm` gets `medium`, where 2 of 5 runs failed the check. By [either fair reading of its page](../../docs/BENCHMARK_SETTINGS_2026-12.md#quality) all 5 were right.
 
 ## Step 2: the smallest paid round
 

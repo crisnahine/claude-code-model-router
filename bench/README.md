@@ -422,7 +422,7 @@ A new round is a new study. Run `export REAL_OUT=<a new folder>` before both com
 
 ## Three levels of effort
 
-`effort/` has [two steps that three levels of `prompt_effort` still need](effort/README.md), each with its rule: what Sonnet names for prompts whose results are known, for about $0.80, and the smallest paid round. Neither has run.
+`effort/` has [two steps for three levels of `prompt_effort`](effort/README.md), each with its rule. The first asked Sonnet for the level of 103 prompts whose results are known, for $0.81. Easy ones got `medium` in 112 of 114 answers. The second is the smallest paid round, and it hasn't run.
 
 ## The two hardest tasks
 

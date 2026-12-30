@@ -1,6 +1,7 @@
 """What bench/effort/ask.py makes of Sonnet's answers. Run: python3 -m unittest discover -s tests"""
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 
@@ -29,6 +30,15 @@ class Reading(unittest.TestCase):
         for named, bar in (({TASKS[0]: ["medium", "xhigh", "medium"]}, "no prompt gets both medium and xhigh"), ({task: ["xhigh"] * 3 for task in TASKS}, "at most 15 in 100 of them get xhigh"),
                            ({task: ["high"] * 3 for task in TASKS}, "the 48 tasks cost no more than with two levels, even if high costs what xhigh does"), ({TASKS[0]: [None] * 3, TASKS[1]: [None] * 3}, "at least 98 in 100 answers name a level")):
             self.assertIn(f"- DOES NOT HOLD: {bar}", ask.read(rows(named)))
+
+
+    def test_the_page_has_the_tables_of_the_answers_beside_it(self):
+        folder = ROOT / "bench/effort"
+        page = (folder / "README.md").read_text(encoding="utf-8")
+        said = ask.read([json.loads(line) for line in (folder / "answers.jsonl").read_text(encoding="utf-8").splitlines()])
+        for line in said.split("**The bars**")[0].splitlines():
+            if line.startswith("| ") or "against a session" in line or "against two" in line or line.startswith("An answer took"):
+                self.assertIn(line, page)
 
 
 if __name__ == "__main__":
