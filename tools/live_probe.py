@@ -130,6 +130,8 @@ def planted_set(out: str) -> list | None:
 class Endpoint(LocalEndpoint):
     def do_POST(self) -> None:
         body = self.body()
+        if not body.get("tools"):  # what the plugin asks Sonnet about the effort of a prompt
+            return self.send(events(body["model"], says("medium"), 0))
         who, block = answer(body)
         text = json.dumps(body["messages"])
         number = self.noted(who, body, asked=ASKED_MAIN in text, told=TOLD_MAIN in text, early=EARLY_MAIN in text, named=f"{TOLD_MAIN}: `{MADE}`" in text,
