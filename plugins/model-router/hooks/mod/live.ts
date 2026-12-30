@@ -145,9 +145,10 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   sorted?: string | null // what its prompt was sorted as, null where that failed, not there before somebody asked
   // The rest up to `isKept` is for the option prompt_effort.
   began?: unknown // the effort that Claude Code gave its first request
-  from?: string | undefined // the model that the prompt before it was sorted to, not there where that wasn't sorted
+  from?: string | undefined // `sortedTo` as it began
   isPicked?: boolean // the person chose the session's effort
-  isOrdinary?: boolean // its prompt asks for ordinary work
+  names?: Promise<string | null> // the level that Sonnet names for its prompt, in an Opus session
+  level?: string | null // the one that its prompt was sorted to, null for the session's own effort
   isJoined?: boolean // the person typed a message over it, which nothing sorts
   isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer
   tells?: boolean // the person reads in it what `auto` does
@@ -230,7 +231,7 @@ export type Live = {
   isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
   pick?: PluginState['model-router']['session']['pick'] // the session's effort as its last prompt had it, whether the person chose it, and `before` a /clear the level that the rows told of
   logoOf?: string // the model that Claude Code's logo names
-  sortedTo?: string | undefined // the model that the last prompt was sorted to, for the option prompt_effort
+  sortedTo?: string | undefined // what the last prompt was sorted to, for the option prompt_effort: the level in an Opus session, and else the model
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   fell?: string | undefined // the model Claude Code last put the session on by itself
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
@@ -321,6 +322,8 @@ export async function effortCost($: EngineInterface, live: Live, family: string)
   return await refusesEffort($, live, family) ? 'refused' : null
 }
 
+/** Whether nobody sees the session, as with `claude -p`. */
+export const isPrint = ({ isInteractive, isApps }: Live): boolean => !(isInteractive || isApps)
 const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
 /** Why the prompts of the main conversation don't choose its model, null where they do, and `by` says who does. `auto` leaves every session alone but one at a person's
  *  prompt for which nobody named a model, on what it was tested on. */
@@ -330,10 +333,9 @@ export function leftBy(live: Live, setup: Setup, by = live.book.choice?.by): Lef
   if (!isPersons(live)) return 'agent'
   if (by === 'person') return 'person'
   if (sessionRouting === 'always') return null
-  if (!(live.isInteractive || live.isApps)) return 'print'
+  if (isPrint(live)) return 'print'
   if (isNamed && by !== 'router') return 'named'
   if (!own || !isTested(own)) return 'model'
-  if (switches(live).promptEffort === 'on') return 'eased'
   const effort = ownEffort(live, setup, own)
   return isEffort(effort) && !above(effort, MOST) ? null : 'effort'
 }

@@ -60,9 +60,12 @@ def shell(command: str) -> dict:
 
 
 def who_asks(body: dict) -> str:
-    """The mark in an agent's brief or a skill's text, `summary`, `fork`, `main`, `sorter` for the plugin's own, or `side` for another with no tools."""
-    if "You sort the next request of a coding session" in json.dumps(body.get("system")):
+    """The mark in an agent's brief or a skill's text, `summary`, `fork`, `main`, `sorter` and `effort` for the plugin's own on a prompt's model and level, or `side` for another with no tools."""
+    system = json.dumps(body.get("system"))
+    if "You sort the next request of a coding session" in system:
         return "sorter"
+    if "You choose the effort for the next request of a coding session" in system:
+        return "effort"
     messages = body["messages"]
     text, first = json.dumps(messages), json.dumps(messages[0])
     if asks_summary(messages):
@@ -122,9 +125,9 @@ class Endpoint(LocalEndpoint):
         if who == "summary":  # it keeps the mark, so that the requests after it are told apart too
             mark = re.search(rf"Say PROBE-[A-Z0-9-]+-BODY|{FORKED}", said)
             text = f"<summary>{SUMMED} {mark[0] if mark else GO}</summary>"
-        if who == "sorter":
+        if who in ("sorter", "effort"):  # "opus high" answers both
             asked = said.split("<request>")[-1]
-            text = next((word for key, word in script.get("sorts", {}).items() if key in asked), "no idea")
+            text = next((words.split()[0 if who == "sorter" else -1] for key, words in script.get("sorts", {}).items() if key in asked), "no idea")
         block = calls[len(back)] if len(back) < len(calls) else says(text)
         if cloud or body.get("stream"):
             stream = events(model, block, number, script["fills"].get(block.get("input", {}).get("command"), 1))
@@ -1153,41 +1156,49 @@ def session_routing_as_installed(h):
 
 @case
 def prompt_effort(h):
-    """With the option `prompt_effort` on, in an Opus session, a prompt that Sonnet sorts as ordinary goes out at medium in each request of its turn, and a hard one at xhigh, whatever the session's own effort. In a Sonnet session nothing is raised. The text before it goes out as it did, so the prompt cache holds. A level that somebody types with /effort stands in that conversation, also once that is resumed."""
-    sorts, on, xhigh = {"list": "sonnet", "design": "opus"}, {"session_routing": "off", "prompt_effort": "on"}, ["--effort", "xhigh"]
-    sorter = ("sorter", "claude-sonnet-5-6", "low")
+    """With the option `prompt_effort` on, in an Opus session, Sonnet names the level of each prompt: medium, high or xhigh. At a terminal the prompt goes out at that, whatever the session's own effort, and in `claude -p` at no more than the session's. Each request of its turn does. The text before it goes out as it did, so the prompt cache holds. Beside session_routing the question on the model stays as it is. A level that somebody types with /effort stands in that conversation, also once that is resumed."""
+    sorts, on, xhigh = {"list": "sonnet medium", "mend": "opus high", "design": "opus xhigh"}, {"session_routing": "off", "prompt_effort": "on"}, ["--effort", "xhigh"]
+    sorter, asked = ("sorter", "claude-sonnet-5-6", "low"), ("effort", "claude-sonnet-5-6", "low")
     main = lambda level, many=1, model="opus": [("main", f"claude-{model}-5-6", level)] * many  # noqa: E731
-    went = lambda turn: [(row["who"], row["model"], row["effort"]) for row in turn.rows if row["who"] in ("main", "sorter")]  # noqa: E731
+    went = lambda turn: [(row["who"], row["model"], row["effort"]) for row in turn.rows if row["who"] in ("effort", "main", "sorter")]  # noqa: E731
     asks = lambda *words, options=on, args=xhigh, **how: h.chat(*(word if word.startswith("/") else f"{GO} {word}" for word in words), sorts=sorts, options=options, args=args, **how)  # noqa: E731
-    first, hard, more = asks("list", "design", "list more", calls=(TRY,))
-    yield "an ordinary prompt goes out at medium in each request", went(first) == [sorter, *main("medium", 2)]
-    yield "a hard one goes out at xhigh", went(hard) == [sorter, *main("xhigh")]
-    yield "and the next ordinary one at medium again", went(more) == [sorter, *main("medium")]
-    yield "with all the text before it as it was", extends(more.of("main")[0], hard.of("main")[-1]) and extends(hard.of("main")[0], first.of("main")[-1])
-    yield "with the option off each has the session's own, and nothing is sorted", [went(turn) for turn in asks("list", "design", options={**on, "prompt_effort": "off"})] == [main("xhigh")] * 2
-    yield "so it is in a session at medium", [went(turn) for turn in asks("list", "design", args=["--effort", "medium"])] == [[sorter, *main("medium")], [sorter, *main("xhigh")]]
-    yield "but not in one on Sonnet", [went(turn) for turn in asks("list", "design", args=["--effort", "medium", "--model", "sonnet"])] == [main("medium", model="sonnet")] * 2
-    first, hard, more = asks("list", "design", "list more", options={"session_routing": "always", "prompt_effort": "on"})
-    yield "beside session_routing one question sorts the prompt for both", [went(first), went(hard)] == [[sorter, *main("medium", model="sonnet")], [sorter, *main("xhigh")]]
-    yield "and once that keeps the conversation on Opus, an ordinary prompt goes out there at medium", went(more) == [sorter, *main("medium")]
+    asks_model = lambda turn: [(re.search("You sort the next .*", json.dumps(row["body"]["system"]))[0], row["body"]["messages"]) for row in turn.of("sorter")]  # noqa: E731
+    turns = asks("list", "mend", "design", "list more", calls=(TRY,))
+    yield "each prompt goes out at the level that Sonnet names, in each request", [went(turn) for turn in turns] == [[asked, *main(level, many)] for level, many in (("medium", 2), ("high", 1), ("xhigh", 1), ("medium", 1))]
+    yield "with all the text before it as it was", all(extends(then.of("main")[0], first.of("main")[-1]) for first, then in zip(turns, turns[1:]))
+    yield "with the option off each has the session's own, and nothing is asked", [went(turn) for turn in asks("list", "design", options={**on, "prompt_effort": "off"})] == [main("xhigh")] * 2
+    yield "in `claude -p` none gets more than a session at high has", [went(turn) for turn in asks("list", "design", args=["--effort", "high"])] == [[asked, *main("medium")], [asked, *main("high")]]
+    yield "and at medium nothing is asked or changed there", [went(turn) for turn in asks("list", "design", args=["--effort", "medium"])] == [main("medium")] * 2
+    yield "nor in a session on Sonnet at medium", [went(turn) for turn in asks("list", "design", args=["--effort", "medium", "--model", "sonnet"])] == [main("medium", model="sonnet")] * 2
+    first, hard, more = asks("list", "mend", "list more", options={"session_routing": "always", "prompt_effort": "on"})
+    yield "beside session_routing an ordinary prompt goes to Sonnet, and waits for no level", [row for row in went(first) if row != asked] == [sorter, *main("medium", model="sonnet")]
+    yield "and one that stays on Opus waits for both answers", (sorted(went(hard)[:2]), went(hard)[2:]) == ([asked, sorter], main("high"))
+    yield "and once that keeps the conversation on Opus, the one on the effort alone", went(more) == [asked, *main("medium")]
+    alone = asks("list", "mend", options={"session_routing": "always", "prompt_effort": "off"})
+    yield "the question on the model is the same with the option and without it", [asks_model(turn) for turn in (first, hard)] == [asks_model(turn) for turn in alone]
     first, _, chosen = asks("list", "/effort xhigh", "list more")
-    yield "a level typed with /effort stands from then on", [went(first), went(chosen)] == [[sorter, *main("medium")], main("xhigh")]
+    yield "a level typed with /effort stands from then on", [went(first), went(chosen)] == [[asked, *main("medium")], main("xhigh")]
     yield "also once the conversation is resumed", [went(turn) for turn in asks("list", args=["--continue", *xhigh])] == [main("xhigh")]
     ultra = asks("/effort ultracode", "list", "/compact", "list more")
-    yield "with ultracode on nothing is sorted or lowered, also after a compaction", [went(ultra[1]), went(ultra[3])] == [main("xhigh")] * 2
-    given = asks("/effort xhigh", "/effort auto", "design")[-1]
-    yield "and after `/effort auto` the option acts again", went(given) == [sorter, *main("xhigh")]
+    yield "with ultracode on nothing is asked or lowered, also after a compaction", [went(ultra[1]), went(ultra[3])] == [main("xhigh")] * 2
     if os.name == "nt":
         return
-    h.terminal(f"{GO} list", f"{GO} design", "/effort xhigh", f"{GO} list more", options=on, sorts=sorts, settings={"modelSettings": {"opus": {"effortLevel": "xhigh"}}})
+    words = tuple(f"{GO} {word}" for word in ("list", "mend", "design"))
+    for own in ("medium", "xhigh"):
+        h.terminal(*words, f"/effort {own}", f"{GO} mend more", options=on, sorts=sorts, settings={"modelSettings": {"opus": {"effortLevel": own}}})
+        turns = [went(turn) for turn in h.ran[-1].turns]
+        yield f"at a terminal in a session at {own} each prompt goes out at the level that Sonnet names", turns[:3] == [[asked, *main(level)] for level in ("medium", "high", "xhigh")]
+        yield f"and after a typed `/effort {own}` at that one", turns[-1] == main(own)
+    h.terminal("/effort xhigh", "/effort auto", f"{GO} mend", options=on, sorts=sorts)
+    yield "after `/effort auto` the option acts again", went(h.ran[-1].turns[-1]) == [asked, *main("high")]
+    h.terminal(*words[:2], f"{GO} list more", options={"prompt_effort": "on"}, sorts=sorts)
     turns = [went(turn) for turn in h.ran[-1].turns]
-    yield "at a terminal a saved level gives way to an ordinary prompt", turns[:2] == [[sorter, *main("medium")], [sorter, *main("xhigh")]]
-    yield "and a typed one doesn't", turns[-1] == main("xhigh")
+    yield "`session_routing` at auto moves an ordinary prompt to Sonnet as it does alone, and a harder one stays on Opus at its level", [[row for row in turn if row[0] == "main"] for turn in turns] == [main("medium", model="sonnet"), main("high"), main("medium")]
 
 
 @case
 def hipaa_effort(h):
-    """An organization's policy, which Claude Code keeps in `policy-limits.json`, says whether it has a HIPAA configuration, and `dataRules` of `$.session.info()` says so to a mod. Each request then has an effort of its own for the whole of it, which no message states, and one new effort loses the prompt cache. The option `prompt_effort` changes and sorts nothing there."""
+    """An organization's policy, which Claude Code keeps in `policy-limits.json`, says whether it has a HIPAA configuration, and `dataRules` of `$.session.info()` says so to a mod. Each request then has an effort of its own for the whole of it, which no message states, and one new effort loses the prompt cache. The option `prompt_effort` changes nothing and asks nothing there."""
     nowhere = "http://127.0.0.1:9"  # Claude Code asks for a newer policy there, and gets no answer
     h.given = {**h.given, "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL": "1", "HTTPS_PROXY": nowhere, "https_proxy": nowhere}
     raises = """export const register = on => { on('turn.step', async function* ($, e, next) {
@@ -1199,9 +1210,9 @@ def hipaa_effort(h):
         stated = [any(one.get("output_config") for one in row["body"]["messages"]) for row in ran.of("main")]
         yield f"a mod reads {rule}", f'RULES ["{rule}"]' in h.debug()
         yield f"with {rule} the requests go out at {' and '.join(efforts)}, {'stated in no' if rule == 'hipaa' else 'each stated in a'} message", (ran.efforts("main"), stated) == (efforts, [rule != "hipaa"] * 2)
-        turns = h.chat(*prompts, sorts={"list": "sonnet", "design": "opus"}, options={"session_routing": "off", "prompt_effort": "on"}, args=["--effort", "xhigh"])
-        went = [(turn.efforts("main"), len(turn.of("sorter"))) for turn in turns]
-        yield f"with {rule} prompt_effort {'leaves each prompt at xhigh and sorts none' if rule == 'hipaa' else 'lowers the ordinary ones'}", went == ([(["xhigh"], 0)] * 3 if rule == "hipaa" else [(["medium"], 1), (["xhigh"], 1), (["medium"], 1)])
+        turns = h.chat(*prompts, sorts={"list": "medium", "design": "xhigh"}, options={"session_routing": "off", "prompt_effort": "on"}, args=["--effort", "xhigh"])
+        went = [(turn.efforts("main"), len(turn.of("effort"))) for turn in turns]
+        yield f"with {rule} prompt_effort {'leaves each prompt at xhigh and asks for no level' if rule == 'hipaa' else 'has Sonnet name the level'}", went == ([(["xhigh"], 0)] * 3 if rule == "hipaa" else [(["medium"], 1), (["xhigh"], 1), (["medium"], 1)])
 
 
 @case

@@ -66,7 +66,7 @@ class Docs(unittest.TestCase):
                 self.assertEqual({*named}, {f"{major}.{minor}"}, "hooks/core/ids.ts (isTested) and this page name another Opus for `session_routing: auto`")
 
     def test_a_passage_on_when_auto_acts_names_each_condition_or_links_to_the_guide(self):
-        told = {"print": r"claude -p", "named": r"nothing names a model", "model": r"Opus \d+\.\d+", "effort": r"medium.{0,20} or below", "eased": r"prompt_effort"}
+        told = {"print": r"claude -p", "named": r"nothing names a model", "model": r"Opus \d+\.\d+", "effort": r"medium.{0,20} or below"}
         source = (PLUGIN / "hooks/core/conversation.ts").read_text(encoding="utf-8").split("\nconst ONLY", 1)[1].split("\n}", 1)[0]
         self.assertEqual(re.findall(r"(?m)^  (\w+): '", source), [*told], "`auto` has another condition than this test looks for, so the pages need it too")
         found = {}

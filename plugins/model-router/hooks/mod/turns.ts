@@ -77,7 +77,7 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   // A session that an app draws says of itself that it is not interactive.
   live.isTerminal = isInteractive
   live.isInteractive ||= isInteractive || await $.session.surfaces().then(({ length }) => length > 0, () => false)
-  if (!isInteractive && switches(live).sessionRouting === 'auto') live.isApps = await isApps($, live).catch(() => false)
+  if (!isInteractive && (switches(live).sessionRouting === 'auto' || switches(live).promptEffort === 'on')) live.isApps = await isApps($, live).catch(() => false)
   await leaveMark($, live)
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one

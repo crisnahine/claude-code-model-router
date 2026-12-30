@@ -1,16 +1,16 @@
-// The effort of the main conversation's prompts, where the option prompt_effort is on: an ordinary one goes out at medium, and in an Opus session any other at xhigh. The
-// answer that sorts prompts to a model tells which one is ordinary. A prompt that nothing sorted counts as hard, and where something here fails, it goes out as it came.
+// The effort of the main conversation's prompts, where the option prompt_effort is on. In an Opus session Sonnet names the level of each, by a question of its own that goes out beside
+// the one on the model. Elsewhere that one tells which prompt is ordinary, and it goes out at medium. Where nothing sorted a prompt or something here fails, it goes out as it came.
 import type { EngineInterface, SessionMessage, TurnStepInput, TurnStepResult } from 'claude-code'
-import { choicesOf, goesTo, judgeOf } from '../core/conversation'
-import { easedTo, easeText, isUltra, pickIn, raises, unordinary } from '../core/ease'
+import { choicesOf, goesTo, judgeOf, toSort } from '../core/conversation'
+import { easedTo, easeText, effortText, isOpus, isUltra, levelIn, LEVELS, pickIn, unordinary } from '../core/ease'
 import type { Held } from '../core/ease'
 import { hasOneEffort } from '../core/ids'
 import { capped, isEffort } from '../core/levels'
 import { isDict } from '../core/text'
 import type { Setup } from '../core/setup'
-import { answersIn, isPlanning, lastAnswer, ROWS, sort } from './conversation'
+import { answersIn, askSorter, isPlanning, lastAnswer, ROWS, sort } from './conversation'
 import type { Sends } from './conversation'
-import { effortCost, homeEffort, idOf, isPersons, look, noteTheirs, ownEffort, ownOf, switches } from './live'
+import { effortCost, homeEffort, idOf, isPersons, isPrint, look, noteTheirs, ownEffort, ownOf, switches, wake } from './live'
 import type { Live, Turn } from './live'
 
 const isOn = (live: Live): boolean => { const { mode, promptEffort } = switches(live); return mode !== 'off' && promptEffort === 'on' }
@@ -18,9 +18,14 @@ const isOn = (live: Live): boolean => { const { mode, promptEffort } = switches(
 type Runs = { model: string; effort?: unknown }
 const runsAs = (live: Live, setup: Setup, model: string): string | null => setup.runsAs(setup.reg.has(model) ? idOf(live, setup, model) : model)
 const capOf = (live: Live, setup: Setup, model: string): string | null => setup.lists.effortCap(setup.reg.family(model), runsAs(live, setup, model))
-/** What an ordinary prompt and any other run at that go to `model` and came with `effort`. */
-const levelsOf = (live: Live, setup: Setup, model: string, effort: string): [string, string] =>
-  [true, false].map(isOrdinary => easedTo(raises(setup, model), isOrdinary, effort, capOf(live, setup, model))) as [string, string]
+/** What each level comes to for a request for `model` that came with `effort`. Only the session's own Opus can get more than it came with, and only where somebody sees the session:
+ *  a script or a CI job has nobody who notices. */
+function levelsOf(live: Live, setup: Setup, model: string, effort: string): string[] {
+  const isRaised = isOpus(setup) && setup.reg.family(model) === 'opus' && !isPrint(live)
+  return LEVELS.map(level => easedTo(isRaised, level, effort, capOf(live, setup, model)))
+}
+/** Whether it runs at the same whatever its prompt asks for. */
+const isOne = (levels: readonly string[]): boolean => levels.every(level => level === levels[0])
 
 /** Whether the person chose the effort that the session runs at: by what the mod heard of, or by a row, which can be of an earlier process. One of that session
  *  alone is over, so there the row's level has to be this one, or above the cap that this one is. Once they gave it back, no row counts that a rewind or a
@@ -32,6 +37,10 @@ function isTheirs(live: Live, setup: Setup, rows: readonly SessionMessage[], { m
   const level = told === undefined ? pick?.before : told
   return !!level && capped(level, capOf(live, setup, model))[0] === effort
 }
+
+/** A request as it would go out on the person's own model, where a resume put the session on another. */
+const homeOf = (live: Live, setup: Setup, { model, effort }: Runs): { model: string; effort: string | null } =>
+  ({ model: ownOf(live, model), effort: homeEffort(live, setup, isEffort(effort) ? effort : null) })
 
 /** Whether an organization's settings give `model` the `effort` it has. */
 function isManaged(live: Live, { reg, lists }: Setup, id: string | null, model: string, effort: unknown): boolean {
@@ -48,21 +57,23 @@ async function heldFor($: EngineInterface, live: Live, setup: Setup, { model, ef
   return await effortCost($, live, family) ?? (isManaged(live, setup, id, model, effort) ? 'managed' : null)
 }
 
-/** Whether the turn's prompt was sorted as ordinary work. Where session_routing asked, its answer counts, and else the same question is asked here. That then names the
- *  model that the last prompt was sorted to as the one the conversation is on, since a prompt that goes on with ordinary work is ordinary too. So is a turn that nobody
- *  typed, such as an agent's report. */
+/** Whether the turn's prompt was sorted as ordinary work, where the session isn't on Opus. Where session_routing asked, its answer counts, and else the same question is
+ *  asked here. That then names the model that the last prompt was sorted to as the one the conversation is on, since a prompt that goes on with ordinary work is ordinary
+ *  too. So is a turn that nobody typed, such as an agent's report. */
 async function isOrdinary($: EngineInterface, live: Live, setup: Setup, turn: Turn, signal: AbortSignal): Promise<boolean> {
   const { asks, args } = turn
   const own = setup.reg.family(setup.input.sessionModel)
-  if (!own || turn.isJoined) return false
+  if (!own) return false
   const choices = choicesOf(setup)
   const hard = judgeOf(choices, own)
-  if (!asks) return !!live.sortedTo && setup.reg.stronger(hard, live.sortedTo) && !await isPlanning($)
+  // It holds a level where the session was on Opus.
+  const known = (name: string | undefined): string | null => (setup.reg.has(name) ? name : null)
+  if (!asks) return !!known(live.sortedTo) && setup.reg.stronger(hard, live.sortedTo) && !await isPlanning($)
   if (turn.sorted === undefined) {
     if (await isPlanning($)) return false
     const read = await $.session.messages()
     const rows = Array.isArray(read) ? read : []
-    const from = answersIn(rows).length ? turn.from ?? own : null
+    const from = answersIn(rows).length ? known(turn.from) ?? own : null
     const last = from ? await lastAnswer($, rows) : ''
     if (live.turn !== turn) return false // it is over
     await sort($, live, setup, { asks, last, own, from, least: null }, signal)
@@ -72,42 +83,73 @@ async function isOrdinary($: EngineInterface, live: Live, setup: Setup, turn: Tu
   return setup.reg.stronger(hard, to)
 }
 
-/** Whether ultracode is on. */
-async function hasUltra($: EngineInterface): Promise<boolean> {
+/** Whether ultracode is on, or the words `asks` of a prompt turn it on. */
+async function hasUltra($: EngineInterface, asks = ''): Promise<boolean> {
+  if (/\bultracode\b/i.test(asks)) return true
   const told = await $.session.messages({ as: 'api' })
   return isUltra(told.filter(({ role }) => role === 'user').flatMap(({ content }) => content.map(({ text }) => (typeof text === 'string' ? text : ''))))
 }
 
-const isLeft = ({ chosen, isNamed, isPicked, isKept }: Turn): boolean => chosen !== 'no' || !!isNamed || !!isPicked || !!isKept
-/** The effort of the request that is to go out as `at`, null for the one it has. */
-async function levelFor($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, at: TurnStepInput, signal: AbortSignal): Promise<string | null> {
-  if (isLeft(turn) || e.effort !== turn.began || !isEffort(at.effort)) return null
+/** Whether the turn goes on as it came: something else chose its effort, or a message was typed over it, which nothing sorts. */
+const isLeft = ({ chosen, isNamed, isPicked, isKept, isJoined }: Turn): boolean => chosen !== 'no' || [isNamed, isPicked, isKept, isJoined].some(Boolean)
+/** What each level comes to for the request that is to go out as `to`, null where it keeps the effort it has. */
+async function openTo($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, to: Runs): Promise<string[] | null> {
+  if (isLeft(turn) || e.effort !== turn.began || !isEffort(to.effort)) return null
   if (live.pick?.model === e.model && live.pick.effort !== e.effort) return null // changed since the last prompt that no command began
   const { setup } = await look($, live)
   if (turn.isPicked === undefined) {
     const rows = await $.session.messages({ last: ROWS })
     if (!Array.isArray(rows)) return null // another mod keeps them
-    turn.isPicked = isTheirs(live, setup, rows, { model: ownOf(live, e.model), effort: homeEffort(live, setup, isEffort(e.effort) ? e.effort : null) })
+    turn.isPicked = isTheirs(live, setup, rows, homeOf(live, setup, e))
     if (turn.isPicked) noteTheirs(live)
   }
-  if (turn.isPicked || unordinary(setup) || await heldFor($, live, setup, at)) return null
-  const [low, top] = levelsOf(live, setup, at.model, at.effort)
-  if (low === top) return low
-  turn.isOrdinary ??= !/\bultracode\b/i.test(turn.asks ?? '') && !await hasUltra($) && await isOrdinary($, live, setup, turn, signal)
-  if (await effortCost($, live, setup.reg.family(at.model)!) || isLeft(turn) || !isOn(live)) return null // each can have changed while Sonnet sorted
-  return turn.isOrdinary && !turn.isJoined ? low : top
+  return turn.isPicked || unordinary(setup) || await heldFor($, live, setup, to) ? null : levelsOf(live, setup, to.model, to.effort)
+}
+
+/** Has Sonnet name the level of the turn's prompt, in an Opus session where that can change something. */
+async function nameLevel($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, signal: AbortSignal): Promise<string | null> {
+  await wake($, live)
+  const { setup } = await look($, live)
+  if (!turn.asks || !isOpus(setup)) return null
+  const levels = await openTo($, live, turn, e, homeOf(live, setup, e)) // it can go there from the one that a resume put the session on
+  if (!levels || isOne(levels) || await hasUltra($, turn.asks)) return null
+  const read = await $.session.messages()
+  const last = await lastAnswer($, Array.isArray(read) ? read : [])
+  if (live.turn !== turn) return null // it is over
+  const began = Date.now()
+  const { text, why } = await askSorter($, live, setup, effortText(!!last, levelIn(turn.from)), toSort(turn.asks, last), signal)
+  const level = levelIn(text)
+  $.ui.log(`Model Router: the effort of the prompt was chosen as ${level ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })
+  if (live.turn === turn && !isLeft(turn)) live.sortedTo = level ?? undefined
+  return level
+}
+
+/** The effort of the request that is to go out as `to`, null for the one it has. */
+async function levelFor($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, to: TurnStepInput, signal: AbortSignal): Promise<string | null> {
+  const levels = await openTo($, live, turn, e, to)
+  if (!levels) return null
+  if (isOne(levels)) return levels[0]!
+  if (turn.level === undefined) {
+    const { setup } = await look($, live)
+    turn.level = await hasUltra($, turn.asks) ? null : !isOpus(setup) ? (await isOrdinary($, live, setup, turn, signal) ? LEVELS[0]! : null)
+      : turn.asks === undefined ? levelIn(live.sortedTo) : await turn.names ?? null // a turn that nobody typed goes on at the level of the last prompt
+  }
+  if (await effortCost($, live, (await look($, live)).setup.reg.family(to.model)!) || isLeft(turn) || !isOn(live)) return null // each can have changed while Sonnet sorted
+  return turn.level && levels[LEVELS.indexOf(turn.level)]!
 }
 
 /** `next` for the requests that go out for `e`. None is changed after an answer that a safety classifier stopped: where the next is stopped too, Claude Code goes on with
  *  an older model at the effort of that request (measured on 2.1.358). */
 export function eased($: EngineInterface, live: Live, e: TurnStepInput, next: Sends): Sends {
   const { turn } = live
-  if (turn.began === undefined && turn.asks !== undefined) [turn.from, live.sortedTo] = [live.sortedTo, undefined]
+  const isFirst = turn.began === undefined && turn.asks !== undefined
+  if (isFirst) [turn.from, live.sortedTo] = [live.sortedTo, undefined]
   if (!isOn(live) || !isPersons(live)) return next
   turn.began ??= e.effort
-  const sends = async function* (at: TurnStepInput): AsyncGenerator<any, TurnStepResult, unknown> {
-    const effort = await levelFor($, live, turn, e, at, next.signal).catch(() => null)
-    const done = yield* next(effort ? { ...at, effort } as TurnStepInput : at)
+  if (isFirst) turn.names = nameLevel($, live, turn, e, next.signal).catch(() => null) // at once, so that nothing waits for two answers
+  const sends = async function* (to: TurnStepInput): AsyncGenerator<any, TurnStepResult, unknown> {
+    const effort = await levelFor($, live, turn, e, to, next.signal).catch(() => null)
+    const done = yield* next(effort ? { ...to, effort } as TurnStepInput : to)
     if (done.stopReason === 'refusal') turn.isKept = true
     return done
   }
@@ -123,9 +165,8 @@ async function heldNow($: EngineInterface, live: Live, setup: Setup, model: stri
   if (!Array.isArray(rows)) return 'unread'
   if (isTheirs(live, setup, rows, { model, effort })) return 'theirs'
   if (!isEffort(effort)) return 'none'
-  const [low, top] = levelsOf(live, setup, model, effort)
-  if (low === top) return raises(setup, model) ? 'capped' : 'low'
-  return await hasUltra($) ? 'ultra' : await isPlanning($) ? 'plan' : null
+  if (isOne(levelsOf(live, setup, model, effort))) return isOpus(setup) && !isPrint(live) ? 'capped' : 'low'
+  return await hasUltra($) ? 'ultra' : !isOpus(setup) && await isPlanning($) ? 'plan' : null
 }
 
 /** Keeps the level that the person chose for after a /clear, since in a conversation that was resumed only the rows tell of it. */
@@ -140,6 +181,5 @@ export async function easeOf($: EngineInterface, live: Live, setup: Setup): Prom
   if (!isOn(live)) return null
   const model = setup.input.sessionModel ?? ''
   const effort = live.pick?.model === model ? live.pick.effort ?? null : ownEffort(live, setup, model) // a mere `/effort status` makes that forget the level
-  const [low, top] = isEffort(effort) ? levelsOf(live, setup, model, effort) : [null, null]
-  return easeText(setup, await heldNow($, live, setup, model, effort), low, top)
+  return easeText(setup, await heldNow($, live, setup, model, effort), isEffort(effort) ? levelsOf(live, setup, model, effort) : [], effort, isPrint(live))
 }

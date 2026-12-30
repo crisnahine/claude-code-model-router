@@ -4,7 +4,9 @@
 
 # Benchmark of the settings
 
-**In a session at `xhigh`, `prompt_effort: on` cost about a quarter less, and its work held up.** It runs ordinary prompts at `medium` on the same model, and leaves hard ones at `xhigh`. We compared the settings that change what a prompt or an agent costs, alone and together, to find the best value for each. All sessions ran on Opus 5.6, on 30 December 2026.
+**In a session at `xhigh`, `prompt_effort: on` cost about a quarter less, and its work held up.** It ran ordinary prompts at `medium` on the same model, and left hard ones at `xhigh`. We compared the settings that change what a prompt or an agent costs, alone and together, to find the best value for each. All sessions ran on Opus 5.6, on 30 December 2026.
+
+**The build that ran had two levels, and today's has three.** There a hard prompt ran at `xhigh` and an ordinary one at `medium`. Now `prompt_effort: on` has Sonnet name `medium`, `high` or `xhigh` for each prompt, [by another question](GUIDE.md#effort-for-each-prompt). Three levels weren't measured. So each figure for `prompt_effort` on this page is one for two levels.
 
 | Setting | Values that ran | What came out | As installed |
 | :- | :- | :- | :- |
@@ -27,7 +29,7 @@ For a session at `xhigh` on Opus 5.6. `max_tier`, `min_tier`, `routing_mode` and
 
 `agent_effort` stands in [your override file](GUIDE.md#override-files), and the other two in `/config`.
 
-**Why `prompt_effort` isn't on by default.** On Opus 5.6 Claude Code starts at `medium`. The option runs hard prompts at `xhigh` there too, so most people would pay more. We also measured one model in sessions at one level alone.
+**Why `prompt_effort` isn't on by default.** On Opus 5.6 Claude Code starts at `medium`. The option gives harder prompts more there, so most people would pay more. We also measured one model in sessions at one level alone, and not with three levels.
 
 **Where a mistake would be dear,** write `ultrathink` in the prompt. `prompt_effort` leaves such a prompt alone.
 
@@ -160,6 +162,7 @@ Of 22 new prompts that we had written to look ordinary and be hard, the sorter k
 
 ## Before you quote this
 
+- **Not today's option.** The build that ran had two levels, as the top of this page says.
 - **One model and one effort.** All sessions ran on Opus 5.6 at `xhigh`, by `claude -p` in a sandbox, on Claude Code 2.1.358. Sessions at `high` or `max`, on Fable or on Sonnet weren't measured, and neither was a session at a terminal.
 - **A small loss can hide.** The part on quality can't show a loss of 5 or 10 in 100. With `always`, the measured 7 in 100 isn't proven either. Nor does it say how often your own prompts are like these.
 - **One run a task** in the first two parts and in the last. Nearly everything was solved there, so they tell of cost and hardly of quality.

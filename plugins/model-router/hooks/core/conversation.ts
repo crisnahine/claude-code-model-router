@@ -64,11 +64,16 @@ export function nameOf(setup: Setup, name: string): string | null {
  *  shared state and crash recovery, a review stays with Opus. */
 export const SORTER = 'sonnet'
 const [LOOK, LOOKS] = ['one look or one command settles it: find one thing, read out what plainly stands in one or a few places, run a command and report what it prints. Nothing to write, to weigh, or to list in full', 'single looks and commands']
-const REVIEW = 'review a change, code or a file of settings or infrastructure and say what is wrong without mending it, also in a pasted piece, by a checklist or as a second, closer look; '
-const ORDINARY = 'build, change, move, rename, convert, migrate or upgrade something that the request, a ticket, a plan or the project describes, also over many files; fix a fault that comes every time and shows itself by an error, a stack trace, steps, a log, a wrong result or a screen that looks wrong; write tests for described behaviour; find or list every one of something; work an answer out from files, data or logs, also by many rules or with many figures; check claims or figures against their sources; write a query, a script or a text'
-const [OLD, NEW] = ['a review of code that must find its faults, code', 'of reviews only a search for security holes, one of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds; code']
+/** The work of an ordinary prompt, which the question on the effort (ease.ts) has in the same words. */
+export const REVIEW = 'review a change, code or a file of settings or infrastructure and say what is wrong without mending it, also in a pasted piece, by a checklist or as a second, closer look; '
+export const ORDINARY = 'build, change, move, rename, convert, migrate or upgrade something that the request, a ticket, a plan or the project describes, also over many files; fix a fault that comes every time and shows itself by an error, a stack trace, steps, a log, a wrong result or a screen that looks wrong; write tests for described behaviour; find or list every one of something; work an answer out from files, data or logs, also by many rules or with many figures; check claims or figures against their sources; write a query, a script or a text'
+const OLD = 'a review of code that must find its faults, code'
+/** And of a hard one: `HIDDEN` where a mistake stays hidden, with what `NEW` says of reviews, and `UNFOUND` where the way itself has to be found. */
+export const NEW = 'of reviews only a search for security holes, one of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds; code'
+export const HIDDEN = 'that many threads or machines share, data that must survive a crash, security and access rights, making something much faster, a design or a choice between ways, anything that hangs, races or fails only now and then'
+export const UNFOUND = "a cause that earlier tries or the usual checks didn't find, tests that must catch faults nobody has named, open research, a large piece of work that nobody has described"
 /** The work that Sonnet doesn't get, for one older than 5.6 with every review. */
-const hard = (setup: Setup): string => `work where a mistake would stay hidden, or where the way itself has to be found: ${setup.hasOldSonnet() ? OLD : NEW} that many threads or machines share, data that must survive a crash, security and access rights, making something much faster, a design or a choice between ways, anything that hangs, races or fails only now and then, a cause that earlier tries or the usual checks didn't find, tests that must catch faults nobody has named, open research, a large piece of work that nobody has described`
+const hard = (setup: Setup): string => `work where a mistake would stay hidden, or where the way itself has to be found: ${setup.hasOldSonnet() ? OLD : NEW} ${HIDDEN}, ${UNFOUND}`
 
 /** The models under the session's own that a prompt may go to, the weakest first, each with its work. The lines are drawn wider than for an agent, since a person
  *  reads the conversation and can ask again. None is weaker than `least`, and there are none at all where nothing here tells which model the session's own is. */
@@ -148,13 +153,12 @@ export const FREE = 'Your next prompt chooses the model of this conversation aga
 
 /** Why no prompt chooses the model of a session's conversation: routing or the option is off, the session is an agent's, the person picked the model, or what
  *  `auto` acts on isn't there. */
-export type Left = 'off' | 'agent' | 'person' | 'print' | 'named' | 'model' | 'effort' | 'eased'
+export type Left = 'off' | 'agent' | 'person' | 'print' | 'named' | 'model' | 'effort'
 const ONLY: Partial<Record<Left, string>> = {
   print: 'acts only in a terminal or an app, and not in `claude -p`',
   named: 'does nothing where a setting or a variable names a model',
   model: 'acts only in an Opus 5.6 session',
   effort: 'acts only up to `medium` effort',
-  eased: 'leaves your prompts to `prompt_effort`',
 }
 
 /** Why no prompt of the session can be sorted, null where it can. */

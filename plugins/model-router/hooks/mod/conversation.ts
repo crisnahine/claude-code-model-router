@@ -255,19 +255,23 @@ export function countAsked($: EngineInterface, live: Live): void {
   void count($, Date.now(), day => withAsked(day, more))
 }
 
+/** Puts a prompt to Sonnet with the question `system`. Gives the text of the answer, or why there is none. */
+export async function askSorter($: EngineInterface, live: Live, setup: Setup, system: string, prompt: string, signal: AbortSignal): Promise<{ text: string | null; why: string }> {
+  const reply = await $.model.complete({ model: SORTER, system, prompt, maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
+  if (!reply?.isAnswered) return { text: null, why: reply?.reason ?? 'refused' }
+  noteId(live, setup, reply.model)
+  noteAsked(live, 'sorts', reply.model ?? SORTER, reply.usage)
+  return { text: reply.text, why: 'no clear answer' }
+}
+
 type Asked = { asks: string; words: string; last: string; own: string; from: string | null; least: string | null }
 /** Has a prompt sorted. It names none where that fails, takes too long or brings no clear answer. `why` is for a conversation that this leaves on the session's own model. */
 export async function sort($: EngineInterface, live: Live, setup: Setup, { asks, last, own, from, least }: Omit<Asked, 'words'>, signal: AbortSignal): Promise<{ name: string | null; why: Why }> {
   const { turn } = live
   if (switches(live).sessionRouting === 'auto' && isRouted(live, setup) && !setup.isClosed(SORTER)) await tellFirst($, live, own) // blocked, it sorts nothing
   const [choices, began] = [choicesOf(setup, least), Date.now()]
-  const reply = await $.model.complete({ model: SORTER, system: sortingText(setup, choices, own, from), prompt: toSort(asks, last), maxTokens: WORDS, effort: 'low', timeoutMs: TIMEOUT }, { signal }).catch(() => null)
-  if (reply?.isAnswered) {
-    noteId(live, setup, reply.model)
-    noteAsked(live, 'sorts', reply.model ?? SORTER, reply.usage)
-  }
-  const name = reply?.isAnswered ? namedIn(setup, reply.text, own) : null
-  const why = !reply ? 'refused' : reply.isAnswered ? 'no clear answer' : reply.reason
+  const { text, why } = await askSorter($, live, setup, sortingText(setup, choices, own, from), toSort(asks, last), signal)
+  const name = text === null ? null : namedIn(setup, text, own)
   if (choices.some(([one]) => setup.reg.stronger(judgeOf(choicesOf(setup), own), one))) turn.sorted = name // else its list had no name for ordinary work
   $.ui.log(`Model Router: the prompt was sorted as ${name ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })
   return { name, why: name ? 'hard' : unsorted(why) }
