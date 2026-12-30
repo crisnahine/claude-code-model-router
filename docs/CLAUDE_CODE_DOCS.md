@@ -4,7 +4,7 @@
 
 # Built on the Claude Code docs
 
-This page is for whoever changes the plugin or checks it against a new release of Claude Code. It lists what the plugin relies on in Claude Code, where that is written, what the plugin does with it, and which test proves the plugin's side. The plugin requires Claude Code 2.1.355 or later. Each row was last read against Claude Code's docs on 2026-12-27, and those on the pages that changed since on 2026-12-29.
+This page is for whoever changes the plugin or checks it against a new release of Claude Code. It lists what the plugin relies on in Claude Code, where that is written, what the plugin does with it, and which test proves the plugin's side. The plugin requires Claude Code 2.1.355 or later. Each row was last read against Claude Code's docs on 2026-12-27, and those on the pages that changed since on 2026-12-30.
 
 The [glossary](GLOSSARY.md) has the plugin's words, [ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts work together, and [SECURITY.md](SECURITY.md) has the full rules on limits and trust.
 
