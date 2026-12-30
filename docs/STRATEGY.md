@@ -29,7 +29,7 @@
 ## Still open
 
 - **Session routing in conversations of many prompts, at `medium`.** Both rounds had one request in each session. At `xhigh`, eight conversations of six prompts cost <!--f settings_talk_always_times-->0.87 times<!--/f--> as much with `always`, [which isn't proven](BENCHMARK_SETTINGS_2026-12.md#conversations). In [a simulation](GUIDE.md#what-to-know-before-you-rely-on-it), which isn't published, it saved over a third where no prompt was hard, and cost about 2% more where one in four was. A round with longer ones is planned.
-- **`prompt_effort` with three levels.** The build that ran had two, in `claude -p` on Opus 5.6 at `xhigh`. Three weren't measured, nor was a terminal, a session at another level or another model.
+- **`prompt_effort` with three levels.** The build that ran had two, in `claude -p` on Opus 5.6 at `xhigh`. Three weren't measured, nor was a terminal, a session at another level or another model. [Two steps](../bench/effort/README.md) are ready to start.
 - **Whether work suffers with `session_routing` at `always` in a session at `xhigh`.** On 14 tasks that look ordinary and need care it solved [104 of 112 runs, against 112](BENCHMARK_SETTINGS_2026-12.md#quality). By the rule that is undecided.
 - **The guide for agents on this build.** Its line for Sonnet and its place changed after the two earlier rounds with work that starts agents. The six live evals on that choice passed all of 36 runs. [The round of <!--f agents_month-->December 2026<!--/f-->](BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md) on it [was won](#what-won). It can't tell whether anything is saved in an Opus session, what each of the changes does, or what the choosing adds over every agent on Opus.
 

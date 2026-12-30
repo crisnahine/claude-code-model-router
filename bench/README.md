@@ -420,6 +420,10 @@ A new round is a new study. Run `export REAL_OUT=<a new folder>` before both com
 
 `solved_either` comes from what the runs left, graded again after the round. The scripts of the round aren't here, and neither are 11 of its 91 tasks.
 
+## Three levels of effort
+
+`effort/` has [two steps that three levels of `prompt_effort` still need](effort/README.md), each with its rule: what Sonnet names for prompts whose results are known, for about $0.80, and the smallest paid round. Neither has run.
+
 ## The two hardest tasks
 
 `climb/` holds the study of [two tasks on stronger settings](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#the-two-hardest-tasks-on-stronger-settings): `csv-import-rules` and `sync-loses-edits` of the everyday round, on six settings without the plugin.
