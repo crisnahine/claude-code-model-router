@@ -635,7 +635,7 @@ test('the lines of each day count where all went well, and none does where its o
 test('a check that the line may have left out counts only where its output shows a pass', () => {
   for (const line of ['if [ -f a ]; then make test; fi', 'if [ -f a ]; then npx tsc --noEmit; fi', 'if a; then b; elif c; then make test; fi', 'if a; then b; else make test; fi', 'if [ -f a ]; then cd web\n make test\nfi', 'if [ -f a ]; then { cd web; make test; }; fi', 'if [ -f a ]; then (cd web && npx tsc --noEmit); fi', "if [ -f a ]; then bash -c 'make test'; fi", 'if [ -f a ]; then make test; fi; echo $?',
     'for f in $(ls); do make test; done', 'for f in $FILES; do npx tsc -p $f; done', 'for f in `ls`; do shellcheck "$f"; done', 'for f; do shellcheck "$f"; done', 'ls | while read f; do shellcheck "$f"; done', 'while read f; do make test; done < list', 'for f in a b; do [ -f $f ] || continue; npx tsc -p $f; done',
-    '[ -f a ] && make test; true', '[ -f a ] && npx tsc --noEmit || true', '[ -f a ] && { cd web; make test; }; true', 'test -f a && (cd web && make test); true', 'command -v ruff > /dev/null && make lint; echo $?; true', "bash -c '[ -f a ] && make test'; true", 'grep -q x a && make test\ntrue', 'if [ -f a ] && npx tsc --noEmit; then true; fi',
+    '[ -f a ] && make test; true', 'ls a 2>/dev/null && make test; true', 'stat a >/dev/null 2>&1 && npx tsc --noEmit; true', '[ -f a ] && npx tsc --noEmit || true', '[ -f a ] && { cd web; make test; }; true', 'test -f a && (cd web && make test); true', 'command -v ruff > /dev/null && make lint; echo $?; true', "bash -c '[ -f a ] && make test'; true", 'grep -q x a && make test\ntrue', 'if [ -f a ] && npx tsc --noEmit; then true; fi',
     '[ -f a ] || exit 0; make test', 'if [ ! -f a ]; then exit 0; fi; make test', '[ -f a ] || { echo none; exit 0; }; make test', 'case "$1" in a) make test;; esac', 'for p in a b; do case $p in web) make test;; esac; done', 'if true; then case "$1" in a|b) make test;; esac; fi', '{ case "$1" in a) npx tsc --noEmit;; esac; }', 'foo || bash -c "make test; true"', 'foo || { cd web; make test; }']) {
     assert.equal(passes([line, '']), false, line)
     assert.equal(passes([line, '3 passed']), true, line)
@@ -655,6 +655,36 @@ test('what stands behind a loop, brackets or a shell of its own, and each filter
     ['for p in a b; do npm --prefix $p test > /dev/null; echo $?; done', '1\n0'], ['for p in a b; do npm --prefix $p test > /dev/null && echo ok; done', 'ok'], ['for t in a b; do sh run_checks.sh $t; done', 'Segmentation fault\n3 passed'], ['npm test > /dev/null; echo exit=$?; npm run lint > /dev/null; echo exit=$?', 'exit=1\nexit=0'],
     ['(npm test | tail -3); echo ${PIPESTATUS[0]}', 'x\n0'], ["bash -c 'npm test | tail -5'; echo '3 passed'", 'compiled\n3 passed'],
   ] as const) assert.equal(passes([line, output]), false, `${line}: ${output}`)
+})
+
+test('an end of what several checks wrote to one file or variable can hide that the first of them failed', () => {
+  const [jest, short] = ['Tests:       24 passed, 24 total\nSnapshots:   0 total\nTime:        0.5 s\nRan all test suites.', '3 passed']
+  for (const line of [
+    '(npm run lint; npm test) > o 2>&1; tail -4 o', 'npm run lint > o 2>&1; npm test >> o 2>&1; tail -4 o', '{ npm run lint; npm test; } > o 2>&1; tail -n 4 o', 'npm run lint > o 2>&1; npm test >> o 2>&1; cat o | tail -4', 'npm run lint > o 2>&1; npm test > o 2>&1; tail -4 o',
+    'for d in a b; do (cd $d && npm test); done > o 2>&1; tail -4 o', 'for d in a b; do npm --prefix $d test >> o 2>&1; done; tail -4 o', 'bash -c "npm run lint; npm test" > o 2>&1; tail -4 o', '(npm run lint; npm test) 2>&1 | tee o > /dev/null; tail -4 o', 'npm run lint > "$LOG" 2>&1; npm test >> "$LOG" 2>&1; tail -4 "$LOG"',
+    '(npm run lint; npm test) > o 2>&1; grep -E "fail|Snap" o; tail -4 o', 'OUT=$(npm run lint; npm test); echo "$OUT" | tail -4', 'OUT=$(for d in a b; do npm --prefix $d test; done 2>&1); echo "$OUT" | tail -4',
+  ]) {
+    assert.equal(passes([line, jest]), false, line)
+    if (!line.includes('> o 2>&1; npm test > o')) assert.equal(passes([line.replace(/-(?:n )?4/, '-40'), jest]), true, `${line}, with room for all`)
+  }
+  // Each of these is shown by itself.
+  for (const line of ['npm run lint > a 2>&1; npm test > b 2>&1; tail -4 a b', 'npm run lint > a 2>&1; tail -4 a; npm test > b 2>&1; tail -4 b', 'npm run lint > o 2>&1; tail -4 o; npm test > o 2>&1; tail -4 o', 'for d in a b; do npm --prefix $d test > o 2>&1; tail -4 o; done',
+    'npm test > o 2>&1; tail -4 o', 'A=$(npm run lint 2>&1); B=$(npm test 2>&1); echo "$A" | tail -4; echo "$B" | tail -4', 'for d in a b; do OUT=$(npm --prefix $d test 2>&1); echo "$OUT" | tail -4; done']) assert.equal(passes([line, jest]), true, line)
+  assert.equal(passes(['npm test > o 2>&1; tail -4 o', short]), true)
+})
+
+test('a check in the first command of a loop or a branch stands in it, also inside `$( )`', () => {
+  const [all, some] = ['a: 13 passed in 0.12s\nb: 13 passed in 0.12s', 'a: 1 failed, 13 passed in 0.12s\nb: 13 passed in 0.12s']
+  for (const line of ['for d in a b; do echo "$d: $(cd $d && pytest -q 2>&1 | tail -1)"; done', 'for d in a b; do R=$(cd $d && pytest -q 2>&1 | tail -1); echo "$d: $R"; done', 'for d in a b; do cd $d; R=$(pytest -q 2>&1 | tail -1); echo "$d: $R"; cd ..; done']) {
+    assert.equal(passes([line, some]), false, line)
+    assert.equal(passes([line, all]), true, line)
+  }
+  const shell = 'foreach ($d in "a","b") { Write-Output "${d}: $(pytest -q $d | Select-Object -Last 1)" }'
+  for (const [output, isPassed] of [[some, false], [all, true]] as const) assert.equal(passes([shell, output, 'PowerShell']), isPassed, output)
+  assert.equal(passes(['if [ -f a ]; then echo "$(npm run lint 2>&1)"; fi', '']), false)
+  const cop = 'for d in a b; do echo "$d: $(cd $d && rubocop 2>&1 | tail -1)"; done'
+  assert.equal(passes([cop, 'a: 3 files inspected, 1 offense detected\nb: 3 files inspected, no offenses detected']), false)
+  assert.equal(passes([cop, 'a: 3 files inspected, no offenses detected\nb: 3 files inspected, no offenses detected']), true)
 })
 
 // The first two rows are GNU make 3.81's own. Maven's stand in its docs or are typed.
@@ -716,7 +746,7 @@ test('a long or odd command gets an answer at once', () => {
     const text = head + line.repeat(20_000)
     if (asks(text)) for (const output of ['1', 'a\n'.repeat(19_000)]) quick(text, () => isOpen(text, output))
   }
-  for (const piece of ['if a; then ', 'if a; then b; fi; ', 'for a in b; do ', 'for a in $b; do (continue; ', '(continue;', 'for a in b; do c; done | ', '{ a; ', 'case a in b) ', '[ a ] && npm test; ', 'bash -c "npm test; a"; ', 'x=$(npm test); echo "$x" | ']) {
+  for (const piece of ['if a; then ', 'if a; then b; fi; ', 'for a in b; do ', 'for a in $b; do (continue; ', '(continue;', 'for a in b; do c; done | ', '{ a; ', 'npm test > o; tail o; ', 'npm test > $a; ', 'case a in b) ', '[ a ] && npm test; ', 'bash -c "npm test; a"; ', 'x=$(npm test); echo "$x" | ']) {
     asks(piece.repeat(10_000))
     const text = `${piece.repeat(3_000)}npm test | tail`
     quick(text, () => verdictOf(text, '3 passed'))

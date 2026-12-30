@@ -4217,12 +4217,15 @@ var WORDS3 = 1e3;
 var COMMANDS = 1e3;
 var BACKSLASHED = /^(?:[A-Za-z]:)?(?:[^\\:*?"'<>|;=\n]*\\)+[^\\*?"'<>|;=\n]*$/;
 var PATH = 1024;
-var isTest = ([name = "", ...args]) => /^(?:\[\[?|test|0|false|hash|type|which)$/.test(name) || name === "command" && /^-[vV]$/.test(args[0] ?? "") || (/^[ef]?grep$/.test(name) || name === "git" && args[0] === "diff") && args.some((arg) => /^(?:-\w*q|--quiet$)/.test(arg));
+var isTest = ([name = "", ...args]) => /^(?:\[\[?|test|0|false|hash|type|which|ls|stat)$/.test(name) || name === "command" && /^-[vV]$/.test(args[0] ?? "") || (/^[ef]?grep$/.test(name) || name === "git" && args[0] === "diff") && args.some((arg) => /^(?:-\w*q|--quiet$)/.test(arg));
+var CLOSES = /^(?:\}|fi|done|esac)$/;
 var [BRANCHES, WENT_WELL] = [/^(?:if|elseif|else|switch|catch|foreach|for|while)$/i, /^(?:\$\?|\$LASTEXITCODE -eq 0)$/i];
 function commandsOf(text2, posix) {
   const found = [];
   const outer = [];
   let [command, word2, quoted, drop] = [{ words: [], piped: false }, null, false, false];
+  let entered = 0;
+  let target = null;
   let heredocs = [];
   let [list, joint] = [0, -1];
   let group = {};
@@ -4241,15 +4244,17 @@ function commandsOf(text2, posix) {
     within2 = frames.at(-1);
     if (!posix) {
       for (const [n2, word3] of words2.entries()) {
+        if (n2 < entered) continue;
         if ((!n2 || words2[n2 - 1] === "}") && BRANCHES.test(word3)) keyword = word3;
         if (word3 === "}") leave();
         if (word3 !== "{") continue;
         enter({ ...keyword && !WENT_WELL.test(found.at(-1)?.words.join(" ") ?? "") ? { isLeft: true } : {}, .../^(?:for|while)/i.test(keyword) ? { isLooped: true } : {} });
         keyword = "";
       }
+      entered = words2.length;
       return words2;
     }
-    let n = 0;
+    let n = entered;
     for (; n < words2.length; n++) {
       const [word3, top] = [words2[n], frames.at(-1)];
       if (word3 === "if" || word3 === "{") enter();
@@ -4258,15 +4263,17 @@ function commandsOf(text2, posix) {
       else if (word3 === "do") Object.assign(top, { isLooped: true, isLeft: top.isLeft || !!top.isIdle });
       else if (word3 === "case") enter({ isLeft: true });
       else if (word3 === "for" || word3 === "select") enter({ isIdle: words2[n + 2] === "in" ? words2.length < n + 4 || words2.slice(n + 3).some((one) => !one || /[$`]/.test(one)) : words2[n + 1] !== "0" });
-      else if (/^(?:\}|fi|done|esac)$/.test(word3)) leave();
+      else if (CLOSES.test(word3)) leave();
       else if (word3 !== "!" && word3 !== "time") break;
     }
     within2 = frames.at(-1);
+    entered = n;
     return words2.slice(n);
   };
   const endWord = () => {
     if (word2 !== null && !drop && command.words.length < WORDS3) command.words.push(word2);
-    if (word2 !== null) drop = false;
+    if (word2 !== null && drop && target) (target.into ??= []).push(word2);
+    if (word2 !== null) [drop, target] = [false, null];
     word2 = null;
   };
   const endCommand = (then) => {
@@ -4286,17 +4293,18 @@ function commandsOf(text2, posix) {
       isTested = then === "&&" && (isTested || isTest(rest)) || then === "|" && isTested || frames.at(-1).isTested;
     }
     if (last && then && last.then === void 0) Object.assign(last, { then, depth: frames.length });
-    [command, drop] = [{ words: [], piped: then === "|" }, false];
+    [command, drop, target, entered] = [{ words: [], piped: then === "|" }, false, null, 0];
   };
   const open3 = (joined2) => {
-    if (!joined2) endCommand();
-    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isTested, frames: frames.length, group });
+    if (joined2) step2(command.words);
+    else endCommand();
+    outer.push({ command, word: joined2 ? word2 ?? "" : null, quoted, joined: joined2, list, start: found.length, isElse, isTested, frames: frames.length, group, entered });
     enter({ isShell: true });
     if (posix) group = { up: group };
-    [command, word2, quoted, drop, list] = [{ words: [], piped: false }, null, false, false, found.length];
+    [command, word2, quoted, drop, target, entered, list] = [{ words: [], piped: false }, null, false, false, null, 0, found.length];
   };
   const sendOff = () => {
-    const from = /^(?:\}|fi|done|esac)$/.test(found.at(-1)?.words[0] ?? "") ? outer.at(-1)?.start ?? 0 : list;
+    const from = CLOSES.test(found.at(-1)?.words[0] ?? "") ? outer.at(-1)?.start ?? 0 : list;
     for (let n = found.length - 1; n >= from && !found[n].isSent; n--) found[n].isSent = true;
   };
   const escape = posix ? "\\" : "`";
@@ -4330,7 +4338,11 @@ function commandsOf(text2, posix) {
       } else if (/^[<>]\(/.test(text2.slice(i, i + 2))) [i] = [i + 1, open3(true)];
       else {
         const [sign] = /^(?:<<<|&>>?|[<>]&|>>|>\||<>|[<>])/.exec(text2.slice(i, i + 3));
-        if (/^&?>(?!&)/.test(sign)) (command.words.length ? command : found.at(-1) ?? command).isAway = true;
+        if (/^&?>(?!&)/.test(sign)) {
+          target = command.words.length ? command : found.at(-1) ?? command;
+          Object.assign(target, { isAway: true }, (target !== command || CLOSES.test(command.words[0] ?? "")) && { isAll: true });
+        }
+        ;
         [i, drop] = [i + sign.length - 1, true];
       }
     } else if (c === "(" && word2?.endsWith("=")) {
@@ -4341,12 +4353,12 @@ function commandsOf(text2, posix) {
       const back = outer.at(-1);
       if (!back) {
         if (command.words.includes("case")) endCommand();
-        [command, word2] = [{ words: [], piped: false }, null];
+        [command, word2, entered] = [{ words: [], piped: false }, null, 0];
       } else {
         endCommand(back.joined ? "$(" : void 0);
         outer.pop();
         frames.length = back.frames;
-        ({ command, word: word2, quoted, list, isElse, isTested, group } = back);
+        ({ command, word: word2, quoted, list, isElse, isTested, group, entered } = back);
       }
     } else if (c === "\n") {
       endCommand(";");
@@ -4540,8 +4552,8 @@ function isHidden(commands, at) {
   return n >= 0 && (commands[n].then === "||" ? !/^(?:exit [1-9]|false$)/.test(commands[n + 1]?.words.join(" ") ?? "") : n < commands.length - 1);
 }
 function inlined({ commands: own2, at, ...check }, commands, n) {
-  const { then, depth = 0, isAway, isLooped } = commands[n];
-  const inner2 = own2.map((command, k) => ({ ...command, ...isLooped ? { isLooped } : {}, ...k < own2.length - 1 ? { depth: (command.depth ?? 0) + depth } : { then, depth, ...isAway ? { isAway } : {} } }));
+  const { then, depth = 0, isAway, into, isLooped } = commands[n];
+  const inner2 = own2.map((command, k) => ({ ...command, ...isLooped ? { isLooped } : {}, ...k < own2.length - 1 ? { depth: (command.depth ?? 0) + depth } : { then, depth, ...isAway ? { isAway, into, isAll: true } : {} } }));
   return { ...check, commands: [...commands.slice(0, n), ...inner2, ...commands.slice(n + 1)], at: n + at };
 }
 function checkIn(line, where, posix, deep = 0) {
@@ -4692,7 +4704,7 @@ var CLEAR = [
   /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
   /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/
 ];
-var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:(?!expected )\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies))\b(?! \(\d+ fixed, 0 remaining\))|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
+var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:(?!expected )\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies)|offenses?)\b(?! \(\d+ fixed, 0 remaining\)| detected, [\d.]+ offenses? corrected)|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
 var LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /^# XPASS: +[1-9]/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i];
 var CUT_OFF = [
   // dotnet test in its two forms, the second of which counts a test program that crashed as `error: 1`; Meson and Ninja.
@@ -4804,18 +4816,25 @@ function heard({ commands, at }, rows) {
 var LEFT_OUT = /^(?:#|\u2139) (?:skipped|todo) [1-9]/m;
 var WAYS = 50;
 function waysOf({ commands, at }) {
-  const isAway = commands.slice(at).some((command) => command.isAway);
+  const own2 = commands.slice(at);
+  const isAway = own2.some((command) => command.isAway);
+  const isCut = own2.find(({ then }) => then !== "|")?.then !== "$(";
+  const files = /* @__PURE__ */ new Map();
   const ways = [[]];
   let [isIn, isAfter, isCaught, isForAll, level] = [true, false, false, false, Infinity];
   for (let n = at + 1; n < commands.length; n++) {
-    const { then, depth = 0 } = commands[n - 1];
-    const { words: words2 } = commands[n];
+    const { then, depth = 0, into = [], isAll: isAll2, isLooped: isRound } = commands[n - 1];
+    const { words: words2, isLooped } = commands[n];
+    for (const file of into) files.set(file, { runs: isAll2 || files.get(file)?.isSeen === false ? 3 : isRound ? 2 : 1, isSeen: false });
     isCaught ||= then === "$(" && depth <= level;
     const isEcho = isCaught && ECHOES.test(words2[0] ?? "") && words2.some((word2) => word2.includes("$"));
     const isNew = then !== "|" && (depth <= level || !isIn);
     if (isNew) {
       isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
-      [isAfter, isForAll] = [!isIn, false];
+      const shown2 = isIn ? words2.flatMap((word2) => files.get(word2) ?? []) : [];
+      isAfter = isEcho ? isCut || !!commands[at].isLooped && !isLooped : !shown2.length || shown2.some(({ runs: runs2 }) => runs2 > (isLooped ? 2 : 1));
+      for (const file of shown2) file.isSeen = true;
+      isForAll = false;
       if (isIn && ways.length < WAYS) ways.push([]);
     } else if (then === "|") {
       isIn ||= depth < level;
