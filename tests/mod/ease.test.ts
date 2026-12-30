@@ -289,6 +289,19 @@ test('a level typed with /effort stands, at a terminal, in -p, after /clear and 
     if (isCleared) { await back.clear(); await back.rest() }
     assert.equal(await back.says('sonnet: list it'), level, `${chosen}, cleared: ${isCleared}`)
   }
+  // One they saved for their own model stands too where a resume put the session on the weaker one that the conversation was on, with an effort of its own.
+  for (const options of [always, on]) for (const level of ['low', 'high']) {
+    const moved = await talk({ options, begin: false, model: SONNET, effort: 'medium', settings: { user: { modelSettings: { [OPUS]: { effortLevel: level } } } } })
+    for (const text of ['x', typedRow(level), said(level, 'saved as your default for new sessions')]) moved.row(text)
+    await moved.state.set('model-router.book', { stay: { on: 'sonnet', own: OPUS } })
+    await moved.fire('classic.PostModelSwitch', { hook_event_name: 'PostModelSwitch', from_model: OPUS, to_model: SONNET, source: 'resume' }, async () => ({}))
+    await moved.fire('session.start', { cwd: '/repo', surface: null, isInteractive: false })
+    for (const text of ['opus: design it', 'sonnet: list it']) {
+      await moved.begins(text)
+      assert.deepEqual(await moved.goes(), [OPUS, level], `${options.session_routing}, ${text}`)
+      await moved.ends()
+    }
+  }
   // Where the rows can't be read, nothing tells whose it is.
   const shut = await talk()
   shut.$.session.messages = async () => ({ deny: 'no' })

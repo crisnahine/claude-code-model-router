@@ -10,7 +10,7 @@ import { isDict } from '../core/text'
 import type { Setup } from '../core/setup'
 import { answersIn, isPlanning, lastAnswer, ROWS, sort } from './conversation'
 import type { Sends } from './conversation'
-import { effortCost, idOf, isPersons, look, noteTheirs, ownEffort, switches } from './live'
+import { effortCost, homeEffort, idOf, isPersons, look, noteTheirs, ownEffort, ownOf, switches } from './live'
 import type { Live, Turn } from './live'
 
 const isOn = (live: Live): boolean => { const { mode, promptEffort } = switches(live); return mode !== 'off' && promptEffort === 'on' }
@@ -87,7 +87,7 @@ async function levelFor($: EngineInterface, live: Live, turn: Turn, e: TurnStepI
   if (turn.isPicked === undefined) {
     const rows = await $.session.messages({ last: ROWS })
     if (!Array.isArray(rows)) return null // another mod keeps them
-    turn.isPicked = isTheirs(live, setup, rows, e)
+    turn.isPicked = isTheirs(live, setup, rows, { model: ownOf(live, e.model), effort: homeEffort(live, setup, isEffort(e.effort) ? e.effort : null) })
     if (turn.isPicked) noteTheirs(live)
   }
   if (turn.isPicked || unordinary(setup) || await heldFor($, live, setup, at)) return null

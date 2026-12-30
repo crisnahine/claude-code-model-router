@@ -300,7 +300,7 @@ export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesO
 export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
 /** The effort of the person's own model where the session showed `effort`: after a resume Claude Code sends what it has for the model it put the session on, unless the
  *  person set one. */
-function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | null): string | null {
+export function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | null): string | null {
   const { sessionModel: own } = setup.input
   return resumed && !typed && own && effort === startEffort(setup, resumed.on) ? startEffort(setup, own) : effort
 }
