@@ -662,14 +662,18 @@ test('an end of what several checks wrote to one file or variable can hide that 
   for (const line of [
     '(npm run lint; npm test) > o 2>&1; tail -4 o', 'npm run lint > o 2>&1; npm test >> o 2>&1; tail -4 o', '{ npm run lint; npm test; } > o 2>&1; tail -n 4 o', 'npm run lint > o 2>&1; npm test >> o 2>&1; cat o | tail -4', 'npm run lint > o 2>&1; npm test > o 2>&1; tail -4 o', 'npm run lint > a 2>&1; npm test > b 2>&1; cat a b | tail -4',
     'for d in a b; do (cd $d && npm test); done > o 2>&1; tail -4 o', 'for d in a b; do npm --prefix $d test >> o 2>&1; done; tail -4 o', 'bash -c "npm run lint; npm test" > o 2>&1; tail -4 o', '(npm run lint; npm test) 2>&1 | tee o > /dev/null; tail -4 o', 'npm run lint > "$LOG" 2>&1; npm test >> "$LOG" 2>&1; tail -4 "$LOG"',
-    '(npm run lint; npm test) > o 2>&1; grep -E "fail|Snap" o; tail -4 o', 'OUT=$(npm run lint; npm test); echo "$OUT" | tail -4', 'OUT=$(for d in a b; do npm --prefix $d test; done 2>&1); echo "$OUT" | tail -4',
+    '(npm run lint; npm test) > o 2>&1; grep -E "fail|Snap" o; tail -4 o', '(npm run lint > a 2>&1; npm test > b 2>&1; cat a; cat b) | tail -4', 'if true; then npm run lint; npm test; fi > o 2>&1; tail -4 o', '(echo y | npm run lint; npm test) > o 2>&1; tail -4 o', '(npm run lint | cat | cat; npm test) > o 2>&1; tail -4 o',
+    'OUT=$(npm run lint; npm test); echo "$OUT" | tail -4', 'OUT=$(npm run lint 2>&1); OUT+=$(npm test 2>&1); echo "$OUT" | tail -4', 'OUT=$(npm run lint 2>&1); OUT="$OUT $(npm test 2>&1)"; echo "$OUT" | tail -4', 'A=$(npm run lint 2>&1); B=$(npm test 2>&1); echo "$A $B" | tail -4',
+    'for d in a b; do OUT+=$(npm --prefix $d test 2>&1); done; echo "$OUT" | tail -4', 'OUT=$(for d in a b; do npm --prefix $d test; done 2>&1); echo "$OUT" | tail -4',
   ]) {
     assert.equal(passes([line, jest]), false, line)
-    if (!line.includes('> o 2>&1; npm test > o')) assert.equal(passes([line.replace(/-(?:n )?4/, '-40'), jest]), true, `${line}, with room for all`)
+    if (!/> o 2>&1; npm test > o|^if /.test(line)) assert.equal(passes([line.replace(/-(?:n )?4/, '-40'), jest]), true, `${line}, with room for all`)
   }
   // Each of these is shown by itself.
   for (const line of ['npm run lint > a 2>&1; npm test > b 2>&1; tail -4 a b', 'npm run lint > a 2>&1; tail -4 a; npm test > b 2>&1; tail -4 b', 'npm run lint > o 2>&1; tail -4 o; npm test > o 2>&1; tail -4 o', 'for d in a b; do npm --prefix $d test > o 2>&1; tail -4 o; done',
-    'npm test > o 2>&1; tail -4 o', 'A=$(npm run lint 2>&1); B=$(npm test 2>&1); echo "$A" | tail -4; echo "$B" | tail -4', 'for d in a b; do OUT=$(npm --prefix $d test 2>&1); echo "$OUT" | tail -4; done']) assert.equal(passes([line, jest]), true, line)
+    'npm test > o 2>&1; tail -4 o', 'A=$(npm run lint 2>&1); B=$(npm test 2>&1); echo "$A" | tail -4; echo "$B" | tail -4', 'for d in a b; do OUT=$(npm --prefix $d test 2>&1); echo "$OUT" | tail -4; done',
+    'for d in a b; do (cd $d && npm test) > $d.log 2>&1; tail -4 $d.log; done', 'for d in a b; do { cd $d; npm test; cd ..; } > $d.log 2>&1; tail -4 $d.log; done', 'for d in a b; do npm --prefix $d test > "$(basename $d).log" 2>&1; tail -4 "$(basename $d).log"; done', 'for d in a b; do OUT=$(cd $d && npm test 2>&1); echo "$OUT" | tail -4; done',
+    'for d in a b; do bash -c "cd $d && npm test" > $d.log 2>&1; tail -4 $d.log; done', 'for d in a b; do (echo "== $d"; [ -d $d ] && npm --prefix $d test | cat) > o 2>&1; tail -4 o; done']) assert.equal(passes([line, jest]), true, line)
   assert.equal(passes(['npm test > o 2>&1; tail -4 o', short]), true)
 })
 
@@ -684,9 +688,11 @@ test('a check in the first command of a loop or a branch stands in it, also insi
   assert.equal(passes(['if [ -f a ]; then echo "$(npm run lint 2>&1)"; fi', '']), false)
   // RSpec names each failed example in a row like the next two, and nothing but those.
   const specs = 'for d in a b; do (cd $d && bundle exec rspec 2>&1 | tail -3); done'
-  for (const [end, isPassed] of [['Failed examples:\n\nrspec ./spec/a_spec.rb:3 # adds up', false], ['rspec ./spec/a_spec.rb:3 # adds up\n', false], ["rspec './spec/a_spec.rb[1:2:1]' # adds more\n", false], ['Finished in 0.1 seconds\n5 examples, 0 failures', true]] as const) assert.equal(passes([specs, `${end}\nFinished in 0.1 seconds\n5 examples, 0 failures`]), isPassed, end)
+  for (const [end, isPassed] of [['Failed examples:\n\nrspec ./spec/a_spec.rb:3 # adds up', false], ['rspec ./spec/a_spec.rb:3 # adds up\n', false], ["rspec './spec/a_spec.rb[1:2:1]' # adds more\n", false], ["rspec './spec/my dir/a_spec.rb[1:2]' # adds more\n", false], ['Finished in 0.1 seconds\n5 examples, 0 failures', true]] as const) assert.equal(passes([specs, `${end}\nFinished in 0.1 seconds\n5 examples, 0 failures`]), isPassed, end)
   const cop = 'for d in a b; do echo "$d: $(cd $d && rubocop 2>&1 | tail -1)"; done'
   assert.equal(passes([cop, 'a: 3 files inspected, 1 offense detected\nb: 3 files inspected, no offenses detected']), false)
+  assert.equal(passes([cop, 'a: 3 files inspected, 2 offenses detected, 1 offense corrected\nb: 3 files inspected, no offenses detected']), false)
+  assert.equal(passes([cop, 'a: 3 files inspected, 2 offenses detected, 2 offenses corrected\nb: 3 files inspected, no offenses detected']), true)
   assert.equal(passes([cop, 'a: 3 files inspected, no offenses detected\nb: 3 files inspected, no offenses detected']), true)
 })
 
@@ -749,7 +755,7 @@ test('a long or odd command gets an answer at once', () => {
     const text = head + line.repeat(20_000)
     if (asks(text)) for (const output of ['1', 'a\n'.repeat(19_000)]) quick(text, () => isOpen(text, output))
   }
-  for (const piece of ['if a; then ', 'if a; then b; fi; ', 'for a in b; do ', 'for a in $b; do (continue; ', '(continue;', 'for a in b; do c; done | ', '{ a; ', 'npm test > o; tail o; ', 'npm test > $a; ', 'case a in b) ', '[ a ] && npm test; ', 'bash -c "npm test; a"; ', 'x=$(npm test); echo "$x" | ']) {
+  for (const piece of ['if a; then ', 'if a; then b; fi; ', 'for a in b; do ', 'for a in $b; do (continue; ', '(continue;', 'for a in b; do c; done | ', '{ a; ', 'npm test > o; tail o; ', 'npm test > $a; ', 'x=$(', 'x+=$(npm test); ', '(a) > o; ', '{ a; } > o; ', 'case a in b) ', '[ a ] && npm test; ', 'bash -c "npm test; a"; ', 'x=$(npm test); echo "$x" | ']) {
     asks(piece.repeat(10_000))
     const text = `${piece.repeat(3_000)}npm test | tail`
     quick(text, () => verdictOf(text, '3 passed'))
