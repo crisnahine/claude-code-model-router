@@ -82,8 +82,8 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
-  const canBeMate = isInteractive && truthy(await $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS').catch(() => undefined)) // whose prompts choose no model
-  if (hasLimits(live) || (canBeMate && switches(live).sessionRouting !== 'off')) { // also with the routing off, which /model-router on can turn on
+  const canBeMate = isInteractive && truthy(await $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS').catch(() => undefined)) // whose prompts choose neither model nor effort
+  if (hasLimits(live) || (canBeMate && (switches(live).sessionRouting !== 'off' || switches(live).promptEffort === 'on'))) { // also with the routing off, which /model-router on can turn on
     const read = readStart($, live, canBeMate).catch(() => {})
     if (canBeMate) await read // its first request is held too
   }
