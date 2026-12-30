@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Renews every figure that the pages quote from the newest benchmark round, and from the two on work with agents: counts their records, draws the charts and fills the pages.
+"""Renews every figure that the pages quote from the newest benchmark round, from the two on work with agents and from the one on settings: counts their records, draws the charts and fills the pages.
 
 Run: python3 tools/headline.py            write bench/headline.json, the charts and the pages, then docs/BENCHMARKS.md and the site's questions, which take figures from them
      python3 tools/headline.py --check    change nothing, and fail if a file is out of date, a figure is typed by hand or a sentence no longer holds
@@ -117,6 +117,7 @@ def count(hand: dict) -> dict:
                         **({} if any(won[t].values()) else {"a_run": [mean(r["usd"] for r in by[t][s].values()) for s in SIDES.values()]})} for t in named},
         "fable": count_fable(hand["fable"]),
         "agents": count_agents(hand["agents"]),
+        "settings": count_settings(hand["settings"]),
         "rule_says": re.findall(r"^(?:VERDICT|COST|QUALITY|ALWAYS) +(.+)$", recount.reading(), re.M),
     }
     return json.loads(json.dumps(out), parse_float=lambda x: round(float(x), 6))
@@ -162,6 +163,11 @@ def ran(runs: dict) -> str:
 
 
 # ---------------------------------------------------------------- say
+
+def count_settings(about: dict) -> dict:
+    """What the settings cost in a session at xhigh, against that session as installed, by the round's own recount.py."""
+    return json.loads(subprocess.run([sys.executable, "-B", str((ROOT / about["records"]).with_name("recount.py")), "json"], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+
 
 def less(ratio: float) -> str:
     points = round(100 * (1 - ratio))
@@ -275,6 +281,8 @@ def said(hand: dict, c: dict) -> dict:
         **{f"{name}_{what}": say for name, (mean_, low, high) in c["difference"].items() for what, say in (("apart", apart(mean_)), ("apart_range", apart_range(low, high)))},
         **said_fable(hand["fable"], c["fable"]),
         **said_agents(hand["agents"], c["agents"]),
+        "settings_month": month(hand["settings"]["date"]),
+        **{f"settings_{name}{what}": say for name, a in c["settings"].items() for what, say in (("", less(a["ratio"])), ("_range", spread(a)), ("_times", f"{a['ratio']:.2f} times"), ("_span", f"{a['low']:.2f} to {a['high']:.2f}"))},
     }
     return {name: str(value) for name, value in out.items()}
 

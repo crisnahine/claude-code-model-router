@@ -7,6 +7,7 @@
 ## Unreleased
 
 - A new option, off by default: `prompt_effort`. With it on, an ordinary prompt in a session above medium effort runs at medium, and a hard one at your session's own effort. A level that you choose with `/effort` stays for that session.
+- **A new benchmark says which settings to choose.** [It ran](docs/BENCHMARK_SETTINGS_2026-12.md) `prompt_effort`, `session_routing`, `agent_effort` and `verify_gate`, alone and together, in Opus 5.6 sessions at `xhigh`, over 632 runs. With `prompt_effort` at `on`, conversations cost 25% less, and by the rule the work didn't suffer. No default changes.
 - **The guide now says rightly when a new effort counts.** From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code keeps an effort until something new is said to Claude, such as your next message. So with `session_routing`, a prompt that comes back to your session's model midway, as in plan mode, can stay at the lower effort until then. The guide said that your own came back at once, and that only Opus 4.8 takes a new effort earlier. Every older model does.
 - The tests play this as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
 - **A model you picked is no longer lost when you resume twice.** After `claude --continue` in a conversation that the router had moved to Sonnet, a `/resume` of one where you picked Sonnet yourself ran on Opus.

@@ -137,7 +137,7 @@ Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per tas
 ## What it doesn't do
 
 - **It saves nothing on work that stays on Opus.** In the benchmark the <!--f never-->18<!--/f--> tasks that always stayed there cost <!--f never_more-->1% more<!--/f--> on average.
-- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). But 20 runs of ten tasks are few: it could still fail one in seven, or more.
+- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. At `xhigh`, eight conversations of six prompts cost <!--f settings_talk_always_times-->0.87 times<!--/f--> as much with `always`, [which isn't proven](docs/BENCHMARK_SETTINGS_2026-12.md#conversations). We haven't measured longer ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). But 20 runs of ten tasks are few: it could still fail one in seven, or more.
 - **It can sort wrongly**, and it doesn't check the answers.
 - **A repository's settings can turn it off.** The plugin can't see that, so it can't warn you. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
@@ -160,14 +160,14 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | :- | :- |
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
-| Run ordinary prompts at `medium` in a session at a higher effort | Set `prompt_effort` to `on` ([more](docs/GUIDE.md#medium-effort-for-ordinary-prompts)) |
+| Pay less in a session at `xhigh`, and keep your model | Set `prompt_effort` to `on`. Ordinary prompts then run at `medium`, and conversations cost <!--f settings_talk-->25% less<!--/f--> in [our benchmark](docs/BENCHMARK_SETTINGS_2026-12.md) ([more](docs/GUIDE.md#medium-effort-for-ordinary-prompts)) |
 | See what your agents cost and, with `session_routing` on, which models answered you | `/model-router usage` |
 | Turn all of it off until the next `/clear` or session | `/model-router off` |
 | Leave your own conversations alone | Set `session_routing` to `off`, and keep `prompt_effort` at `off` |
 | Turn all of it off for good | Set `routing_mode` to `off` |
 | Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router`. If you turned it on for single projects, [one more command](docs/GUIDE.md#install-update-and-uninstall) |
 
-The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
+[The benchmark of the settings](docs/BENCHMARK_SETTINGS_2026-12.md#which-settings-to-choose) says which ones to choose for quality, or for cost. The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
 
 ## Check the benchmark yourself
 

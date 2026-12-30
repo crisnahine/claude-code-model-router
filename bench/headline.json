@@ -179,6 +179,7 @@
       "a-lane-for-each-buoy": "Build lanes, so one slow service blocks nobody",
       "review-auto-release": "Review a change that lets lab results out"
     },
+    "settings": {"date": "30 December 2026", "records": "bench/settings/runs.csv"},
     "in_short": {"a-lane-for-each-buoy": "the request to build lanes, in the table below"},
     "elsewhere": {
       "words_from": {"value": 84, "from": "bench/always/tasks: the shortest request"},
@@ -310,7 +311,24 @@
     "agents_opus_times": "0.87 times",
     "agents_opus_span": "0.77 to 0.98",
     "agents_opus_solved": "21",
-    "agents_opus_plain_solved": "21"
+    "agents_opus_plain_solved": "21",
+    "settings_month": "December 2026",
+    "settings_talk": "25% less",
+    "settings_talk_range": "9% to 38%",
+    "settings_talk_times": "0.75 times",
+    "settings_talk_span": "0.62 to 0.91",
+    "settings_talk_always": "13% less",
+    "settings_talk_always_range": "12% more to 32% less",
+    "settings_talk_always_times": "0.87 times",
+    "settings_talk_always_span": "0.68 to 1.12",
+    "settings_task": "23% less",
+    "settings_task_range": "16% to 29%",
+    "settings_task_times": "0.77 times",
+    "settings_task_span": "0.71 to 0.84",
+    "settings_medium": "40% less",
+    "settings_medium_range": "36% to 44%",
+    "settings_medium_times": "0.60 times",
+    "settings_medium_span": "0.56 to 0.64"
   },
   "counted": {
     "tasks": 48,
@@ -462,6 +480,12 @@
       "fable": {"word": "costs less", "ratio": 0.499932, "low": 0.439935, "high": 0.568111},
       "opus": {"word": "no proven difference", "ratio": 0.872678, "low": 0.773932, "high": 0.984023},
       "cross": {"word": "no proven difference", "ratio": 1.073967, "low": 0.960772, "high": 1.200497}
+    },
+    "settings": {
+      "talk": {"ratio": 0.749957, "low": 0.618293, "high": 0.909659},
+      "talk_always": {"ratio": 0.872267, "low": 0.678177, "high": 1.121904},
+      "task": {"ratio": 0.770946, "low": 0.710055, "high": 0.837059},
+      "medium": {"ratio": 0.598008, "low": 0.555887, "high": 0.643321}
     },
     "rule_says": [
       "SHOWN: router against opus-medium: solves as often, costs less.",

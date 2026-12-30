@@ -39,10 +39,11 @@ What each file does:
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
 | `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it, or `pending`. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
-| `headline.json` | Every figure of the newest round of single requests, and of the two on work with agents, that a page quotes ([Renewing the figures](#renewing-the-figures)). |
+| `headline.json` | Every figure of the newest round of single requests, of the two on work with agents and of the one on settings, that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | Made by a round, none here now: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 | `always/` | [The round at `always`](#the-round-at-always) on Opus 5.6, the newest of single requests: its rule, records, scripts and tasks. |
+| `settings/` | [The round on settings](#the-round-on-settings), on Opus 5.6 at `xhigh`: its four rules and records. |
 | `everyday/` | [The everyday round](#the-everyday-round) on Opus 5.6, the one before: its rule, records, scripts and tasks. |
 | `climb/` | [The two hardest tasks of that round](#the-two-hardest-tasks) on stronger settings: its rule and records. |
 | `fable/` | [The round in a Fable session](#the-round-in-a-fable-session), on Fable 5.2: its rule, records and scripts. |
@@ -405,6 +406,19 @@ A new round is a new study. Run `export REAL_OUT=<a new folder>` before both com
 - `fake.py`: take the model from that variable, and expect `always`.
 - `read.py` and `RULES.md`: "at auto" to "at always".
 - `sim.py`: in `WORSE`, five and seven tasks in place of three and four. [Its two rows name too much](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#how-to-check-it). Then put its tables into `RULES.md`.
+
+## The round on settings
+
+`settings/` holds the round of [docs/BENCHMARK_SETTINGS_2026-12.md](../docs/BENCHMARK_SETTINGS_2026-12.md): `prompt_effort`, `session_routing`, `agent_effort` and `verify_gate`, alone and together, in Opus 5.6 sessions at `xhigh`. It has four parts, each with a rule of its own.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES-tasks.md`, `RULES-conversations.md`, `RULES-quality.md`, `RULES-agents.md` | The rules, word for word as each was fixed before the first paid run of its part. |
+| `runs.csv` | One line for each run, also for one set aside. `arm` is the setting: `today` for all as installed, `effort` for `prompt_effort: on`, `routing` for `session_routing: always`. `solved` is what the task's check said. `solved_either` is 1 also where the run is right by the second fair reading of the task's page. `ran_on` has the model and effort of the main conversation. `rules_hash` is the hash of the rule that the run was made under. |
+| `prompts.csv` | One line for each prompt of the conversations. |
+| `recount.py` | Reads both files by the rules and prints every table of the page. No paid call. |
+
+`solved_either` comes from what the runs left, graded again after the round. The scripts of the round aren't here, and neither are 11 of its 91 tasks.
 
 ## The two hardest tasks
 

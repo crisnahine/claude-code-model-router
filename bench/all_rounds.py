@@ -23,6 +23,10 @@ def header() -> str:
         "[Read this before you quote it](" + fable + "#before-you-quote-this).", "",
         "| What was compared | Verdict | Cost | Solved |",
         "| :- | :- | :- | :- |",
+        "| [The settings, 30 December 2026](BENCHMARK_SETTINGS_2026-12.md): `prompt_effort` at `on` against `off`, in conversations of six prompts in an Opus 5.6 session at `xhigh` | "
+        f"**Better**, by a rule fixed first | **{s['settings_talk']}** per conversation (98.3% range {s['settings_talk_range']}) | 48 of 48 prompts, against 48 |",
+        f"| The same round: `session_routing` at `always` against `auto`, in these conversations | Undecided | {s['settings_talk_always']} per conversation, not proven | 48 of 48, against 48 |",
+        "| The same round: `prompt_effort` at `on`, on 14 tasks that look ordinary and need care | Quality holds, by a rule fixed first | 28% less per task | 111 of 112 by either fair reading of two tasks, against 112. As the checks were: 107, against 104 |",
         f"| [{s['opus']}, {s['date']}]({newest}): {s['tasks']} requests in an {s['opus']} session, with the option at {s['setting']} and without the plugin | "
         f"**Won**, by a rule fixed first | **{s['saved']}** per task, {s['saved_all']} in all | {s['solved']}, against {s['solved_opus']} |",
         f"| The same round: plain {s['sonnet']} against {s['opus']}, both without the plugin | Would have won too | {s['sonnet_saved']} per task, "
