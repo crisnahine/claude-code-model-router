@@ -147,7 +147,7 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   began?: unknown // the effort that Claude Code gave its first request
   from?: string | undefined // `sortedTo` as it began
   isPicked?: boolean // the person chose the session's effort
-  names?: Promise<string | null> // the level that Sonnet names for its prompt, in an Opus session
+  names?: Promise<string | null | undefined> // the level that Sonnet names for its prompt, in an Opus session, undefined where nothing was asked
   level?: string | null // the one that its prompt was sorted to, null for the session's own effort
   isJoined?: boolean // the person typed a message over it, which nothing sorts
   isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer

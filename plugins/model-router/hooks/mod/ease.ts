@@ -97,26 +97,29 @@ async function hasUltra($: EngineInterface, asks = ''): Promise<boolean> {
 /** Whether the turn goes on as it came: something else chose its effort, or a message was typed over it, which nothing sorts. */
 const isLeft = ({ chosen, isNamed, isPicked, isKept, isJoined }: Turn): boolean => chosen !== 'no' || [isNamed, isPicked, isKept, isJoined].some(Boolean)
 /** What each level comes to for the request that is to go out as `to`, null where it keeps the effort it has. */
-async function openTo($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, to: Runs): Promise<string[] | null> {
-  if (isLeft(turn) || e.effort !== turn.began || !isEffort(to.effort)) return null
+async function openTo($: EngineInterface, live: Live, turn: Turn, e: Runs, to: Runs): Promise<string[] | null> {
+  if (isLeft(turn) || (turn.began !== undefined && e.effort !== turn.began) || !isEffort(to.effort)) return null
   if (live.pick?.model === e.model && live.pick.effort !== e.effort) return null // changed since the last prompt that no command began
   const { setup } = await look($, live)
   if (turn.isPicked === undefined) {
     const rows = await $.session.messages({ last: ROWS })
     if (!Array.isArray(rows)) return null // another mod keeps them
-    turn.isPicked = isTheirs(live, setup, rows, homeOf(live, setup, e))
-    if (turn.isPicked) noteTheirs(live)
+    const isPicked = isTheirs(live, setup, rows, homeOf(live, setup, e))
+    if (turn.began === undefined) { if (isPicked) return null } // its effort is an estimate
+    else if (turn.isPicked = isPicked) noteTheirs(live)
   }
   return turn.isPicked || unordinary(setup) || await heldFor($, live, setup, to) ? null : levelsOf(live, setup, to.model, to.effort)
 }
 
-/** Has Sonnet name the level of the turn's prompt, in an Opus session where that can change something. */
-async function nameLevel($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, signal: AbortSignal): Promise<string | null> {
+/** Has Sonnet name the level of the turn's prompt, in an Opus session where that can change something, and else gives undefined. `e` is its first request, null before that goes out. */
+async function nameLevel($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput | null, signal: AbortSignal): Promise<string | null | undefined> {
   await wake($, live)
   const { setup } = await look($, live)
-  if (!turn.asks || !isOpus(setup)) return null
-  const levels = await openTo($, live, turn, e, homeOf(live, setup, e)) // it can go there from the one that a resume put the session on
-  if (!levels || isOne(levels) || await hasUltra($, turn.asks)) return null
+  if (!turn.asks || !isOpus(setup)) return undefined
+  const { sessionModel: own } = setup.input
+  const home = e ? homeOf(live, setup, e) : { model: own!, effort: ownEffort(live, setup, own!) } // it can go there from the one that a resume put the session on
+  const levels = await openTo($, live, turn, e ?? home, home)
+  if (!levels || isOne(levels) || await hasUltra($, turn.asks)) return undefined
   const read = await $.session.messages()
   const last = await lastAnswer($, Array.isArray(read) ? read : [])
   if (live.turn !== turn) return null // it is over
@@ -126,6 +129,20 @@ async function nameLevel($: EngineInterface, live: Live, turn: Turn, e: TurnStep
   $.ui.log(`Model Router: the effort of the prompt was chosen as ${level ?? `none (${why})`} in ${Date.now() - began} ms`, { to: 'debug' })
   if (live.turn === turn && !isLeft(turn)) live.sortedTo = level ?? undefined
   return level
+}
+
+/** The turn's prompt is about to be sorted, and what the one before it was sorted to counts for the question alone. */
+function begins(live: Live): void {
+  [live.turn.from, live.sortedTo] = [live.sortedTo, undefined]
+}
+
+/** The same ahead of the first request, where Claude Code asks for a line that names the model: session_routing sorts the prompt for that, and the request waits for it (measured on
+ *  2.1.358). Where the estimate of what that request comes with leaves nothing to ask, the request itself asks. */
+export function nameAhead($: EngineInterface, live: Live, signal: AbortSignal): void {
+  const { turn } = live
+  if (!isOn(live) || !isPersons(live) || switches(live).sessionRouting === 'off' || !turn.asks || turn.isOver || turn.began !== undefined || turn.names || live.isAsked) return
+  begins(live)
+  turn.names = nameLevel($, live, turn, null, signal).catch(() => undefined)
 }
 
 /** The effort of the request that is to go out as `to`, null for the one it has. */
@@ -156,10 +173,12 @@ async function tellRaise($: EngineInterface, live: Live, turn: Turn, effort: str
 export function eased($: EngineInterface, live: Live, e: TurnStepInput, next: Sends): Sends {
   const { turn } = live
   const isFirst = turn.began === undefined && turn.asks !== undefined
-  if (isFirst) [turn.from, live.sortedTo] = [live.sortedTo, undefined]
+  const { names } = turn
+  if (isFirst && !names) begins(live)
   if (!isOn(live) || !isPersons(live)) return next
   turn.began ??= e.effort
-  if (isFirst) turn.names = nameLevel($, live, turn, e, next.signal).catch(() => null) // at once, so that nothing waits for two answers
+  const asks = (): Promise<string | null | undefined> => nameLevel($, live, turn, e, next.signal)
+  if (isFirst) turn.names = (names ? names.then(level => (level === undefined ? asks() : level)) : asks()).catch(() => null) // at once, so that nothing waits for two answers
   const sends = async function* (to: TurnStepInput): AsyncGenerator<any, TurnStepResult, unknown> {
     const effort = await levelFor($, live, turn, e, to, next.signal).catch(() => null)
     if (effort && above(effort, String(to.effort))) await tellRaise($, live, turn, effort, String(to.effort)).catch(() => {})

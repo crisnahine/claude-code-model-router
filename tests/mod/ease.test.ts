@@ -162,6 +162,44 @@ test('both questions go out at once, so a prompt waits no longer than for the sl
   assert.deepEqual(await low.goes(), ['sonnet', 'medium'])
 })
 
+test('where Claude Code asks for the line under a commit before the first request, and the prompt is sorted for that, the question on the effort goes out then too', async () => {
+  // It asks so before each request where that line isn't off, and waits for the answer (measured on 2.1.358).
+  const signs = (s: Awaited<ReturnType<typeof talk>>) => s.fire('attribution.text', { kind: 'commit' }, async () => ({ text: 'Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>' }))
+  const asks = async (text: string, { effort = 'medium', ...how }: Dict = {}, before: (s: Awaited<ReturnType<typeof talk>>) => unknown = () => {}) => {
+    let open = 0, most = 0
+    const s: Awaited<ReturnType<typeof talk>> = await talk({ options: always, effort, ...how, sorts: async (e: Dict) => { most = Math.max(most, ++open); await new Promise(done => setTimeout(done, 20)); open--; return answers(onEffort(e) ? 'high' : 'opus') } })
+    await before(s)
+    await s.begins(text)
+    await signs(s)
+    const [, level] = await s.goes()
+    await signs(s)
+    return [level, most, s.asked.filter(onEffort).length, await s.goes({ index: 1 }).then(([, level]) => level)]
+  }
+  for (const effort of ['medium', 'xhigh']) assert.deepEqual(await asks('mend it', { effort }), ['high', 2, 1, 'high'])
+  // One that Sonnet names no level for is asked about once.
+  const failing = await talk({ options: always, sorts: async () => ({ isAnswered: false, reason: 'aborted' }) })
+  await failing.begins('mend it'); await signs(failing)
+  assert.deepEqual([(await failing.goes())[1], failing.asked.filter(onEffort).length], ['xhigh', 1])
+  // What the request comes with is a guess by then: where that leaves nothing to choose, it is asked about once the request tells.
+  const guess = await talk({ options: always, isInteractive: false, effort: 'medium', settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'medium' } } } }, sorts: async (e: Dict) => answers(onEffort(e) ? 'high' : 'opus') })
+  guess.engine.effort = 'xhigh'
+  await guess.begins('mend it'); await signs(guess)
+  assert.equal(guess.asked.filter(onEffort).length, 0)
+  assert.deepEqual([(await guess.goes())[1], guess.asked.filter(onEffort).length], ['high', 1])
+  // Nothing is asked where the prompt keeps its effort, nor ahead where no prompt is sorted.
+  for (const [text, how, before] of [['mend it ultrathink', {}, () => {}], ['mend it', { options: { ...always, prompt_effort: 'off' } }, () => {}], ['mend it', { isInteractive: false }, () => {}], ['mend it', {}, (s: Awaited<ReturnType<typeof talk>>) => s.types('medium')]] as const) assert.deepEqual(await asks(text, how, before), ['medium', 1, 0, 'medium'], text)
+  assert.deepEqual(await asks('mend it', { options: on }), ['high', 1, 1, 'high'])
+  // The level before stands in the question, and an agent's report asks nothing.
+  const s = await talk({ options: always })
+  await s.says('opus high: mend it')
+  await s.begins('opus medium: go on'); await signs(s)
+  assert.equal((await s.goes())[1], 'medium')
+  assert.match(s.asked.filter(onEffort).at(-1)!.system, /its work was high\./)
+  await s.ends()
+  await s.begins('<task-notification>done</task-notification>', { kind: 'task-notification' }); await signs(s)
+  assert.deepEqual([(await s.goes())[1], s.asked.filter(onEffort).length], ['medium', 2])
+})
+
 test('on another model the option only lowers, and with it off nothing changes', async () => {
   for (const effort of ['low', 'medium', 'high']) {
     const s = await talk({ model: SONNET, effort })

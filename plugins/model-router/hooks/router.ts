@@ -9,7 +9,7 @@ import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
-import { eased, keepTheirs } from './mod/ease'
+import { eased, keepTheirs, nameAhead } from './mod/ease'
 import { noteChange, noteFlag, noteLogo } from './mod/effort'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
@@ -183,8 +183,14 @@ export const register: Register = (on, options) => {
 
   on('prompt.attachment', { type: ['instructions', 'skill_listing'] }, ($, e, next) => attached($, live, e, next)).catch(passed)
 
-  on('attribution.text', ($, e, next) => signed($, live, desk, e, next)).catch(passed)
-  on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => told($, live, desk, e, next)).catch(passed)
+  on('attribution.text', ($, e, next) => {
+    nameAhead($, live, next.signal)
+    return signed($, live, desk, e, next)
+  }).catch(passed)
+  on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => {
+    nameAhead($, live, next.signal)
+    return told($, live, desk, e, next)
+  }).catch(passed)
   on('prompt.attachment', { type: 'agent_listing_delta' }, ($, e, next) => listed($, live, e, next)).catch(passed)
 
   on('tool.call', ($, e, next) => toolCall($, live, e, next)).catch(passed)
