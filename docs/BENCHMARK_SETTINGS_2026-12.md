@@ -13,7 +13,7 @@
 | `agent_effort` | `medium`, `high`, `session` | `session` cost more on average. That `medium` costs less isn't proven | `high` |
 | `verify_gate` | `true`, `false` | `false` saved nothing that we could see | `true` |
 
-**The cheapest way is still a session at `medium`.** Without the plugin a task cost 40% less there than at `xhigh`, and 46 of 48 were solved. If you don't need `xhigh`, [set `medium`](https://code.claude.com/docs/en/model-config#set-the-effort-level) and leave these options alone.
+**A session at `medium` costs less than one at `xhigh` with `prompt_effort`.** On the single tasks it cost 40% less than `xhigh`, with no plugin at all. It solved 46 of 48, or 47 by [the second fair reading](#quality) of one task, against 47 at `xhigh`. So if you don't need `xhigh`, [set `medium`](https://code.claude.com/docs/en/model-config#set-the-effort-level) and leave these options alone. Conversations at `medium` weren't measured.
 
 ## Which settings to choose
 
@@ -42,7 +42,9 @@ For a session at `xhigh` on Opus 5.6. `max_tier`, `min_tier`, `routing_mode` and
 
 In the tables, `off` means `prompt_effort: off` and `session_routing: auto`. As `auto` does nothing at `xhigh`, every prompt ran on Opus 5.6 at `xhigh` there.
 
-Each part had a rule that was fixed before its first paid run, and nothing by setting was read before a part was whole. "Better" and "Holds" are the words of those rules, which [stand beside the records](../bench/settings).
+Each part had a rule that was fixed before its first paid run, and nothing by setting was read before a part was whole. [The rules](../bench/settings) stand beside the records. Where a table here says "Better", they say "beats today". "Worse" and "No gain" mean that the value of today stays.
+
+**How to read "0.77 times (0.71 to 0.84)":** the setting cost 0.77 times as much as `off`, as the geometric mean over the tasks or conversations. The range behind it is wider where a part compares more settings. It is of 97.5% for the two settings on the 48 tasks and for `agent_effort`, of 98.3% for conversations, and of 95% for all else.
 
 ## 48 mixed tasks
 
@@ -56,8 +58,8 @@ One request in each session, 24 easy tasks, 16 medium and 8 hard, each once in e
 | No plugin, at `medium` | 46 of 48 | $35.70 | 0.60 times (0.56 to 0.64) | 2.4 min | - |
 
 - **Where the saving comes from:** 34 of the 48 prompts ran at `medium` with `prompt_effort`. Easy tasks save the most, and on hard ones no saving is proven.
-- **The bill falls by less than a task does.** All 48 together cost 15% less with `prompt_effort`, since the dear tasks stay at `xhigh`.
-- **`session_routing: always` cost 51% less a task,** since it sends ordinary prompts to Sonnet. [The part on quality](#quality) says what speaks against it.
+- **The bill falls by less than a task does.** All 48 together cost 15% less with `prompt_effort` and 31% less with `always`, since the dear tasks stay at `xhigh`.
+- **`session_routing: always` cost 51% less a task,** since it sends ordinary prompts to Sonnet. That is the lowest cost for a task here, 0.82 times that of plain `medium` (0.67 to 0.99). By the rule of this part alone it would be the best setting. [The part on quality](#quality) says what speaks against it.
 
 | Tasks | How many | `prompt_effort: on` | `session_routing: always` |
 | :- | -: | :- | :- |
@@ -105,7 +107,7 @@ This part looks for harm. It has 14 tasks whose prompts read as ordinary and tha
 | `prompt_effort: on` | 111 of 112 | -0.9 (-2.8 to +1.0) | 0.72 times (0.65 to 0.80) | 2.8 min | **Holds** |
 | `session_routing: always` | 104 of 112 | -7.1 (-15.0 to +0.7) | 0.49 times (0.39 to 0.61) | 2.6 min | Undecided |
 
-**These are the figures by either fair reading.** Two tasks had a page that can be read in two ways, and a check that took one of them. We saw that after the runs, graded what they had left again, and took both readings in every setting. As the checks were, it looks like this:
+**These are the figures by either fair reading.** Two tasks had a page that can be read in two ways, and a check that took one of them. We saw that only after the runs, though one run of a trial had failed there before. Then we graded what the runs had left again, and took both readings in every setting. As the checks were, it looks like this:
 
 | Setting | Solved | In 100 runs, against `off` | A task, against `off` | Middle time | Verdict |
 | :- | -: | :- | :- | -: | :- |
@@ -116,7 +118,7 @@ This part looks for harm. It has 14 tasks whose prompts read as ordinary and tha
 - `night-show-ends-at-two` says that the title is "the one of the lower track number". It doesn't say whether that track has to have been played. At `xhigh` all 8 runs took the other reading and failed for it.
 - `rack-book-double-arm` says that `undo` takes back "the last command that changed the book". It doesn't say whether a move to the same place is one.
 
-**So no setting here solves more than `off`.** `prompt_effort` failed one run that is a real mistake: in `labels-from-recipes` it tested a limit on each part of the water before it had added them up. `always` failed 8, half of them in `statuses-that-lead-to-a-refund`. One can argue about that check too. With all runs of that task taken as solved, `always` solves 108 of 112, and by the rule its work then suffers: 3.6 in 100 fewer (0.2 to 7.0 fewer).
+**So no setting here solves more than `off`.** `prompt_effort` failed one run that is a real mistake: in `labels-from-recipes` it tested a limit on each part of the water before it had added them up. `always` failed 8, half of them in `statuses-that-lead-to-a-refund`. One can argue about that check too: it is right by the code as it runs, but an older record could still have one of the statuses. With all runs of that task taken as solved, `always` solves 108 of 112, and by the rule its work then suffers: 3.6 in 100 fewer (0.2 to 7.0 fewer).
 
 | Task, 8 runs each | `off` | `prompt_effort: on` | `session_routing: always` |
 | :- | -: | -: | -: |
@@ -135,6 +137,8 @@ This part looks for harm. It has 14 tasks whose prompts read as ordinary and tha
 | `the-bill-for-the-cranes` | 8 | 8 | 8 |
 | `the-final-table` | 8 | 8 | 8 |
 
+**Not every run was a test of the setting.** `prompt_effort` lowered 87 of its 112 runs, and 1 of those failed. `always` sent 86 of its 112 to Sonnet, and 7 of those failed. `perf-nlogn-rewrite` stayed at `xhigh` in every run, so it can show no harm. The 142 prompts named at the top are those that `prompt_effort` alone lowered in the first three parts, and come from 52 tasks.
+
 Of 22 new prompts that we had written to look ordinary and be hard, the sorter kept 16 at `xhigh`. The other 6 are in this part, with 8 older tasks.
 
 ## Agents
@@ -149,17 +153,18 @@ Of 22 new prompts that we had written to look ordinary and be hard, the sorter k
 | `verify_gate` | `true` | 18 of 18 | $1.38 | - | The default |
 | `verify_gate` | `false` | 18 of 18 | $1.38 | 0.99 times (0.86 to 1.14) | No gain |
 
-- **`agent_effort` stays at `high`.** `medium` may cost a little less, but that isn't proven. `session`, which is `xhigh` here, cost more on average and solved no more.
+- **`agent_effort` stays at `high`.** `medium` may cost a little less, but that isn't proven. `session`, which is `xhigh` here, cost more on average and solved no more. The rule calls that a loss, though the range reaches below 1.
+- **About half of the agents ran on Sonnet,** at its own effort, 30 of some 63 for each value. `agent_effort` changes only those on your session's model.
 - **`verify_gate` stays at `true`.** Turning it off saved nothing that we could see. It asked for a check in 3 of 18 runs.
 - Every run was solved, so this part says nothing about quality.
 
 ## Before you quote this
 
 - **One model and one effort.** All sessions ran on Opus 5.6 at `xhigh`, by `claude -p` in a sandbox, on Claude Code 2.1.358. Sessions at `high` or `max`, on Fable or on Sonnet weren't measured, and neither was a session at a terminal.
-- **A small loss can hide.** The part on quality can't show a loss of 5 in 100 or less. Nor does it say how often your own prompts are like these.
+- **A small loss can hide.** The part on quality can't show a loss of 5 or 10 in 100. With `always`, the measured 7 in 100 isn't proven either. Nor does it say how often your own prompts are like these.
 - **One run a task** in the first two parts and in the last. Nearly everything was solved there, so they tell of cost and hardly of quality.
 - **The set of the lowest cost never ran as a whole.** `agent_effort: medium` was measured apart from the other two.
-- **5 runs were cut off** when the first part met its price limit, and ran again. With each at the higher of its two prices no figure changes.
+- **5 runs were cut off** when the first part met its price limit, and ran again. With each at the higher of its two prices no ratio changes, and a sum by a few cents.
 - **We measured our own plugin, and Claude wrote the tasks.** The rules weren't public before the runs.
 
 ## Every task
@@ -223,4 +228,4 @@ Dollars for one run. An S stands where the prompt ran on Sonnet at `medium`, and
 python3 bench/settings/recount.py
 ```
 
-It reads all 632 runs again by the four rules and prints each table on this page. It makes no paid call. [The folder](../bench/settings) has the rules word for word and a line for each run. The build that ran is commit `97bef94d`. Of the 91 tasks, 80 are in this repository. The other 11 and the scripts of the round aren't, so it can't be run again from here as it was.
+It reads all 632 runs again by the four rules and prints each table on this page. It makes no paid call. Three counts come from logs that aren't published: the 16 of 22 prompts, the 3 of 18 asks for a check, and the agents on Sonnet. [The folder](../bench/settings) has the rules word for word and a line for each run. The build that ran is commit `97bef94d`. Of the 91 tasks, 80 are in this repository. The other 11 and the scripts of the round aren't, so it can't be run again from here as it was.

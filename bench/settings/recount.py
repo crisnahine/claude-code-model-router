@@ -128,7 +128,8 @@ def of_agents(rows: list) -> None:
     for value in ("high", "medium", "session"):
         some = mine(tasks, value)
         x = times(cost(some), cost(high), .975) if value != "high" else None
-        verdict = "The default" if not x else "Better" if x[2] < 1 and solved(some) >= solved(high) - 1 else "Worse" if x[0] >= 1 and solved(some) <= solved(high) else "Undecided"
+        more = solved(some) - solved(high)
+        verdict = "The default" if not x else "Better" if x[2] < 1 and more >= -1 or more >= 4 and all(solved([r for r in some if r["kind"] == k]) >= solved([r for r in high if r["kind"] == k]) for k in {r["kind"] for r in high}) else "Worse" if more <= -3 or x[0] >= 1 and more < 4 else "Undecided"
         print(f"| `agent_effort` | `{value}` | {solved(some)} of {len(some)} | ${mean(r['usd'] for r in some):.2f} | {said(x) if x else '-'} | {verdict} |")
     on, off = mine(code, "gate"), mine(code, "nogate")
     for value, some in (("true", on), ("false", off)):
@@ -149,8 +150,8 @@ def main() -> None:
     of_conversations(part("conversations"), prompts)
     of_quality(part("quality"))
     of_agents(part("agents"))
-    lowered = [r["solved_either"] for r in counts if r["arm"] == "effort" and r["ran_on"] == "opus-medium"] + [p["solved"] for p in prompts if p["arm"] == "effort" and p["ran_on"] == "opus-medium"]
-    print(f"\nOf {len(lowered)} prompts that `prompt_effort` alone lowered, {lowered.count('0')} left a real mistake")
+    lowered = [(r["task"], r["solved_either"]) for r in counts if r["arm"] == "effort" and r["ran_on"] == "opus-medium"] + [(p["task"], p["solved"]) for p in prompts if p["arm"] == "effort" and p["ran_on"] == "opus-medium"]
+    print(f"\nOf {len(lowered)} prompts, from {len({task for task, _ in lowered})} tasks, that `prompt_effort` alone lowered, {[ok for _, ok in lowered].count('0')} left a real mistake")
     print(f"\n## sums\n\nThe {len(counts)} runs that count cost ${sum(r['usd'] for r in counts):.0f} at list price")
     print(f"{len(aside)} runs were set aside, for ${sum(r['usd'] for r in aside):.2f}: " + ", ".join(f"`{r['task']}` {r['arm']}" for r in aside))
 

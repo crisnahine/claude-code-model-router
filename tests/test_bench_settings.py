@@ -23,6 +23,8 @@ class SettingsRound(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.said = subprocess.run([sys.executable, "-B", str(ROUND / "recount.py")], capture_output=True, text=True, encoding="utf-8", check=True).stdout
+        with open(ROUND / "runs.csv", newline="", encoding="utf-8") as f:
+            cls.rows = list(csv.DictReader(f))
         cls.page = (ROOT / "docs" / PAGE).read_text(encoding="utf-8")
 
     def cost(self, part: str, setting: str) -> list:
@@ -39,21 +41,26 @@ class SettingsRound(unittest.TestCase):
         less = lambda x: f"{round(100 * (1 - x))}%"  # noqa: E731
         talk, talks_low, talks_high = self.cost("conversations", "`prompt_effort: on`")
         task, low, high = self.cost("tasks", "`prompt_effort: on`")
+        self.assertIn("`session_routing: always` against no plugin at `medium`: 0.82 times (0.67 to 0.99)", self.said)
         medium, always = self.cost("tasks", "No plugin, at `medium`")[0], self.cost("tasks", "`session_routing: always`")[0]
         both, routing = self.cost("conversations", "Both")[0], self.cost("conversations", "`session_routing: always`")
         page = " ".join(self.page.split())
-        for words in (f"`on` cost {less(talk)} less in conversations and {less(task)} less on single tasks", f"`always` cost {less(always)} less on single tasks", f"a task cost {less(medium)} less there than at `xhigh`, and 46 of 48 were solved",
+        for words in (f"`on` cost {less(talk)} less in conversations and {less(task)} less on single tasks", f"`always` cost {less(always)} less on single tasks", f"On the single tasks it cost {less(medium)} less than `xhigh`", "0.82 times that of plain `medium` (0.67 to 0.99)",
                       f"The first two together: {less(both)} less in conversations"):
             self.assertIn(words, page)
         for name, words in (("docs/GUIDE.md", f"a conversation of six prompts cost {less(talk)} less (98.3% range {less(talks_high)} to {less(talks_low)})"), ("docs/GUIDE.md", f"a task cost {less(task)} less (97.5% range {less(high)} to {less(low)})"),
-                            ("docs/GUIDE.md", f"a task cost {less(medium)} less there than at `xhigh`, and 46 of 48 were solved"), ("docs/GUIDE.md", "they cost {:.2f} times as much, but that isn't proven (98.3% range {:.2f} to {:.2f})".format(*routing)),
+                            ("docs/GUIDE.md", f"a task cost {less(medium)} less there than at `xhigh`, and about as many were solved (46 or 47 of 48,"), ("docs/GUIDE.md", "they cost {:.2f} times as much, but that isn't proven (98.3% range {:.2f} to {:.2f})".format(*routing)),
                             ("docs/STRATEGY.md", f"Conversations cost {less(talk)} less"), ("README.md", f"conversations cost {less(talk)} less in [our benchmark](docs/{PAGE})"), ("README.md", f"cost {routing[0]:.2f} times as much with `always`, [which isn't proven](docs/{PAGE}#conversations)"),
                             ("docs/FAQ.md", f"conversations cost {less(talk)} less in [our benchmark]({PAGE})"), ("site/llms.txt", f"cost {less(talk)} less in conversations of six prompts (98.3% range {less(talks_high)} to {less(talks_low)}) and {less(task)} less per task on 48 single requests"),
                             ("docs/BENCHMARKS.md", f"**{less(talk)} less** per conversation (98.3% range {less(talks_high)} to {less(talks_low)})")):
             self.assertIn(words, plain(name), name)
 
     def test_the_sentences_on_quality_say_what_the_records_do(self):
-        lowered, left = re.search(r"^Of (\d+) prompts that `prompt_effort` alone lowered, (\d+) left a real mistake$", self.said, re.M).groups()
+        lowered, tasks, left = re.search(r"^Of (\d+) prompts, from (\d+) tasks, that `prompt_effort` alone lowered, (\d+) left a real mistake$", self.said, re.M).groups()
+        self.assertIn(f"The {lowered} prompts named at the top are those that `prompt_effort` alone lowered in the first three parts, and come from {tasks} tasks.", self.page)
+        ran = [(r["arm"], r["solved_either"]) for r in self.rows if r["part"] == "quality" and not r["aside"] and r["ran_on"] != "opus-xhigh"]
+        for arm, words in (("effort", "`prompt_effort` lowered {} of its 112 runs, and {} of those failed."), ("routing", "`always` sent {} of its 112 to Sonnet, and {} of those failed.")):
+            self.assertIn(words.format(sum(a == arm for a, _ in ran), ran.count((arm, "0"))), self.page)
         self.assertEqual(self.page.count(f"Of {lowered} prompts that it lowered, {left} left a real mistake"), 1)
         self.assertIn(f"Of {lowered} prompts that it lowered there, {left} left one.", plain("docs/GUIDE.md"))
         fair, checks = self.said.split("### either reading\n", 1)[1].split("### as the checks were\n", 1)

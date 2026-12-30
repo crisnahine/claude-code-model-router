@@ -414,7 +414,7 @@ A new round is a new study. Run `export REAL_OUT=<a new folder>` before both com
 | File | What it is |
 | :-- | :-- |
 | `RULES-tasks.md`, `RULES-conversations.md`, `RULES-quality.md`, `RULES-agents.md` | The rules, word for word as each was fixed before the first paid run of its part. |
-| `runs.csv` | One line for each run, also for one set aside. `arm` is the setting: `today` for all as installed, `effort` for `prompt_effort: on`, `routing` for `session_routing: always`. `solved` is what the task's check said. `solved_either` is 1 also where the run is right by the second fair reading of the task's page. `ran_on` has the model and effort of the main conversation. `rules_hash` is the hash of the rule that the run was made under. |
+| `runs.csv` | One line for each run, also for one set aside. `arm` is the setting: `today` for all as installed, `effort` for `prompt_effort: on`, `routing` for `session_routing: always`. `solved` is what the task's check said. `solved_either` is 1 also where the run is right by the second fair reading of the task's page. `ran_on` has the model and effort of the main conversation. `rules_hash` names the rule that the run was made under: the first 16 digits of the SHA-256 of `RULES.md`, a zero byte, the rule's file and a zero byte. |
 | `prompts.csv` | One line for each prompt of the conversations. |
 | `recount.py` | Reads both files by the rules and prints every table of the page. No paid call. |
 
