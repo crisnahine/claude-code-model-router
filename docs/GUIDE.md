@@ -550,7 +550,7 @@ A line tells you when the conversation runs on another model than your session's
 
 ### Effort for each prompt
 
-**This is on by default.** With it Sonnet chooses how much effort each prompt of yours gets, so that you don't have to think about it. To keep every prompt at your session's effort, set `prompt_effort` to `off` in [`/config`](#configuration). In an Opus session each prompt you type then runs at `medium`, `high` or `xhigh`, by the work it asks for and whatever level the session has. Only a session at `max` keeps that for the hardest ones. The option never chooses `low`, and it changes no model. Your prompt cache stays. Only a gateway that refuses an effort in a message can cost you one, once (see below).
+**This is on by default.** With it Sonnet chooses how much effort each prompt of yours gets, so that you don't have to think about it. To keep every prompt at your session's effort, set `prompt_effort` to `off` in [`/config`](#configuration). In an Opus session each prompt you type then runs at `medium`, `high` or `xhigh`, by the work it asks for and whatever level the session has. Only a session at `max` keeps that for the hardest ones. The option never chooses `low`, and it changes no model. A line tells you the first time that a prompt gets more effort than your session has. Your prompt cache stays. Only a gateway that refuses an effort in a message can cost you one, once (see below).
 
 | Level | The work it is for |
 | :- | :- |

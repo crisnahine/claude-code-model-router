@@ -152,6 +152,7 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   isJoined?: boolean // the person typed a message over it, which nothing sorts
   isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer
   tells?: boolean // the person reads in it what `auto` does
+  tellsRaise?: boolean // and that it got more effort than their session has
   way?: Way | undefined
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
 /** Where a request goes, null for the model Claude Code sends it on, and at what effort where nobody chose one for the turn: at no more than `most`, and at the second of
@@ -229,6 +230,7 @@ export type Live = {
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
+  isRaiseTold?: boolean | undefined // the same of a prompt that got more effort than the session has
   pick?: PluginState['model-router']['session']['pick'] // the session's effort as its last prompt had it, whether the person chose it, and `before` a /clear the level that the rows told of
   logoOf?: string // the model that Claude Code's logo names
   sortedTo?: string | undefined // what the last prompt was sorted to, for the option prompt_effort: the level in an Opus session, and else the model
@@ -250,7 +252,7 @@ const ofConversation = () => facts({
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), mistyped: undefined, agentEffort: undefined, server: undefined, heard: { path: '', at: 0 }, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, logoOf: undefined,
+  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), mistyped: undefined, agentEffort: undefined, server: undefined, heard: { path: '', at: 0 }, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, isRaiseTold: undefined, logoOf: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
 const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, pick: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })

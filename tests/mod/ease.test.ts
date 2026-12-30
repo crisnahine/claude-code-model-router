@@ -180,6 +180,30 @@ test('on another model the option only lowers, and with it off nothing changes',
   }
 })
 
+test('the first prompt that gets more effort than the session has says so once, and how to stop it', async () => {
+  const LINE = "Model Router gave this prompt xhigh effort, by the work it asks for. Your session has medium. More effort can cost more. To keep your session's effort for each prompt, set prompt_effort to off in /config."
+  const lines = (s: Awaited<ReturnType<typeof talk>>) => s.seen.logs.filter((line: string) => line.includes('gave this prompt'))
+  const s = await talk({ effort: 'medium' })
+  await s.says('medium: list it')
+  assert.deepEqual(lines(s), [])
+  // Escape before the answer takes the line off the screen, so it comes again.
+  await s.begins('xhigh: design it')
+  await s.step({}, { answer: '', stopReason: null, usage: null })
+  await s.step({}, { answer: '', stopReason: null, usage: null })
+  await s.ends()
+  assert.deepEqual([lines(s), await s.$.store.get('effort-told')], [[LINE], undefined])
+  await s.says('xhigh: design it'); await s.says('high: mend it')
+  await s.clear(); await s.rest()
+  await s.says('xhigh: design it')
+  assert.deepEqual([lines(s), await s.$.store.get('effort-told')], [[LINE, LINE], true])
+  const next = await talk({ effort: 'medium' })
+  await next.store.set('effort-told', true)
+  await next.says('xhigh: design it')
+  const high = await talk({ effort: 'xhigh' })
+  await high.says('medium: list it'); await high.says('xhigh: design it')
+  assert.deepEqual([lines(next), lines(high)], [[], []])
+})
+
 test('it is on by default, a misspelled off counts as off, and in the sessions of the round that won it changes no request', async () => {
   const fresh = await talk({ options: { session_routing: 'off' }, effort: 'medium' })
   assert.deepEqual([await fresh.says('high: mend it'), fresh.asked.length], ['high', 1])

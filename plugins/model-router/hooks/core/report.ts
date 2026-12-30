@@ -104,6 +104,9 @@ export const toSwitch = (to: 'on' | 'off', place: Place): string => toSet(`\`rou
 /** What the person reads in the first session whose model `session_routing: auto` chooses. */
 export const autoText = (own: string, place: Place): string => `Model Router chooses the model of this conversation by the work your prompts ask for, up to ${titled(own)}, the session's own. "Use ${own} for this." in a prompt gets a stronger model. Another model that you pick with /model stands. To turn this off, ${toSet('`session_routing` to `off`', place)}.`
 
+/** What the person reads with the first prompt that `prompt_effort` gives more effort than their session has. */
+export const raisedText = (effort: string, own: string, place: Place): string => `Model Router gave this prompt \`${effort}\` effort, by the work it asks for. Your session has \`${own}\`. More effort can cost more. To keep your session's effort for each prompt, ${toSet('`prompt_effort` to `off`', place)}.`
+
 /** The options that are gone, each with the value that did something and what to do instead. */
 const GONE = {
   session_check: ['ask', "Model Router no longer asks about your session's model and effort at its start: the option `session_check` is gone. `/model-router` says how the session stands, and `/model` and `/effort` change it."],

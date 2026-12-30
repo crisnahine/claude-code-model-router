@@ -5,13 +5,17 @@ import { choicesOf, goesTo, judgeOf, toSort } from '../core/conversation'
 import { easedTo, easeText, effortText, isOpus, isUltra, levelIn, LEVELS, pickIn, unordinary } from '../core/ease'
 import type { Held } from '../core/ease'
 import { hasOneEffort } from '../core/ids'
-import { capped, isEffort } from '../core/levels'
-import { isDict } from '../core/text'
+import { above, capped, isEffort } from '../core/levels'
+import { raisedText } from '../core/report'
+import { isDict, unmarked } from '../core/text'
 import type { Setup } from '../core/setup'
 import { answersIn, askSorter, isPlanning, lastAnswer, ROWS, sort } from './conversation'
 import type { Sends } from './conversation'
-import { effortCost, homeEffort, idOf, isPersons, isPrint, look, noteTheirs, ownEffort, ownOf, switches, wake } from './live'
+import { effortCost, homeEffort, idOf, isPersons, isPrint, look, noteTheirs, optionsAt, ownEffort, ownOf, switches, wake } from './live'
 import type { Live, Turn } from './live'
+import { saves } from './storage'
+
+const TOLD = 'effort-told' // in the store once the person read that a prompt can get more effort than their session has
 
 const isOn = (live: Live): boolean => { const { mode, promptEffort } = switches(live); return mode !== 'off' && promptEffort === 'on' }
 
@@ -138,6 +142,15 @@ async function levelFor($: EngineInterface, live: Live, turn: Turn, e: TurnStepI
   return turn.level && levels[LEVELS.indexOf(turn.level)]!
 }
 
+/** Tells the person once that a prompt got more effort than their session has. Escape before the answer takes the line off the screen, so only an answer settles that. */
+async function tellRaise($: EngineInterface, live: Live, turn: Turn, effort: string, own: string): Promise<void> {
+  if (live.isRaiseTold || turn.tellsRaise) return
+  live.isRaiseTold = !!await $.store.get(TOLD).catch(() => false)
+  if (live.isRaiseTold) return
+  turn.tellsRaise = true
+  $.ui.log(unmarked(raisedText(effort, own, await optionsAt($))))
+}
+
 /** `next` for the requests that go out for `e`. None is changed after an answer that a safety classifier stopped: where the next is stopped too, Claude Code goes on with
  *  an older model at the effort of that request (measured on 2.1.358). */
 export function eased($: EngineInterface, live: Live, e: TurnStepInput, next: Sends): Sends {
@@ -149,7 +162,12 @@ export function eased($: EngineInterface, live: Live, e: TurnStepInput, next: Se
   if (isFirst) turn.names = nameLevel($, live, turn, e, next.signal).catch(() => null) // at once, so that nothing waits for two answers
   const sends = async function* (to: TurnStepInput): AsyncGenerator<any, TurnStepResult, unknown> {
     const effort = await levelFor($, live, turn, e, to, next.signal).catch(() => null)
+    if (effort && above(effort, String(to.effort))) await tellRaise($, live, turn, effort, String(to.effort)).catch(() => {})
     const done = yield* next(effort ? { ...to, effort } as TurnStepInput : to)
+    if (turn.tellsRaise && done.usage && !live.isRaiseTold) {
+      live.isRaiseTold = true
+      void saves(() => $.store.set(TOLD, true))
+    }
     if (done.stopReason === 'refusal') turn.isKept = true
     return done
   }
