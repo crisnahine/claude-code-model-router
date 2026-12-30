@@ -90,7 +90,7 @@ What the project's own words mean, as these pages use them.
 
 **Teammate**: an agent of an agent team, which works beside the main conversation. It keeps the model it starts on.
 
-**Ultracode**: a [setting of Claude Code](https://code.claude.com/docs/en/model-config#choose-an-effort-level) with which Claude splits large work into workflows. `prompt_effort` leaves every prompt alone while it is on.
+**Ultracode**: a [setting of Claude Code](https://code.claude.com/docs/en/model-config#choose-an-effort-level) with which Claude splits large work into workflows. While it is on, `prompt_effort` counts every prompt as hard.
 
 **Unchecked work**: code an agent changed that no check has covered since, such as a test, a type check, a linter or a review.
 

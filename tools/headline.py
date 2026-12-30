@@ -165,7 +165,7 @@ def ran(runs: dict) -> str:
 # ---------------------------------------------------------------- say
 
 def count_settings(about: dict) -> dict:
-    """What the settings cost in a session at xhigh, against that session as installed, by the round's own recount.py."""
+    """What the settings cost in a session at xhigh, mostly against that session as installed, by the round's own recount.py."""
     return json.loads(subprocess.run([sys.executable, "-B", str((ROOT / about["records"]).with_name("recount.py")), "json"], capture_output=True, text=True, encoding="utf-8", check=True).stdout)
 
 

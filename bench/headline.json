@@ -328,7 +328,11 @@
     "settings_medium": "40% less",
     "settings_medium_range": "36% to 44%",
     "settings_medium_times": "0.60 times",
-    "settings_medium_span": "0.56 to 0.64"
+    "settings_medium_span": "0.56 to 0.64",
+    "settings_over_medium": "29% more",
+    "settings_over_medium_range": "15% to 44%",
+    "settings_over_medium_times": "1.29 times",
+    "settings_over_medium_span": "1.15 to 1.44"
   },
   "counted": {
     "tasks": 48,
@@ -485,7 +489,8 @@
       "talk": {"ratio": 0.749957, "low": 0.618293, "high": 0.909659},
       "talk_always": {"ratio": 0.872267, "low": 0.678177, "high": 1.121904},
       "task": {"ratio": 0.770946, "low": 0.710055, "high": 0.837059},
-      "medium": {"ratio": 0.598008, "low": 0.555887, "high": 0.643321}
+      "medium": {"ratio": 0.598008, "low": 0.555887, "high": 0.643321},
+      "over_medium": {"ratio": 1.289191, "low": 1.154553, "high": 1.439529}
     },
     "rule_says": [
       "SHOWN: router against opus-medium: solves as often, costs less.",

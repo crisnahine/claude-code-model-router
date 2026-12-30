@@ -91,7 +91,7 @@ No gate starts a session with a person at the prompt. Before a release, try thes
 | With `session_routing` at `auto`, its default, start on Opus 5.6 at `medium` with no model named, and ask for a small change | A notice says once what the option does. Then: "This conversation runs on Sonnet: ordinary work." The status line names Sonnet |
 | Type `/model opus` there, and ask for another small change | It runs on Opus, and a notice says that no prompt changes the model |
 | Type `/model-router on` there, and ask for one more | It runs on Sonnet again |
-| With `prompt_effort` at `on`, start on Opus 5.6 at `xhigh`, ask for a small change, and type `/model-router` | The answer names `xhigh` for the session, and a line says that an ordinary prompt runs at `medium` at most. With `--debug`, the log says that the prompt was sorted as sonnet |
+| With `prompt_effort` at `on`, start on Opus 5.6, ask for a small change, and type `/model-router` | A line says that on Opus an ordinary prompt runs at `medium` and any other at `xhigh`. With `--debug`, the log says that the prompt was sorted as sonnet |
 | Type `/effort xhigh` there, and ask for another small change | It runs at `xhigh`, and `/model-router` says that you chose the effort |
 
 Try the desktop app and the VS Code panel too. The render tests draw the pane for them, but only the app shows how it looks.

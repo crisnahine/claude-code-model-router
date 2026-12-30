@@ -96,8 +96,8 @@
     },
     "prompt_effort": {
       "type": "string",
-      "title": "Medium effort for ordinary prompts",
-      "description": "on: in a session above medium effort a small request to Sonnet sorts each prompt. An ordinary one runs at medium, and a hard one at your session's effort. A level you choose with /effort stays for that session. off: every prompt runs at your session's effort.",
+      "title": "Effort for each prompt",
+      "description": "on: in an Opus session a hard prompt runs at xhigh effort and an ordinary one at medium, whatever your session's level. A small request to Sonnet sorts each prompt. On other models it only lowers ordinary ones to medium. A level you choose with /effort stands for that session. off: every prompt runs at your session's effort.",
       "default": "off",
       "options": [
         "off",

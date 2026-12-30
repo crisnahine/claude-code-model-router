@@ -145,7 +145,8 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   from?: string | undefined // the model that the prompt before it was sorted to, not there where that wasn't sorted
   isPicked?: boolean // the person chose the session's effort
   isOrdinary?: boolean // its prompt asks for ordinary work
-  isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer, or the person typed a message over it
+  isJoined?: boolean // the person typed a message over it, which nothing sorts
+  isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer
   tells?: boolean // the person reads in it what `auto` does
   way?: Way | undefined
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
@@ -318,6 +319,7 @@ export function leftBy(live: Live, setup: Setup, by = live.book.choice?.by): Lef
   if (!(live.isInteractive || live.isApps)) return 'print'
   if (isNamed && by !== 'router') return 'named'
   if (!own || !isTested(own)) return 'model'
+  if (switches(live).promptEffort === 'on') return 'eased'
   const effort = ownEffort(live, setup, own)
   return isEffort(effort) && !above(effort, MOST) ? null : 'effort'
 }

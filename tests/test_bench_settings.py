@@ -45,6 +45,11 @@ class SettingsRound(unittest.TestCase):
         medium, always = self.cost("tasks", "No plugin, at `medium`")[0], self.cost("tasks", "`session_routing: always`")[0]
         both, routing = self.cost("conversations", "Both")[0], self.cost("conversations", "`session_routing: always`")
         page = " ".join(self.page.split())
+        over, low_over, high_over = (round(100 * float(x) - 100) for x in re.search(r"`prompt_effort: on` against no plugin at `medium`: ([\d.]+) times \(([\d.]+) to ([\d.]+)\)", self.said).groups())
+        self.assertIn(f"With `prompt_effort` at `on` a task cost {over}% more than there.", page)
+        self.assertIn(f"a task cost {over}% more (95% range {low_over}% to {high_over}%) than at `medium` without the plugin", plain("docs/GUIDE.md"))
+        self.assertIn(f"against that a task cost {over}% more", plain("docs/STRATEGY.md"))
+        self.assertIn(f"prompt_effort at on cost {over}% more per task", plain("site/llms.txt"))
         for words in (f"`on` cost {less(talk)} less in conversations and {less(task)} less on single tasks", f"`always` cost {less(always)} less on single tasks", f"On the single tasks it cost {less(medium)} less than `xhigh`", "0.82 times that of plain `medium` (0.67 to 0.99)",
                       f"The first two together: {less(both)} less in conversations"):
             self.assertIn(words, page)

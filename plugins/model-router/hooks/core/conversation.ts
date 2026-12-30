@@ -148,12 +148,13 @@ export const FREE = 'Your next prompt chooses the model of this conversation aga
 
 /** Why no prompt chooses the model of a session's conversation: routing or the option is off, the session is an agent's, the person picked the model, or what
  *  `auto` acts on isn't there. */
-export type Left = 'off' | 'agent' | 'person' | 'print' | 'named' | 'model' | 'effort'
+export type Left = 'off' | 'agent' | 'person' | 'print' | 'named' | 'model' | 'effort' | 'eased'
 const ONLY: Partial<Record<Left, string>> = {
   print: 'acts only in a terminal or an app, and not in `claude -p`',
   named: 'does nothing where a setting or a variable names a model',
   model: 'acts only in an Opus 5.6 session',
   effort: 'acts only up to `medium` effort',
+  eased: 'leaves your prompts to `prompt_effort`',
 }
 
 /** Why no prompt of the session can be sorted, null where it can. */

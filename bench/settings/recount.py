@@ -143,8 +143,8 @@ def main() -> None:
     part = lambda name: [r for r in counts if r["part"] == name]  # noqa: E731
     if sys.argv[1:] == ["json"]:
         costs = lambda name, arm: cost([r for r in part(name) if r["arm"] == arm])  # noqa: E731
-        quoted = {"talk": ("conversations", "effort", 1 - .05 / 3), "talk_always": ("conversations", "routing", 1 - .05 / 3), "task": ("tasks", "effort", .975), "medium": ("tasks", "plain-medium", .95)}
-        print(json.dumps({name: dict(zip(("ratio", "low", "high"), (round(x, 6) for x in times(costs(where, arm), costs(where, "today"), share)))) for name, (where, arm, share) in quoted.items()}))
+        quoted = {"talk": ("conversations", "effort", 1 - .05 / 3), "talk_always": ("conversations", "routing", 1 - .05 / 3), "task": ("tasks", "effort", .975), "medium": ("tasks", "plain-medium", .95), "over_medium": ("tasks", "effort", .95, "plain-medium")}
+        print(json.dumps({name: dict(zip(("ratio", "low", "high"), (round(x, 6) for x in times(costs(where, arm), costs(where, *(base or ["today"])), share)))) for name, (where, arm, share, *base) in quoted.items()}))
         return
     of_tasks(part("tasks"))
     of_conversations(part("conversations"), prompts)

@@ -1148,7 +1148,7 @@ def session_routing_as_installed(h):
 
 @case
 def prompt_effort(h):
-    """With the option `prompt_effort` on, in a session above medium effort, a prompt that Sonnet sorts as ordinary goes out at medium in each request of its turn, and a hard one at the session's own effort. The text before it goes out as it did, so the prompt cache holds. A level that somebody types with /effort stands in that conversation, also once that is resumed."""
+    """With the option `prompt_effort` on, in an Opus session, a prompt that Sonnet sorts as ordinary goes out at medium in each request of its turn, and a hard one at xhigh, whatever the session's own effort. In a Sonnet session nothing is raised. The text before it goes out as it did, so the prompt cache holds. A level that somebody types with /effort stands in that conversation, also once that is resumed."""
     sorts, on, xhigh = {"list": "sonnet", "design": "opus"}, {"session_routing": "off", "prompt_effort": "on"}, ["--effort", "xhigh"]
     sorter = ("sorter", "claude-sonnet-5-6", "low")
     main = lambda level, many=1, model="opus": [("main", f"claude-{model}-5-6", level)] * many  # noqa: E731
@@ -1156,11 +1156,12 @@ def prompt_effort(h):
     asks = lambda *words, options=on, args=xhigh, **how: h.chat(*(word if word.startswith("/") else f"{GO} {word}" for word in words), sorts=sorts, options=options, args=args, **how)  # noqa: E731
     first, hard, more = asks("list", "design", "list more", calls=(TRY,))
     yield "an ordinary prompt goes out at medium in each request", went(first) == [sorter, *main("medium", 2)]
-    yield "a hard one goes out at the session's own effort", went(hard) == [sorter, *main("xhigh")]
+    yield "a hard one goes out at xhigh", went(hard) == [sorter, *main("xhigh")]
     yield "and the next ordinary one at medium again", went(more) == [sorter, *main("medium")]
     yield "with all the text before it as it was", extends(more.of("main")[0], hard.of("main")[-1]) and extends(hard.of("main")[0], first.of("main")[-1])
     yield "with the option off each has the session's own, and nothing is sorted", [went(turn) for turn in asks("list", "design", options={**on, "prompt_effort": "off"})] == [main("xhigh")] * 2
-    yield "a session at medium sorts nothing", [went(turn) for turn in asks("list", args=["--effort", "medium"])] == [main("medium")]
+    yield "so it is in a session at medium", [went(turn) for turn in asks("list", "design", args=["--effort", "medium"])] == [[sorter, *main("medium")], [sorter, *main("xhigh")]]
+    yield "but not in one on Sonnet", [went(turn) for turn in asks("list", "design", args=["--effort", "medium"], model="sonnet")] == [main("medium", model="sonnet")] * 2
     first, hard, more = asks("list", "design", "list more", options={"session_routing": "always", "prompt_effort": "on"})
     yield "beside session_routing one question sorts the prompt for both", [went(first), went(hard)] == [[sorter, *main("medium", model="sonnet")], [sorter, *main("xhigh")]]
     yield "and once that keeps the conversation on Opus, an ordinary prompt goes out there at medium", went(more) == [sorter, *main("medium")]
@@ -1170,7 +1171,7 @@ def prompt_effort(h):
     ultra = asks("/effort ultracode", "list", "/compact", "list more")
     yield "with ultracode on nothing is sorted or lowered, also after a compaction", [went(ultra[1]), went(ultra[3])] == [main("xhigh")] * 2
     given = asks("/effort xhigh", "/effort auto", "design")[-1]
-    yield "`/effort auto` puts the session at the model's default, medium, where nothing is sorted", went(given) == main("medium")
+    yield "and after `/effort auto` the option acts again", went(given) == [sorter, *main("xhigh")]
     if os.name == "nt":
         return
     h.terminal(f"{GO} list", f"{GO} design", "/effort xhigh", f"{GO} list more", options=on, sorts=sorts, settings={"modelSettings": {"opus": {"effortLevel": "xhigh"}}})

@@ -13,7 +13,7 @@
 | `agent_effort` | `medium`, `high`, `session` | `session` cost more on average. That `medium` costs less isn't proven | `high` |
 | `verify_gate` | `true`, `false` | `false` saved nothing that we could see | `true` |
 
-**A session at `medium` costs less than one at `xhigh` with `prompt_effort`.** On the single tasks it cost 40% less than `xhigh`, with no plugin at all. It solved 46 of 48, or 47 by [the second fair reading](#quality) of one task, against 47 at `xhigh`. So if you don't need `xhigh`, [set `medium`](https://code.claude.com/docs/en/model-config#set-the-effort-level) and leave these options alone. Conversations at `medium` weren't measured.
+**A session at `medium` costs less still.** On the single tasks it cost 40% less than `xhigh`, with no plugin at all. It solved 46 of 48, or 47 by [the second fair reading](#quality) of one task, against 47 at `xhigh`. With `prompt_effort` at `on` a task cost 29% more than there. So if you don't need `xhigh`, [set `medium`](https://code.claude.com/docs/en/model-config#set-the-effort-level) and leave these options alone. Conversations at `medium` weren't measured.
 
 ## Which settings to choose
 
@@ -27,7 +27,7 @@ For a session at `xhigh` on Opus 5.6. `max_tier`, `min_tier`, `routing_mode` and
 
 `agent_effort` stands in [your override file](GUIDE.md#override-files), and the other two in `/config`.
 
-**Why `prompt_effort` isn't on by default.** On Opus 5.6 Claude Code starts at `medium`. So a higher level is one that somebody chose, and it should be yours to lower. We also measured one model at one level alone. And with [a HIPAA configuration](GUIDE.md#medium-effort-for-ordinary-prompts) it would cost you the prompt cache, which the plugin can't see.
+**Why `prompt_effort` isn't on by default.** On Opus 5.6 Claude Code starts at `medium`. The option runs hard prompts at `xhigh` there too, so most people would pay more. We also measured one model in sessions at one level alone. And with [a HIPAA configuration](GUIDE.md#effort-for-each-prompt) it would cost you the prompt cache, which the plugin can't see.
 
 **Where a mistake would be dear,** write `ultrathink` in the prompt. `prompt_effort` leaves such a prompt alone.
 
