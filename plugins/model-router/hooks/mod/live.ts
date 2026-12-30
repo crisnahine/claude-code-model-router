@@ -36,6 +36,8 @@ import { nothingSeen, readMachine } from './machine'
 import type { Seen } from './machine'
 import { noSearches } from './searches'
 import type { Searches } from './searches'
+import { refusesEffort } from './refusals'
+import type { Heard } from './refusals'
 import { nothingMerged } from './settings'
 import type { Merged } from './settings'
 import { keepOpen, marksIn, openIn } from './storage'
@@ -165,6 +167,8 @@ export type Live = {
   options: PluginOptions // as Claude Code gives them
   isMistyped?: boolean // the settings have a `session_routing` that it doesn't take, at the last look
   agentEffort?: string // the most effort that an agent takes over, at the last look
+  server?: string // where its models come from, at the last look
+  heard: Heard // what the transcript told of the requests
   seen: Seen
   reading?: Promise<Reads> // what a look reads, while it is read
   offers: Map<string, Offered>
@@ -245,7 +249,7 @@ const ofConversation = () => facts({
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, logoOf: undefined,
+  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, server: undefined, heard: { path: '', at: 0 }, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, logoOf: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
 const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, pick: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })
@@ -309,11 +313,12 @@ export const ownEffort = (live: Live, setup: Setup, model: string): string | nul
 /** The one that the latest request ran at, which tells nothing of the next one's once `isShown` is off. */
 export const shownEffort = (live: Live, setup: Setup): string | null => homeEffort(live, setup, live.effort)
 
-/** Why each new effort loses the prompt cache whatever the model, null where it doesn't. Where the rules aren't known, as with a gateway or at a cloud provider, Claude
- *  Code keeps the cache (tools/facts.py, hipaa-effort). */
-export async function effortCost($: EngineInterface): Promise<'cache' | 'hipaa' | null> {
+/** Why each new effort loses the prompt cache on a model of `family` that could keep it, null where it doesn't. Where the rules aren't known, as with a gateway or at a cloud
+ *  provider, Claude Code keeps the cache (tools/facts.py, hipaa-effort) unless the server refuses. */
+export async function effortCost($: EngineInterface, live: Live, family: string): Promise<'cache' | 'hipaa' | 'refused' | null> {
   if (truthy(await $.env.get('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'))) return 'cache'
-  return (await $.session.info()).dataRules?.includes('hipaa') ? 'hipaa' : null
+  if ((await $.session.info()).dataRules?.includes('hipaa')) return 'hipaa'
+  return await refusesEffort($, live, family) ? 'refused' : null
 }
 
 const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
@@ -484,7 +489,7 @@ export async function look($: EngineInterface, live: Live, { parent, isNested = 
   live.isMistyped = isMistyped([policy, flag, user], live.options)
   const sessionModel = ownOf(live, named)
   const now = Date.now()
-  const server = serverOf(machine)
+  const server = live.server = serverOf(machine)
   const marks = settled(marksAt(all, server), now)
   const world = worldOf({ ...machine, options: optionsNow(live), marks, now, switched: live.book.switched, sessionModel })
   live.agentEffort = world.options.agentEffort

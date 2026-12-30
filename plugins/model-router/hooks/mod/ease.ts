@@ -41,11 +41,11 @@ function isManaged(live: Live, { reg, lists }: Setup, id: string | null, model: 
 }
 
 /** Why a request for `model` may not get another effort: it would cost the prompt cache, or an organization set the one it has. Null where it may. */
-async function heldFor($: EngineInterface, live: Live, setup: Setup, { model, effort }: Runs): Promise<'cache' | 'hipaa' | 'managed' | null> {
+async function heldFor($: EngineInterface, live: Live, setup: Setup, { model, effort }: Runs): Promise<'cache' | 'hipaa' | 'refused' | 'managed' | null> {
   const family = setup.reg.family(model)
   const id = runsAs(live, setup, model)
   if (!family || (id ? hasOneEffort(id, family) : setup.input.isCloud)) return 'cache'
-  return await effortCost($) ?? (isManaged(live, setup, id, model, effort) ? 'managed' : null)
+  return await effortCost($, live, family) ?? (isManaged(live, setup, id, model, effort) ? 'managed' : null)
 }
 
 /** Whether the turn's prompt was sorted as ordinary work. Where session_routing asked, its answer counts, and else the same question is asked here. That then names the
@@ -94,7 +94,7 @@ async function levelFor($: EngineInterface, live: Live, turn: Turn, e: TurnStepI
   const [low, top] = levelsOf(live, setup, at.model, at.effort)
   if (low === top) return low
   turn.isOrdinary ??= !/\bultracode\b/i.test(turn.asks ?? '') && !await hasUltra($) && await isOrdinary($, live, setup, turn, signal)
-  if (await effortCost($) || isLeft(turn) || !isOn(live)) return null // each can have changed while Sonnet sorted
+  if (await effortCost($, live, setup.reg.family(at.model)!) || isLeft(turn) || !isOn(live)) return null // each can have changed while Sonnet sorted
   return turn.isOrdinary && !turn.isJoined ? low : top
 }
 

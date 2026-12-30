@@ -25,6 +25,7 @@ type Mark = {
   why?: string
   ranAs?: string | null
   substituted?: number
+  refusesEffort?: boolean // its server refused an effort in a message for it
 }
 export type Marks = Readonly<Record<string, Mark>>
 /** The marks of each server, by the name `serverOf` gives it: a model that one server lacks can answer on another. */

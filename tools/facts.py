@@ -31,6 +31,8 @@ from local_session import (FORKED, PLUGIN, STREAMED, LocalEndpoint, Ran, asks_su
                            serving, several_prompts, tool, without_mod, without_node)
 
 GO, SUMMED = "FACTS-GO", "SUMMED-UP"
+# What a gateway answers that refuses an effort in a message, or each message of the role `system`.
+REFUSALS = {"effort": "messages.1.output_config: Extra inputs are not permitted", "system": "messages: Unexpected role \"system\". Allowed roles are \"user\" or \"assistant\"."}
 SESSION_TIMEOUT = 120  # seconds for one session
 script: dict = {}  # who makes which calls in turn, which models fail and which commands fill a window, for the session that runs. In a chat also how each prompt is sorted, and which models no request finds and which are stopped in an answer
 CASES: dict = {}
@@ -103,6 +105,9 @@ class Endpoint(LocalEndpoint):
         body = self.body()
         cloud, vertex = re.match(r"/model/([^/]+)/invoke", self.path), re.search(r"/models/(.+):(?:streamR|r)awPredict", self.path)
         model, who = unquote((cloud or vertex)[1]) if cloud or vertex else body["model"], who_asks(body)
+        if script.get("refuses") and any(one.get("output_config") or script["refuses"] == "system" and one["role"] == "system" for one in body["messages"]):
+            script["refused"] = script.get("refused", 0) + 1
+            return self.send(json.dumps({"type": "error", "error": {"type": "invalid_request_error", "message": REFUSALS[script["refuses"]]}}).encode(), "application/json", 400)
         back = results(body)
         number = self.noted(who, body, model=model, tools={one["name"]: str(one.get("description")) for one in body.get("tools", [])})
         if who == "main" and script.get("sent"):
@@ -1197,6 +1202,44 @@ def hipaa_effort(h):
         turns = h.chat(*prompts, sorts={"list": "sonnet", "design": "opus"}, options={"session_routing": "off", "prompt_effort": "on"}, args=["--effort", "xhigh"])
         went = [(turn.efforts("main"), len(turn.of("sorter"))) for turn in turns]
         yield f"with {rule} prompt_effort {'leaves each prompt at xhigh and sorts none' if rule == 'hipaa' else 'lowers the ordinary ones'}", went == ([(["xhigh"], 0)] * 3 if rule == "hipaa" else [(["medium"], 1), (["xhigh"], 1), (["medium"], 1)])
+
+
+@case
+def refused_effort(h):
+    """Where a gateway answers that it takes no effort in a message, or no `system` role, Claude Code sends that request again without it. From then on each new effort is one of the whole request, also after a `/clear`, and a turn no longer keeps the effort of its first answer. The transcript has a row for both requests, `api-request`, whose `betas` say whether a message states an effort. By these the option `prompt_effort` stops there after one switch at most, and in the next session before the first. A new session tries again, so a gateway that was mended gets the option back with its second prompt."""
+    on, xhigh = {"session_routing": "off", "prompt_effort": "on"}, ["--effort", "xhigh"]
+    ten = [f"{GO} {'design' if at % 2 else 'list'} {at}" for at in range(10)]
+
+    def asks(*prompts: str, **how) -> tuple:
+        """The effort of each request of the main conversation, how often it changed, and how many prompts were sorted."""
+        turns = h.chat(*prompts, sorts={"list": "sonnet", "design": "opus"}, options=on, args=xhigh, **how)
+        efforts = [effort for turn in turns for effort in turn.efforts("main")]
+        return efforts, sum(one != other for one, other in zip(efforts, efforts[1:])), sum(len(turn.of("sorter")) for turn in turns)
+
+    def fresh(name: str, refuses: str | None) -> None:
+        h.config = os.path.join(h.folder, name)
+        os.makedirs(h.config)
+        script.update(refuses=refuses, refused=0)
+
+    if os.name != "nt":
+        script.update(refuses="effort")
+        h.terminal(ten[0], ten[2], "/clear", ten[4], options=on, sorts={"list": "sonnet"}, settings={"modelSettings": {"opus": {"effortLevel": "xhigh"}}})
+        yield "at a terminal the second prompt is no longer lowered, nor one after a /clear", [turn.efforts("main") for turn in h.ran[-1].turns] == [["medium"], ["xhigh"], ["xhigh"]]
+    for refuses in REFUSALS:
+        fresh(refuses, refuses)
+        efforts, switches, sorted_ = asks(*ten)
+        what = "an effort in a message" if refuses == "effort" else "the role `system`"
+        yield f"with {what} refused, ten prompts change the effort {switches} times", script["refused"] > 0 and switches <= 1 and efforts[-8:] == ["xhigh"] * 8 and sorted_ <= 2
+        yield "and in the next session never", asks(*ten)[1:] == (0, 0)
+        script["refuses"] = None
+        yield "a session after the gateway was mended lowers its second prompt", asks(ten[0], ten[2])[0] == ["xhigh", "medium"]
+    fresh("tool", "effort")
+    yield "a turn that goes on for a while goes back in mid-turn", asks(ten[0], calls=(shell("sleep 1"), shell("sleep 1")))[0] == ["medium", "xhigh", "xhigh"]
+    fresh("takes", None)
+    _, switches, sorted_ = asks(*ten)
+    rows = h.ran[-1].of("main")
+    yield f"with nothing refused, ten prompts change it {switches} times", (switches, sorted_) == (9, 10)
+    yield "and each request has all the text before it as it was", all(extends(row, before) for before, row in zip(rows, rows[1:]))
 
 
 @case

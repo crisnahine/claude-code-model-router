@@ -49,6 +49,7 @@ const SINCE = {
   managed: 'your organization set it',
   cache: 'this model can lose its prompt cache with each new one',
   hipaa: 'your organization has a HIPAA configuration, with which each new one loses the prompt cache',
+  refused: 'your gateway or provider refuses an effort in a message, so each new one would lose the prompt cache',
   unread: "this conversation can't be read",
   none: 'Claude Code sends no effort level',
   capped: 'a limit on the effort leaves none higher for a hard one',
