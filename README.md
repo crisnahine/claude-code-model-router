@@ -16,7 +16,7 @@ In a terminal, if you paste it, press `y`, then Enter on **Install for you**. VS
 
 **3. See it work.** Type `/clear`, since a conversation that already had an answer keeps your model. Then ask for something ordinary, such as "List every TODO in this project." A line in the chat says: "This conversation runs on Sonnet: ordinary work." If none comes, `/model-router` says why.
 
-Your conversation never runs on a stronger model than your session's own. A session is one run of Claude Code. With `session_routing` at `off` your own conversations stay as they are.
+Your conversation never runs on a stronger model than your session's own. A session is one run of Claude Code. With `session_routing` at `off` your own conversations stay on your session's model.
 
 **It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` (one request, no chat) in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 

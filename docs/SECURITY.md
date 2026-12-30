@@ -4,7 +4,7 @@
 
 # Security
 
-This page is for whoever decides whether Model Router may run in a company. It says what the plugin reads, runs, stores and sends, and what a repository can do to it. It also says how `max_tier` and `min_tier` are held on each path, and every known way past them. The [glossary](GLOSSARY.md) has the plugin's words, and [ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts work together. What it says of Claude Code was last read against Claude Code's docs on 2026-12-29.
+This page is for whoever decides whether Model Router may run in a company. It says what the plugin reads, runs, stores and sends, and what a repository can do to it. It also says how `max_tier` and `min_tier` are held on each path, and every known way past them. The [glossary](GLOSSARY.md) has the plugin's words, and [ARCHITECTURE.md](ARCHITECTURE.md) shows how the parts work together. What it says of Claude Code was last read against Claude Code's docs on 2026-12-29, and against the pages that changed since on 2026-12-30.
 
 Each claim says what backs it:
 
