@@ -4704,7 +4704,7 @@ var CLEAR = [
   /(?<!\bnot )\b(?:all|everything)\b.{0,80}\b(?:pass(?:ed|es)?|ok|good|clean|fine|green)\W*$/i,
   /\bBUILD SUCCESS(?:FUL)?\b|\bTEST SUCCEEDED\b|^Build succeeded|^Success! |\bSuccessfully ran target|\bcongratulations :\)|\brated at 10\.00\/10|^Checked \d+ files?(?: in .*\. No fixes applied\.)?$|\bAll specs passed!|\bwas successful\b|: success$|^ *Finished `?\w+`? .*target\(s\)/
 ];
-var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:(?!expected )\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies)|offenses?)\b(?! \(\d+ fixed, 0 remaining\)| detected, [\d.]+ offenses? corrected)|\bAFFECTING\b|\btoo many\b|\brated at -?\d\./i;
+var SOME_BAD = /(?<![\d.,/])[1-9]\d* (?:(?!expected )\w+ )?(?:fail(?:ed|ing|s|ures?)?|error(?:s|ed)?|issues?|invalid|undefined|broken|violations?|vulnerabilit(?:y|ies)|offenses?)\b(?! \(\d+ fixed, 0 remaining\)| detected, [\d.]+ offenses? corrected)|\bAFFECTING\b|\btoo many\b|\brated at -?\d\.|^rspec \S+(?::\d+|\[[\d:]+\]'?) #/i;
 var LACKING = [/^[ \t]*[\u2715-\u2718\u00D7\u274C](?! \d+ problems? \(0 errors|[^\w\n]*(?:0 \w+|(?:\w+ ){0,2}\w+ ?[:=]? ?(?<![\d.,])0)[ \t]*(?:$|[,(|])) ?\S/m, /^(?:#|\u2139) pass +0$/m, /^# XPASS: +[1-9]/m, /(?<![\d.,/])[1-9]\d* (?:\w+ )?not pass(?:ed|ing)?\b/i];
 var CUT_OFF = [
   // dotnet test in its two forms, the second of which counts a test program that crashed as `error: 1`; Meson and Ninja.
@@ -4832,7 +4832,7 @@ function waysOf({ commands, at }) {
     if (isNew) {
       isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
       const shown2 = isIn ? words2.flatMap((word2) => files.get(word2) ?? []) : [];
-      isAfter = isEcho ? isCut || !!commands[at].isLooped && !isLooped : !shown2.length || shown2.some(({ runs: runs2 }) => runs2 > (isLooped ? 2 : 1));
+      isAfter = isEcho ? isCut || !!commands[at].isLooped && !isLooped : !shown2.length || shown2.length > 1 && words2[0] !== "tail" || shown2.some(({ runs: runs2 }) => runs2 > (isLooped ? 2 : 1));
       for (const file of shown2) file.isSeen = true;
       isForAll = false;
       if (isIn && ways.length < WAYS) ways.push([]);

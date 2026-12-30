@@ -660,7 +660,7 @@ test('what stands behind a loop, brackets or a shell of its own, and each filter
 test('an end of what several checks wrote to one file or variable can hide that the first of them failed', () => {
   const [jest, short] = ['Tests:       24 passed, 24 total\nSnapshots:   0 total\nTime:        0.5 s\nRan all test suites.', '3 passed']
   for (const line of [
-    '(npm run lint; npm test) > o 2>&1; tail -4 o', 'npm run lint > o 2>&1; npm test >> o 2>&1; tail -4 o', '{ npm run lint; npm test; } > o 2>&1; tail -n 4 o', 'npm run lint > o 2>&1; npm test >> o 2>&1; cat o | tail -4', 'npm run lint > o 2>&1; npm test > o 2>&1; tail -4 o',
+    '(npm run lint; npm test) > o 2>&1; tail -4 o', 'npm run lint > o 2>&1; npm test >> o 2>&1; tail -4 o', '{ npm run lint; npm test; } > o 2>&1; tail -n 4 o', 'npm run lint > o 2>&1; npm test >> o 2>&1; cat o | tail -4', 'npm run lint > o 2>&1; npm test > o 2>&1; tail -4 o', 'npm run lint > a 2>&1; npm test > b 2>&1; cat a b | tail -4',
     'for d in a b; do (cd $d && npm test); done > o 2>&1; tail -4 o', 'for d in a b; do npm --prefix $d test >> o 2>&1; done; tail -4 o', 'bash -c "npm run lint; npm test" > o 2>&1; tail -4 o', '(npm run lint; npm test) 2>&1 | tee o > /dev/null; tail -4 o', 'npm run lint > "$LOG" 2>&1; npm test >> "$LOG" 2>&1; tail -4 "$LOG"',
     '(npm run lint; npm test) > o 2>&1; grep -E "fail|Snap" o; tail -4 o', 'OUT=$(npm run lint; npm test); echo "$OUT" | tail -4', 'OUT=$(for d in a b; do npm --prefix $d test; done 2>&1); echo "$OUT" | tail -4',
   ]) {
@@ -682,6 +682,9 @@ test('a check in the first command of a loop or a branch stands in it, also insi
   const shell = 'foreach ($d in "a","b") { Write-Output "${d}: $(pytest -q $d | Select-Object -Last 1)" }'
   for (const [output, isPassed] of [[some, false], [all, true]] as const) assert.equal(passes([shell, output, 'PowerShell']), isPassed, output)
   assert.equal(passes(['if [ -f a ]; then echo "$(npm run lint 2>&1)"; fi', '']), false)
+  // RSpec names each failed example in a row like the next two, and nothing but those.
+  const specs = 'for d in a b; do (cd $d && bundle exec rspec 2>&1 | tail -3); done'
+  for (const [end, isPassed] of [['Failed examples:\n\nrspec ./spec/a_spec.rb:3 # adds up', false], ['rspec ./spec/a_spec.rb:3 # adds up\n', false], ["rspec './spec/a_spec.rb[1:2:1]' # adds more\n", false], ['Finished in 0.1 seconds\n5 examples, 0 failures', true]] as const) assert.equal(passes([specs, `${end}\nFinished in 0.1 seconds\n5 examples, 0 failures`]), isPassed, end)
   const cop = 'for d in a b; do echo "$d: $(cd $d && rubocop 2>&1 | tail -1)"; done'
   assert.equal(passes([cop, 'a: 3 files inspected, 1 offense detected\nb: 3 files inspected, no offenses detected']), false)
   assert.equal(passes([cop, 'a: 3 files inspected, no offenses detected\nb: 3 files inspected, no offenses detected']), true)
