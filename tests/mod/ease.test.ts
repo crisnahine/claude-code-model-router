@@ -200,7 +200,11 @@ test('the rows tell of a level that the person chose in this conversation, and o
     [true, '<local-command-stdout>Set model to `Opus 5.6 (default)` and saved as your default for new sessions with `high` effort</local-command-stdout>'],
     [false, typedRow('max'), said('max'), typedRow('auto'), '<local-command-stdout>Effort level set to auto</local-command-stdout>'],
     [undefined, typedRow('')], [undefined, typedRow('ultracode off')], [undefined, typedRow('status')], [undefined, `It says ${said('high')}`], [undefined, '<local-command-stdout>Set model to `Opus 5.6` and saved as your default for new sessions</local-command-stdout>'], [undefined],
-  ] as [boolean | undefined, ...string[]][]) assert.equal(pickIn(rows(...texts)), is, texts.join('|'))
+  ] as [boolean | undefined, ...string[]][]) {
+    const level = pickIn(rows(...texts)) // null where they gave it back
+    assert.equal(level === undefined ? undefined : level !== null, is, texts.join('|'))
+  }
+  assert.equal(pickIn(rows(typedRow('max'), typedRow(''), said('high'))), 'high')
   assert.equal(pickIn([{ role: 'assistant', text: typedRow('max') }]), undefined)
 })
 
@@ -244,6 +248,19 @@ test('a level typed with /effort stands, at a terminal, in -p, after /clear and 
   assert.deepEqual([await next.says('sonnet: list it'), next.asked.length], ['xhigh', 0])
   await next.clear(); await next.rest()
   assert.equal(await next.says('sonnet: list it'), 'xhigh', 'also once a /clear took them away')
+  // A /clear before the first prompt takes the rows away too.
+  const cleared = await talk()
+  cleared.row(typedRow('xhigh')); cleared.row(said('xhigh'))
+  await cleared.clear(); await cleared.rest()
+  assert.equal(await cleared.says('sonnet: list it'), 'xhigh', 'cleared at once')
+  // One for that session alone is gone in the next, which is back at the saved one. A list can hold a level lower than the one they chose.
+  for (const [chosen, settings, level] of [['high', {}, 'medium'], ['max', {}, 'medium'], ['max', { maxEffortLevel: 'xhigh' }, 'xhigh']] as const) for (const isCleared of [false, true]) {
+    const back = await talk({ settings: { user: { modelSettings: { [OPUS]: { effortLevel: 'xhigh' } }, ...settings } } })
+    back.row(typedRow('')); back.row(said(chosen))
+    if (!isCleared) assert.match(await back.line() ?? '', level === 'medium' ? /an ordinary prompt runs at `medium`/ : /You chose the effort/, chosen)
+    if (isCleared) { await back.clear(); await back.rest() }
+    assert.equal(await back.says('sonnet: list it'), level, `${chosen}, cleared: ${isCleared}`)
+  }
   // Where the rows can't be read, nothing tells whose it is.
   const shut = await talk()
   shut.$.session.messages = async () => ({ deny: 'no' })
@@ -345,9 +362,11 @@ test('a level that they chose stands through a /clear, a rewind, a resume and a 
   // By /resume the rows of another conversation come back: they count, but not once `auto` was typed.
   for (const isGiven of [false, true]) {
     const s = await talk()
+    const first = s.engine.id
+    await cleared(s)
     s.row(typedRow('xhigh'))
     const { id } = s.engine
-    await cleared(s)
+    await s.resume(first); await s.rest()
     if (isGiven) await s.types('auto', null)
     assert.equal(await s.says(list), 'medium')
     await s.resume(id); await s.rest()
@@ -599,7 +618,7 @@ test('/model-router says what the option does with the next prompt, and why wher
   }
   // Known by an event alone, and by the rows alone.
   assert.equal(await line({}, async s => { await s.types('xhigh'); await s.clear(); await s.rest() }), theirs)
-  assert.equal(await line({}, s => s.row(typedRow('xhigh'))), theirs)
+  assert.equal(await line(saved, s => s.row(typedRow('xhigh'))), theirs)
   // An organization's level that the person went above is none that holds them.
   assert.match((await line({ settings: { policy: { effortLevel: 'high' } } }))!, /On Opus .* is `xhigh` there/)
   // What stands over the option on this model comes before their choice, which `/effort auto` couldn't undo.

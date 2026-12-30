@@ -9,7 +9,7 @@ import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
-import { eased } from './mod/ease'
+import { eased, keepTheirs } from './mod/ease'
 import { noteChange, noteFlag, noteLogo } from './mod/effort'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
@@ -116,6 +116,7 @@ export const register: Register = (on, options) => {
     }
     // Before the others hear it, since nothing runs after one that takes longer than Claude Code waits. The store's writes go on by themselves. Claude Code
     // never lists a workflow's agent, so after a reload only its kept type tells of one that may still be at work.
+    if (e.reason === 'clear') await keepTheirs($, live).catch(() => {})
     forgetSession(live, e.reason === 'clear', (id, { isWorking, isOld, agent, isCounted }) => isWorking || waits(listed, id) || (!!isOld && !!agent && !isCounted))
     forget(desk, listed)
     const done = await next(e)

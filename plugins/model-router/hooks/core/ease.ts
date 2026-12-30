@@ -13,13 +13,13 @@ const TYPED = /^\s*<command-name>\/effort<\/command-name>[^]*<command-args>\s*(\
 /** That answer, also of its picker, and the one of the picker of /model. */
 const SAID = /^\s*<local-command-stdout>Set (?:effort level to (\w+)|model to [^\n]* with `(\w+)` effort)/
 
-/** Whether the last row that tells of it has a level they chose, false where that gives it back with `auto`. */
-export function pickIn(rows: readonly Row[]): boolean | undefined {
+/** The level they chose by the last row that tells of one, null where that gives it back with `auto`. */
+export function pickIn(rows: readonly Row[]): string | null | undefined {
   for (const { role, text } of [...rows].reverse()) {
     if (role !== 'user') continue
     const [, typed, set, picked] = [...(TYPED.exec(text) ?? ['', '']), ...(SAID.exec(text) ?? []).slice(1)]
     const level = (typed || set || picked || '').toLowerCase()
-    if (isEffort(level) || level === 'auto') return level !== 'auto'
+    if (isEffort(level) || level === 'auto') return level === 'auto' ? null : level
   }
   return undefined
 }

@@ -222,7 +222,7 @@ export type Live = {
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
-  pick?: PluginState['model-router']['session']['pick'] // the session's effort as its last prompt had it, and whether the person chose it
+  pick?: PluginState['model-router']['session']['pick'] // the session's effort as its last prompt had it, whether the person chose it, and `before` a /clear the level that the rows told of
   logoOf?: string // the model that Claude Code's logo names
   sortedTo?: string | undefined // the model that the last prompt was sorted to, for the option prompt_effort
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell

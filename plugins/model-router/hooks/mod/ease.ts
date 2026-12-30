@@ -5,7 +5,7 @@ import { choicesOf, goesTo, judgeOf } from '../core/conversation'
 import { EASED, easeText, isUltra, pickIn, unordinary } from '../core/ease'
 import type { Held } from '../core/ease'
 import { hasOneEffort } from '../core/ids'
-import { above, isEffort } from '../core/levels'
+import { above, capped, isEffort } from '../core/levels'
 import { isDict, truthy } from '../core/text'
 import type { Setup } from '../core/setup'
 import { answersIn, isPlanning, lastAnswer, ROWS, sort } from './conversation'
@@ -15,9 +15,19 @@ import type { Live, Turn } from './live'
 
 const isOn = (live: Live): boolean => { const { mode, promptEffort } = switches(live); return mode !== 'off' && promptEffort === 'on' }
 
-/** Whether the person chose the session's effort: by what the mod heard of, or by a row, which can be of an earlier process. Once they gave it back, no row
- *  counts that a rewind or a resume brought again. */
-const isTheirs = ({ pick }: Live, rows: readonly SessionMessage[]): boolean => !!pick?.isTheirs || (!pick?.isGiven && !!pickIn(rows))
+type Runs = { model: string; effort?: unknown }
+const runsAs = (live: Live, setup: Setup, model: string): string | null => setup.runsAs(setup.reg.has(model) ? idOf(live, setup, model) : model)
+
+/** Whether the person chose the effort that the session runs at: by what the mod heard of, or by a row, which can be of an earlier process. One of that session
+ *  alone is over, so there the row's level has to be this one, or above the cap that this one is. Once they gave it back, no row counts that a rewind or a
+ *  resume brought again. */
+function isTheirs(live: Live, setup: Setup, rows: readonly SessionMessage[], { model, effort }: Runs): boolean {
+  const { pick } = live
+  if (pick?.isTheirs || pick?.isGiven) return !!pick.isTheirs
+  const told = pickIn(rows)
+  const level = told === undefined ? pick?.before : told
+  return !!level && capped(level, setup.lists.effortCap(setup.reg.family(model), runsAs(live, setup, model)))[0] === effort
+}
 
 /** Whether an organization's settings give `model` the `effort` it has. */
 function isManaged(live: Live, { reg, lists }: Setup, id: string | null, model: string, effort: unknown): boolean {
@@ -27,9 +37,9 @@ function isManaged(live: Live, { reg, lists }: Setup, id: string | null, model: 
 }
 
 /** Why a request for `model` may not get another effort: it would cost the prompt cache, or an organization set the one it has. Null where it may. */
-async function heldFor($: EngineInterface, live: Live, setup: Setup, { model, effort }: { model: string; effort?: unknown }): Promise<'cache' | 'managed' | null> {
+async function heldFor($: EngineInterface, live: Live, setup: Setup, { model, effort }: Runs): Promise<'cache' | 'managed' | null> {
   const family = setup.reg.family(model)
-  const id = setup.runsAs(setup.reg.has(model) ? idOf(live, setup, model) : model)
+  const id = runsAs(live, setup, model)
   if (!family || (id ? hasOneEffort(id, family) : setup.input.isCloud) || truthy(await $.env.get('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'))) return 'cache'
   return isManaged(live, setup, id, model, effort) ? 'managed' : null
 }
@@ -66,14 +76,15 @@ const isLeft = ({ chosen, isNamed, isPicked, isKept }: Turn): boolean => chosen 
 async function isEased($: EngineInterface, live: Live, turn: Turn, e: TurnStepInput, at: TurnStepInput, signal: AbortSignal): Promise<boolean> {
   if (isLeft(turn) || e.effort !== turn.began) return false
   if (live.pick?.model === e.model && live.pick.effort !== e.effort) return false // changed since the last prompt that no command began
+  if (turn.isPicked || (turn.isPicked === false && !above(at.effort as string, EASED))) return false
+  const { setup } = await look($, live)
   if (turn.isPicked === undefined) {
     const rows = await $.session.messages({ last: ROWS })
     if (!Array.isArray(rows)) return false // another mod keeps them
-    turn.isPicked = isTheirs(live, rows)
+    turn.isPicked = isTheirs(live, setup, rows, e)
     if (turn.isPicked) noteTheirs(live)
   }
   if (turn.isPicked || !above(at.effort as string, EASED)) return false
-  const { setup } = await look($, live)
   if (await heldFor($, live, setup, at)) return false
   turn.isOrdinary ??= !/\bultracode\b/i.test(turn.asks ?? '') && !await hasUltra($) && await isOrdinary($, live, setup, turn, signal)
   return turn.isOrdinary && !isLeft(turn) && isOn(live) // the person can have changed that meanwhile
@@ -102,10 +113,17 @@ async function heldNow($: EngineInterface, live: Live, setup: Setup, model: stri
   if (held) return held
   const rows = await $.session.messages({ last: ROWS })
   if (!Array.isArray(rows)) return 'unread'
-  if (isTheirs(live, rows)) return 'theirs'
+  if (isTheirs(live, setup, rows, { model, effort })) return 'theirs'
   if (!isEffort(effort)) return 'none'
   if (!above(effort, EASED)) return 'low'
   return await hasUltra($) ? 'ultra' : await isPlanning($) ? 'plan' : null
+}
+
+/** Keeps the level that the person chose for after a /clear, since in a conversation that was resumed only the rows tell of it. */
+export async function keepTheirs($: EngineInterface, live: Live): Promise<void> {
+  const rows = await $.session.messages({ last: ROWS })
+  const before = Array.isArray(rows) && pickIn(rows)
+  if (before) live.pick = { isTheirs: false, ...live.pick, before }
 }
 
 /** How the option stands for this conversation, in a line for the person, null where it is off. */
