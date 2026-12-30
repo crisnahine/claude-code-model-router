@@ -27,7 +27,7 @@ For a session at `xhigh` on Opus 5.6. `max_tier`, `min_tier`, `routing_mode` and
 
 `agent_effort` stands in [your override file](GUIDE.md#override-files), and the other two in `/config`.
 
-**Why `prompt_effort` isn't on by default.** On Opus 5.6 Claude Code starts at `medium`. The option runs hard prompts at `xhigh` there too, so most people would pay more. We also measured one model in sessions at one level alone. And with [a HIPAA configuration](GUIDE.md#effort-for-each-prompt) it would cost you the prompt cache, which the plugin can't see.
+**Why `prompt_effort` isn't on by default.** On Opus 5.6 Claude Code starts at `medium`. The option runs hard prompts at `xhigh` there too, so most people would pay more. We also measured one model in sessions at one level alone.
 
 **Where a mistake would be dear,** write `ultrathink` in the prompt. `prompt_effort` leaves such a prompt alone.
 

@@ -48,6 +48,7 @@ const SINCE = {
   agent: 'this session runs as an agent',
   managed: 'your organization set it',
   cache: 'this model can lose its prompt cache with each new one',
+  hipaa: 'your organization has a HIPAA configuration, with which each new one loses the prompt cache',
   unread: "this conversation can't be read",
   none: 'Claude Code sends no effort level',
   capped: 'a limit on the effort leaves none higher for a hard one',

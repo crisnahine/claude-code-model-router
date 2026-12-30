@@ -6,11 +6,11 @@ import { easedTo, easeText, isUltra, pickIn, raises, unordinary } from '../core/
 import type { Held } from '../core/ease'
 import { hasOneEffort } from '../core/ids'
 import { capped, isEffort } from '../core/levels'
-import { isDict, truthy } from '../core/text'
+import { isDict } from '../core/text'
 import type { Setup } from '../core/setup'
 import { answersIn, isPlanning, lastAnswer, ROWS, sort } from './conversation'
 import type { Sends } from './conversation'
-import { idOf, isPersons, look, noteTheirs, ownEffort, switches } from './live'
+import { effortCost, idOf, isPersons, look, noteTheirs, ownEffort, switches } from './live'
 import type { Live, Turn } from './live'
 
 const isOn = (live: Live): boolean => { const { mode, promptEffort } = switches(live); return mode !== 'off' && promptEffort === 'on' }
@@ -41,11 +41,11 @@ function isManaged(live: Live, { reg, lists }: Setup, id: string | null, model: 
 }
 
 /** Why a request for `model` may not get another effort: it would cost the prompt cache, or an organization set the one it has. Null where it may. */
-async function heldFor($: EngineInterface, live: Live, setup: Setup, { model, effort }: Runs): Promise<'cache' | 'managed' | null> {
+async function heldFor($: EngineInterface, live: Live, setup: Setup, { model, effort }: Runs): Promise<'cache' | 'hipaa' | 'managed' | null> {
   const family = setup.reg.family(model)
   const id = runsAs(live, setup, model)
-  if (!family || (id ? hasOneEffort(id, family) : setup.input.isCloud) || truthy(await $.env.get('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'))) return 'cache'
-  return isManaged(live, setup, id, model, effort) ? 'managed' : null
+  if (!family || (id ? hasOneEffort(id, family) : setup.input.isCloud)) return 'cache'
+  return await effortCost($) ?? (isManaged(live, setup, id, model, effort) ? 'managed' : null)
 }
 
 /** Whether the turn's prompt was sorted as ordinary work. Where session_routing asked, its answer counts, and else the same question is asked here. That then names the
@@ -94,7 +94,7 @@ async function levelFor($: EngineInterface, live: Live, turn: Turn, e: TurnStepI
   const [low, top] = levelsOf(live, setup, at.model, at.effort)
   if (low === top) return low
   turn.isOrdinary ??= !/\bultracode\b/i.test(turn.asks ?? '') && !await hasUltra($) && await isOrdinary($, live, setup, turn, signal)
-  if (isLeft(turn) || !isOn(live)) return null // the person can have changed that meanwhile
+  if (await effortCost($) || isLeft(turn) || !isOn(live)) return null // each can have changed while Sonnet sorted
   return turn.isOrdinary && !turn.isJoined ? low : top
 }
 

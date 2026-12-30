@@ -26,6 +26,7 @@ import { Setup, switchesOf } from '../core/setup'
 import type { Definition } from '../core/types'
 import { NO_ASKED } from '../core/usage'
 import type { Asked, Spent } from '../core/usage'
+import { truthy } from '../core/text'
 import { edited, openSince } from '../core/work'
 import type { ShellLine } from '../core/work'
 import { serverOf, worldOf } from '../core/world'
@@ -307,6 +308,14 @@ function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | nul
 export const ownEffort = (live: Live, setup: Setup, model: string): string | null => homeEffort(live, setup, live.own ?? live.logo ?? startEffort(setup, model, live.typed))
 /** The one that the latest request ran at, which tells nothing of the next one's once `isShown` is off. */
 export const shownEffort = (live: Live, setup: Setup): string | null => homeEffort(live, setup, live.effort)
+
+/** Why each new effort loses the prompt cache whatever the model, null where it doesn't. Where the rules aren't known, as with a gateway or at a cloud provider, Claude
+ *  Code keeps the cache (tools/facts.py, hipaa-effort). */
+export async function effortCost($: EngineInterface): Promise<'cache' | 'hipaa' | null> {
+  if (truthy(await $.env.get('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'))) return 'cache'
+  return (await $.session.info()).dataRules?.includes('hipaa') ? 'hipaa' : null
+}
+
 const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
 /** Why the prompts of the main conversation don't choose its model, null where they do, and `by` says who does. `auto` leaves every session alone but one at a person's
  *  prompt for which nobody named a model, on what it was tested on. */

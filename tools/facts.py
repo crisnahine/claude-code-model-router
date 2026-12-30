@@ -1181,6 +1181,25 @@ def prompt_effort(h):
 
 
 @case
+def hipaa_effort(h):
+    """An organization's policy, which Claude Code keeps in `policy-limits.json`, says whether it has a HIPAA configuration, and `dataRules` of `$.session.info()` says so to a mod. Each request then has an effort of its own for the whole of it, which no message states, and one new effort loses the prompt cache. The option `prompt_effort` changes and sorts nothing there."""
+    nowhere = "http://127.0.0.1:9"  # Claude Code asks for a newer policy there, and gets no answer
+    h.given = {**h.given, "_CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL": "1", "HTTPS_PROXY": nowhere, "https_proxy": nowhere}
+    raises = """export const register = on => { on('turn.step', async function* ($, e, next) {
+      $.ui.log('RULES ' + JSON.stringify((await $.session.info()).dataRules), { to: 'debug' }); return yield* next({ ...e, effort: e.index ? 'high' : 'low' }) }) }"""
+    prompts = tuple(f"{GO} {word}" for word in ("list", "design", "list more"))
+    for rule, efforts in (("hipaa", ["low", "high"]), ("zdr", ["low", "low"])):
+        h.put("config/policy-limits.json", {"restrictions": {}, "compliance_taints": [rule]})
+        ran = h.session(TRY, model="claude-opus-5-6", args=["--effort", "medium", *h.mod("raises", raises)])
+        stated = [any(one.get("output_config") for one in row["body"]["messages"]) for row in ran.of("main")]
+        yield f"a mod reads {rule}", f'RULES ["{rule}"]' in h.debug()
+        yield f"with {rule} the requests go out at {' and '.join(efforts)}, {'stated in no' if rule == 'hipaa' else 'each stated in a'} message", (ran.efforts("main"), stated) == (efforts, [rule != "hipaa"] * 2)
+        turns = h.chat(*prompts, sorts={"list": "sonnet", "design": "opus"}, options={"session_routing": "off", "prompt_effort": "on"}, args=["--effort", "xhigh"])
+        went = [(turn.efforts("main"), len(turn.of("sorter"))) for turn in turns]
+        yield f"with {rule} prompt_effort {'leaves each prompt at xhigh and sorts none' if rule == 'hipaa' else 'lowers the ordinary ones'}", went == ([(["xhigh"], 0)] * 3 if rule == "hipaa" else [(["medium"], 1), (["xhigh"], 1), (["medium"], 1)])
+
+
+@case
 def limit_set_later(h):
     """At a terminal Claude Code hands a mod an option that is set in the settings file while an agent works. From its next request on the agent is held to a `max_tier` that came so."""
     if os.name == "nt":

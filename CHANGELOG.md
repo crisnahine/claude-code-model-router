@@ -16,7 +16,7 @@ This release adds an option for the effort of your prompts, `prompt_effort`, and
 
 ### Added
 
-- A new option, off by default: `prompt_effort`. With it on, an Opus session runs hard prompts at `xhigh` and ordinary ones at `medium`, whatever its level. On another model it only lowers ordinary prompts. A level that you choose with `/effort` stands for that session.
+- A new option, off by default: `prompt_effort`. With it on, an Opus session runs hard prompts at `xhigh` and ordinary ones at `medium`, whatever its level. On another model it only lowers ordinary prompts. A level that you choose with `/effort` stands for that session. Where your organization has a HIPAA configuration it does nothing, since each new effort would lose the prompt cache there.
 - **A new benchmark says which settings to choose.** [It ran](docs/BENCHMARK_SETTINGS_2026-12.md) `prompt_effort`, `session_routing`, `agent_effort` and `verify_gate`, alone and together, in Opus 5.6 sessions at `xhigh`, over 632 runs. With `prompt_effort` at `on`, conversations cost 25% less, and by the rule the work didn't suffer. No default changes.
 
 ### Fixed
@@ -54,6 +54,7 @@ This release adds an option for the effort of your prompts, `prompt_effort`, and
 ### For contributors
 
 - The tests play when a new effort counts as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
+- `tools/facts.py` puts the real Claude Code into the state of an organization with a HIPAA configuration, with no account: case `hipaa-effort`.
 - For who grades saved benchmark results again: a row that names a file outside its own folder is now refused. Such a row could delete or overwrite any file of yours.
 - `bench/regrade.py` leaves a row whose task has changed its brief or its files since the run. It used to give the old answer today's revision, so the page would have counted it. No published figure came from such a row.
 - A benchmark run now also counts as run from changed code when `tools/headless.py` has uncommitted changes, since each session and each check starts through it.

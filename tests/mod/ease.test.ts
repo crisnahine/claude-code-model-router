@@ -631,6 +631,29 @@ test('a model that would lose its prompt cache keeps the session\'s effort', asy
   assert.deepEqual(await moved.goes(), ['sonnet', 'high'])
 })
 
+test('an organization with a HIPAA configuration keeps the session\'s effort, from the moment that Claude Code knows of it', async () => {
+  const under = async (dataRules: string[] | undefined, how: Dict = {}) => { const s = await talk(how); s.engine.dataRules = dataRules; return s }
+  for (const options of [on, { ...on, session_routing: 'auto' }]) {
+    const s = await under(['zdr', 'hipaa'], { options })
+    assert.deepEqual([await s.says('sonnet: list it'), await s.says('opus: design it'), await s.says('sonnet: more'), s.asked.length], ['xhigh', 'xhigh', 'xhigh', 0])
+  }
+  const low = await under(['hipaa'], { effort: 'medium' })
+  assert.deepEqual([await low.says('opus: design it'), low.asked.length], ['medium', 0])
+  // Not known is what a gateway and every cloud provider leave it at, and there the cache stays.
+  for (const rules of [undefined, [], ['zdr'], ['a new one']]) assert.equal(await (await under(rules)).says('sonnet: list it'), 'medium', JSON.stringify(rules))
+  // The policy can come while Sonnet sorts, or once the conversation has begun.
+  const late = await talk({ sorts: async () => { late.engine.dataRules = ['hipaa']; return { isAnswered: true, text: 'sonnet', model: SONNET, usage: {} } } })
+  late.engine.dataRules = undefined
+  assert.equal(await late.says('list it'), 'xhigh')
+  const later = await talk()
+  await later.begins('sonnet: list it')
+  const first = await later.goes({ index: 0 })
+  later.engine.dataRules = ['hipaa']
+  assert.deepEqual([first[1], (await later.goes({ index: 1 }))[1]], ['medium', 'xhigh'])
+  await later.ends()
+  assert.deepEqual([await later.says('sonnet: more'), later.asked.length], ['xhigh', 1])
+})
+
 test('nothing is set after an answer that was stopped, and the next prompt is lowered again', async () => {
   const s = await talk()
   await s.begins('sonnet: list it')
@@ -670,6 +693,7 @@ test('/model-router says what the option does with the next prompt, and why wher
     [{ settings: { policy: { effortLevel: 'xhigh' } } }, 'your organization set it'], [{ settings: { policy: { deniedModels: ['sonnet'] } } }, 'Sonnet, which sorts them, is blocked'],
     [{ model: HAIKU }, 'no model weaker than Haiku is open'], [{ model: FABLE, options: { ...on, min_tier: 'opus' } }, 'no model weaker than Opus is open'], [{ model: 'my-own-model' }, "the name of this session's model doesn't tell which one it is"],
   ] as [Dict, string][]) assert.equal(await line(how), nothing(why), JSON.stringify(how))
+  assert.equal(await line({}, async s => { s.engine.dataRules = ['hipaa']; await list(s) }), nothing('your organization has a HIPAA configuration, with which each new one loses the prompt cache', 'here'))
   const reminder = (s: Dict) => s.row('<system-reminder>\nUltracode is on: do it well.\n</system-reminder>', { isBeside: true })
   const hard = (why: string) => `Prompt effort is \`on\`. Each prompt runs at \`xhigh\` here as long as ${why}.`
   assert.equal(await line(saved, reminder), hard('ultracode is on, as it was at the last prompt'))
