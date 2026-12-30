@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { readFileSync, statSync } from 'node:fs'
+import { appendFileSync, readFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { afterEach } from 'node:test'
 import { host, moment, table, watched } from './host.ts'
@@ -11,6 +11,7 @@ import type { EventName, EventOf } from 'claude-code'
 import { register } from './load.ts'
 
 const { serverOf, slashed } = await import('../../plugins/model-router/hooks/core/world.ts')
+const { truthy } = await import('../../plugins/model-router/hooks/core/text.ts')
 const { dayOf } = await import('../../plugins/model-router/hooks/mod/storage.ts')
 
 type Hook = { matcher: any; run: (...args: any[]) => any; caught?: (...args: any[]) => any }
@@ -72,13 +73,30 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const engine = { id: 's1', model, effort, efforts: {} as Record<string, string>, given: {} as Record<string, string>, // the last: what each agent hands on, which was set for it, handed to it, or came with a skill it ran
     agents: [] as Input[], tools: ['Agent', 'Read', 'Bash', 'Edit'], check: 'allow', guard, turns: 0, changes: [] as Input[], copies: new Map<string, string>(), messages: [] as Input[], histories: new Map<string, Input[]>(), args: '', usd: 0, panes: [] as { id: string; isPlaced: boolean }[], hasRoom: false,
     catchMs: 15_000, // what a `.catch` has of its own time (tools/facts.py, catch-time)
-    agentType: undefined as string | undefined, commands: [] as Input[], sorts: async (_: Input): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }) }
+    agentType: undefined as string | undefined, dataRules: [] as string[] | undefined, server: undefined as 'takes' | 'refuses' | undefined, commands: [] as Input[], sorts: async (_: Input, _signal?: AbortSignal): Promise<Input> => ({ isAnswered: false, reason: 'api-error' }) }
   let [hooks, ids, count] = [new Map<string, Hook[]>(), 0, 2]
   const uuids = new Map<Input, string>() // of the conversation's rows, which Claude Code tells only where it is asked for so many (seen live on 2.1.355 and 2.1.358)
   const idOf = (row: Input): string => uuids.get(row) ?? uuids.set(row, `row-${uuids.size}`).get(row)!
-  // What each agent's run is at. Claude Code sends all its requests at the effort of the first, whatever they ask for, but on Opus 4.8, and until the
-  // agent runs a skill that sets another (seen live on 2.1.358).
+  // What each agent's run is at, and under '' the main conversation's turn. Claude Code sends all its requests at the effort of the first that got an answer,
+  // whatever they ask for, until something new is said to it or a classifier stops an answer (tools/facts.py, run-effort and turn-effort).
   const underWay = new Map<string, { index: number; effort: string; isOpen: boolean }>()
+  // Whether the server refused an effort in a message, which holds for the process, also after a /clear. The transcript has a row for each request as it went out
+  // (tools/facts.py, refused-effort). It is a file here where a test says what the server does.
+  let isRefused = false
+  const transcript = (): string => (engine.server ? `${base}/${engine.id}.jsonl` : '')
+  const logs = (...rows: Input[]): void => { if (engine.server) appendFileSync(transcript(), rows.map(row => `${JSON.stringify(row)}\n`).join('')) }
+  const asked = (model: string, effort: string, isStated: boolean): Input =>
+    ({ type: 'api-request', timestamp: new Date().toISOString(), params: { model, betas: ['effort-2025-11-24', ...(isStated ? ['per-turn-control-2026-07-01'] : [])], output_config: { effort } } })
+  /** Whether it does so on `name`, as that stands before `modelOverrides`: an older model gets the effort of each request, and so does one whose name says no version, or any
+   *  with a HIPAA configuration (tools/facts.py, hipaa-effort). */
+  const holds = (name: string): boolean => {
+    const alias = name.replace('[1m]', '')
+    const id = USUAL_IDS[alias] && (world.variables[`ANTHROPIC_DEFAULT_${alias.toUpperCase()}_MODEL`] ?? USUAL_IDS[alias])
+    const [, family, major, minor = 0] = /(haiku|sonnet|opus|fable|mythos)-(\d{1,2})(?:-(\d{1,2}))?(?!\d)/.exec(id ?? name) ?? []
+    return !isRefused && !truthy(world.variables.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS) && !engine.dataRules?.includes('hipaa') && Number(major) * 100 + Number(minor) >= ({ fable: 501, mythos: 502 }[family!] ?? 505)
+  }
+  /** Something new is said to the one at work, the main conversation or an agent: the effort of its next request counts. */
+  const says = (agentId = ''): void => { const at = underWay.get(agentId); if (at) at.isOpen = true }
   const ranAt = new Map<string, { model: string; effort: string }>() // each agent's last request: the model the agents it starts take, where nothing else says. Their effort is what was set for it, else the session's (tools/facts.py, handed-effort)
   /** The model that a request for `name` goes out on, by which its answer and the list of agents name it: `modelOverrides` moves an ID by one entry. An
    *  alias stands for what its variable names, else for what the entry of its usual ID gives (tools/facts.py, answer-names). */
@@ -90,7 +108,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   const key = ({ plugin, key }: { plugin: string; key: string }): string => `${plugin}.${key}`
   Object.assign($.session, {
     surfaces: async () => (isInteractive ? ['terminal'] : []), model: async () => engine.model, cwd: async () => engine.copies.get(caller.getStore() ?? '') ?? $.session.root(), id: async () => engine.id, turns: async () => engine.turns, usage: async () => ({ rateLimits: [], cost: { usd: engine.usd } }),
-    info: async () => ({ transcriptPath: '', platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType }), messages: async ({ last, as, agentId }: { last?: number; as?: string; agentId?: string } = {}) => {
+    info: async () => ({ transcriptPath: transcript(), platform: machine.windows ? 'windows' : 'macos', agentType: engine.agentType, dataRules: engine.dataRules }), messages: async ({ last, as, agentId }: { last?: number; as?: string; agentId?: string } = {}) => {
       const rows = agentId ? engine.histories.get(agentId) ?? [] : await engine.messages
       return as === 'api' ? rows.filter(({ isPast, isError }) => !isPast && !isError).map(({ role, text, content = [{ type: 'text', text }] }) => ({ role, content })) : rows.filter(({ isBeside }) => !isBeside).map(row => (last ? { ...row, uuid: idOf(row) } : row))
     },
@@ -111,7 +129,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       close: async ({ id }: Input) => { goes(id) } },
     agent: { list: async () => structuredClone(engine.agents) }, // as they stand at that moment: a row a hook kept never fills in later
     tool: { list: async () => engine.tools.map(name => ({ name })), check: async () => ({ decision: engine.check }) },
-    model: { complete: async (e: Input) => { seen.sorted.push(e); return engine.sorts(e) } },
+    model: { complete: async (e: Input, { signal }: { signal?: AbortSignal } = {}) => { seen.sorted.push(e); return engine.sorts(e, signal) } },
     prompt: { submit: async ({ text }: Input) => { seen.prompts.push(text); return { text } } },
     command: { register: async (spec: Input) => { seen.commands.push(spec) }, run: async () => ({}), list: async () => engine.commands },
     config: { list: async () => [{ key: 'model-router.routing_mode' }] },
@@ -174,7 +192,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
    *  its `.catch` is asked. */
   const fire = async <E extends EventName>(event: E, fields: Fields<E>, core: (e: Input) => any = async e => e, { by = 'engine', moved = (e: Input) => e, signal = new AbortController().signal, isLate = undefined as 'before' | 'after' | undefined } = {}): Promise<any> => {
     const e: Input = fields
-    if (event === 'turn.start' && e.agentId) underWay.set(e.agentId, { index: 0, effort: '', isOpen: true })
+    if (event === 'turn.start') underWay.set(e.agentId ?? '', { index: 0, effort: '', isOpen: true })
     const hook = hooks.get(event)?.find(({ matcher }) => fits(matcher, e))
     if (!hook) return core(e)
     let [answer, isCaught] = [undefined as Promise<any> | undefined, false]
@@ -189,6 +207,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     try {
       if (isLate === 'before') throw new Error('timeout')
       const done = await caller.run(e.agentId, () => hook.run(heard, given(e), next))
+      if (event === 'classic.Stop' && done?.additionalContext?.length) says() // it sends Claude on
       if (isLate) throw new Error('timeout')
       return done
     } catch (error) {
@@ -215,18 +234,28 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
       const reply = async function* () { const done = await answer(e); yield { kind: 'engine' }; end(done); return done }
       return Object.assign(reply(), { result })
     }
-    const at = underWay.get(e.agentId)
+    const at = underWay.get(e.agentId ?? '')
     const answer = async (e: Input): Promise<Input> => {
       const [row, since] = [e.agentId === undefined ? undefined : engine.agents.find(({ id }) => id === e.agentId), Date.now()]
-      await waits()
       const asks = e.model !== event.model && e.effort === event.effort ? engine.efforts[e.model] ?? e.effort : e.effort
-      const effort = at && !at.isOpen && !e.model.includes('opus-4-8') ? at.effort : asks
-      if (at) Object.assign(at, { effort, isOpen: false })
+      const isHeld = holds(e.model)
+      const effort = at && !at.isOpen && isHeld ? at.effort : asks
+      const wasOpen = at?.isOpen
+      if (at) at.isOpen = false // so that what is said meanwhile shows
+      await waits()
       sent = { ...e, effort }
       went.push(e.model)
+      if (e.agentId === undefined) {
+        logs(asked(wired(e.model), effort, isHeld))
+        if (isHeld && engine.server === 'refuses') logs(asked(wired(e.model), effort, !(isRefused = true)))
+      }
       if (row && reply.usage !== null) Object.assign(row, { model: event.model, lastRequest: { at: since, model: wired(e.model), effort } }) // listed once the reply begins, its own model too where a hook moved the request
       if (e.agentId !== undefined) ranAt.set(e.agentId, { model: e.model, effort })
-      return { answer: 'ok', stopReason: 'end_turn', usage: { model: wired(e.model), input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
+      const done: Input = { answer: 'ok', stopReason: 'end_turn', usage: { model: wired(e.model), input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, ...(replies.shift() ?? reply) }
+      if (e.agentId === undefined && done.usage) logs({ parentUuid: null, type: 'assistant', message: { role: 'assistant' } })
+      if (at && isHeld) at.effort = effort
+      if (at) at.isOpen ||= done.stopReason === 'refusal' || (!!wasOpen && (!isHeld || done.usage === null))
+      return done
     }
     const hook = hooks.get('turn.step')![0]!
     let [first, isCaught] = [undefined as ReturnType<typeof run> | undefined, false]
@@ -378,6 +407,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
     if (Array.isArray(rows)) rows.push({ role: 'user', text: `<system-reminder>\n${text}\n</system-reminder>`, isBeside: true })
   }
   const prompt = async (text: string, { kind = 'composer', drop = false, ...e }: Input = {}): Promise<string[]> => {
+    if (!drop && !['task-notification', 'peer'].includes(kind)) says() // what an agent tells at work ends nothing (tools/facts.py, turn-effort)
     const done = await fire('prompt.submit', { text, wait: false, origin: { kind }, ...e }, async sent => (drop ? { drop: 'no', kept: sent.context } : sent))
     const said = done.context ?? done.kept ?? []
     if (!drop && e.turnId === undefined && said.length) beside(said.join('\n'))
@@ -405,8 +435,7 @@ export async function play({ options = {}, model = 'claude-opus-5-6', effort = '
   }
   /** Claude Code loads a skill, whose file says `frontmatter` above its text. Its guard keeps that from the mod. */
   const loads = async (skill: string, frontmatter: Input = {}, more: Input = {}): Promise<Input> => {
-    const run = underWay.get(caller.getStore() ?? '')
-    if (run && frontmatter.effort && frontmatter.context !== 'fork') run.isOpen = true
+    if (frontmatter.context !== 'fork') says(caller.getStore())
     return engine.guard ? { text: 'Work.' } : fire('skill.prompt', { skill, text: 'Work.', frontmatter, source: 'projectSettings', ...more }, async () => ({ text: 'Work.' }))
   }
   /** The text of the turn that a typed skill starts. */

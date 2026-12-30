@@ -3,10 +3,13 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from support import ROOT
 
@@ -84,6 +87,19 @@ class LateAnswers(unittest.TestCase):
         self.assertEqual([(t, a, c, b, d) for t, a, b, c, d in tasks], sorted(rows))
         solved, usd = zip(*re.findall(r"^(?:sonnet|opus): (\d+ of \d+) solved, (\$[\d.]+),", said, re.M))
         self.assertIn(f"\n| All | | {' | '.join(solved + usd)} |\n", page)
+
+    @unittest.skipIf(sys.platform == "win32", "the bench runs on macOS, Linux and WSL2, where Claude Code has an OS sandbox")
+    def test_a_reply_that_names_a_file_outside_its_work_is_refused_and_the_file_stays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mine = Path(tmp) / "mine.txt"
+            for change in ({"removed": [str(mine)]}, {"files": {str(mine): "taken"}}, {"task": tmp}):
+                mine.write_text("mine", encoding="utf-8")
+                grade = ("import json, sys; sys.path.insert(0, sys.argv[1]); import recount; one = {**recount.lines('replies.jsonl')[0], **json.loads(sys.argv[2])}; "
+                         "recount.lines = lambda name: [one]; recount.grade([{**one, 'grade': {'verdict': 'pass', 'check_hash': ''}}], [])")
+                done = subprocess.run([sys.executable, "-B", "-c", grade, str(ROOT / "bench/late"), json.dumps(change)], capture_output=True, text=True)
+                with self.subTest(change=change):
+                    self.assertEqual((done.returncode, mine.read_text(encoding="utf-8")), (1, "mine"))
+                    self.assertIn("replies.jsonl can't be graded:", done.stderr)
 
 
 if __name__ == "__main__":

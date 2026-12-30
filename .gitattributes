@@ -14,3 +14,4 @@ bench/everyday/runs.csv linguist-generated
 bench/fable/*.csv linguist-generated
 bench/agents/*.csv linguist-generated
 bench/climb/runs.csv linguist-generated
+bench/settings/*.csv linguist-generated

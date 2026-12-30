@@ -4,6 +4,61 @@
 
 # Changelog
 
+## 0.4.1 - 2026-12-30
+
+This release adds an option for the effort of your prompts, `prompt_effort`, which is on by default. A new benchmark says which settings to choose. It also mends faults in what counts as a check, in redos and in your own conversation, and more of them where an organization blocks mods.
+
+### What to do
+
+- **Do you keep Opus 5.6 at `xhigh`?** Look at [which settings to choose](docs/BENCHMARK_SETTINGS_2026-12.md#which-settings-to-choose). `prompt_effort` now has Sonnet choose the effort of each prompt on your own model, so many cost less. To have every prompt at `xhigh` as before, set it to `off` in `/config`.
+- **Is your session at `medium`, Claude Code's default?** In an Opus session at a terminal or in an app, harder prompts now run at `high` or `xhigh`, and [those cost more](docs/GUIDE.md#effort-for-each-prompt). To stay at `medium`, set `prompt_effort` to `off` in `/config`.
+- **Is your Claude Code older than 2.1.355?** Run `claude update` first. Versions 2.1.323 to 2.1.354 refuse to load this release. This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began.
+
+### Added
+
+- **A new option, on by default: `prompt_effort`.** With it Sonnet chooses the effort of each prompt in an Opus session: `medium`, `high` or `xhigh`, whatever the session's level. In `claude -p` no prompt gets more than the session has, and on another model it only lowers ordinary prompts. `session_routing` goes on beside it. A line tells you the first time that a prompt gets more effort than your session has. A level that you choose with `/effort` stands for that session. Where your organization has a HIPAA configuration it does nothing, since each new effort would lose the prompt cache there. Behind a gateway that refuses an effort in a message it stops by itself, after one lost cache at most.
+- **A new benchmark says which settings to choose.** [It ran](docs/BENCHMARK_SETTINGS_2026-12.md) `prompt_effort`, `session_routing`, `agent_effort` and `verify_gate`, alone and together, in Opus 5.6 sessions at `xhigh`, over 632 runs. The build that ran had two levels, `medium` and `xhigh`. With that `prompt_effort`, conversations cost 25% less, and by the rule the work didn't suffer. Three levels weren't measured, and neither was this default: the maintainer decided it. The other defaults stay as they were.
+
+### Fixed
+
+#### Your own conversation, agents and redos
+
+- **A model you picked is no longer lost when you resume twice.** After `claude --continue` in a conversation that the router had moved to Sonnet, a `/resume` of one where you picked Sonnet yourself ran on Opus.
+- `/model-router usage` no longer shows a cost below zero where an agent went on with a model that has no known price.
+- A project's command whose text begins like Claude Code's answer to `/model` no longer counts as a model you picked.
+- After two failures in a row of `opus`, `sonnet`, `haiku` or `fable`, that name is now left out for the whole day, also when a run on one exact version such as `claude-opus-5-5` goes well meanwhile.
+- A redo under `max_tier` or `min_tier` no longer names an effort above a `maxEffortLevel` in your settings, or a project's, where the lists move it to another model.
+- A redo that your model lists keep on your session's own model now gets more effort, also where `CLAUDE_CODE_SUBAGENT_MODEL` names a stronger model. It ran just as before.
+- A project's agent file with hundreds of maps inside maps no longer makes a session slow. The plugin reads 12 levels, and takes a deeper file for one that Claude Code may skip.
+- The plugin no longer pauses after a long shell command that changed many files. It took the command apart again for each file.
+
+#### Checks
+
+- Scripts named `type:check`, `types:check`, `ts:check`, `tsc:check` or `eslint:check` count as a check, and their silence as a pass.
+- `make -i`, `mvn -fn` and `-Dmaven.test.failure.ignore` end well whatever failed, so their exit code no longer counts as a pass. The output has to show it.
+- **A check that the command may have left out no longer counts as passed on silence.** Such is one inside an `if`, in a loop that may have nothing to go through, or in `[ -f Makefile ] && make test; true`. Its output has to show the pass, so Claude can be asked for one more run there.
+- **A failed test behind a loop, brackets or `bash -c` no longer counts as passed** where `head`, `tail` or a filter cut the failure off. The same goes for a `tail` of a file or variable that several checks wrote to. With several filters each has to look for failures, and a loop that prints exit codes has to print only 0. A failure that Node counts now shows too where `tr` or `paste` puts its whole summary on one row.
+
+#### Where mods are blocked
+
+- A rule that names a model for `Plan` or `Explore` now counts also when `CLAUDE_CODE_SUBAGENT_MODEL` names the same one. Claude Code doesn't use that variable for these two.
+- **A slow moment no longer stops an agent whose tool calls run side by side.** This is where your organization blocks mods and you set `max_tier`. If the router failed at several calls at once, they counted as failures in a row. The shell guard could then stop an agent that your own rule lets run above the limit. They now count as one.
+- **A project's Node.js version no longer switches the routing off.** This too is where your organization blocks mods. With asdf, mise, nodenv or Volta, a project that names a version you haven't installed made every hook fail. The hooks now take the version you set for all projects, and the project's own only where you set none that is new enough.
+- **An agent that was stopped outside your limits stays without messages all day.** Where your organization blocks mods, the plugin remembers the last 100 agents of a session. After that a message could wake such an agent, for one more answer outside. Now the agent's own log says where it ran.
+
+#### The pages
+
+- **The guide now says rightly when a new effort counts.** From Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, Claude Code keeps an effort until something new is said to Claude, such as your next message. So with `session_routing`, a prompt that comes back to your session's model midway, as in plan mode, can stay at the lower effort until then. The guide said that your own came back at once, and that only Opus 4.8 takes a new effort earlier. Every older model does.
+- [The guide](docs/GUIDE.md#install-update-and-uninstall) shows how to install the plugin without the benchmark's files on your disk: some 13 MB in place of 62. It takes two commands in a shell, since the one you type in a session has no such option.
+
+### For contributors
+
+- The tests play when a new effort counts as Claude Code does it, for your conversation too. A new case, `turn-effort` in `tools/facts.py`, checks it on the real program.
+- `tools/facts.py` puts the real Claude Code into the state of an organization with a HIPAA configuration, with no account: case `hipaa-effort`.
+- For who grades saved benchmark results again: a row that names a file outside its own folder is now refused. Such a row could delete or overwrite any file of yours.
+- `bench/regrade.py` leaves a row whose task has changed its brief or its files since the run. It used to give the old answer today's revision, so the page would have counted it. No published figure came from such a row.
+- A benchmark run now also counts as run from changed code when `tools/headless.py` has uncommitted changes, since each session and each check starts through it.
+
 ## 0.4.0 - 2026-12-29
 
 This release gives the pane five looks to choose from, opens it in every new session and keeps it readable after many agents. `/config` has six options in place of nine. The release also closes ways past `max_tier` and `min_tier`, and mends faults in the checks, the redos and your own conversation.

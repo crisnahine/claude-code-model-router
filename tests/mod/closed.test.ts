@@ -869,11 +869,17 @@ test("a session that is no teammate in a pane keeps its model, and without a lim
   for (const given of [{ ...cap, env: {} }, { ...cap, env: { CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS: '0' } }, { ...cap, isInteractive: false }, { options: {} }]) {
     assert.equal((await (await startedWith(PANE, given)).session.step({})).sent!.model, FABLE, JSON.stringify(given))
   }
-  assert.deepEqual((await startedWith(PANE, { options: { session_routing: 'off' } })).reads, [])
+  assert.deepEqual((await startedWith(PANE, { options: { session_routing: 'off', prompt_effort: 'off' } })).reads, [])
   // Nor do the prompts of a teammate choose its model, which only its command line tells.
   const pane = await startedWith(PANE.replace(` --model ${FABLE}`, ''), { options: {}, model: OPUS })
   assert.equal(pane.reads.length, 1)
   assert.match((await pane.session.fire('command.run', { command: 'model-router', args: '' })).text, /but this session runs as an agent, so no prompt chooses its model/)
+  // Nor their effort, also where that option alone is on.
+  const { session: alone } = await startedWith(PANE, { options: { session_routing: 'off' }, model: OPUS, effort: 'medium' })
+  alone.engine.sorts = async () => ({ isAnswered: true, text: 'xhigh', usage: {} })
+  await alone.prompt('find out why it hangs')
+  await alone.fire('turn.start', { text: 'find out why it hangs', turnId: 't' })
+  assert.deepEqual([(await alone.step({})).sent!.effort, alone.seen.sorted.length], ['medium', 0])
   const { session: off } = await startedWith(PANE, { options: { max_tier: 'sonnet', routing_mode: 'off' } })
   assert.equal((await off.step({})).sent!.model, FABLE, 'with routing off')
 })

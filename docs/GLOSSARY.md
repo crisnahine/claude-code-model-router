@@ -38,6 +38,8 @@ What the project's own words mean, as these pages use them.
 
 **Held**: kept inside a limit. A held effort is at most what `agent_effort` allows. A held value of a project's file is one the router didn't apply.
 
+**HIPAA configuration**: how Anthropic sets up the account of an organization that works with health data. Claude Code then [loses the prompt cache](https://code.claude.com/docs/en/prompt-caching#changing-effort-level) with each new effort.
+
 **Ladder**: the levels in order, each with its model and effort. The pane's look `ladder` draws the models as one, the strongest on top.
 
 **Level**: a model with an effort: lookup, standard, complex, hardest or frontier. A rule can lift an agent to one.
@@ -87,6 +89,8 @@ What the project's own words mean, as these pages use them.
 **Strength**: a model's place in the ranking, from Haiku at 1 to Fable at 4.
 
 **Teammate**: an agent of an agent team, which works beside the main conversation. It keeps the model it starts on.
+
+**Ultracode**: a [setting of Claude Code](https://code.claude.com/docs/en/model-config#choose-an-effort-level) with which Claude splits large work into workflows. While it is on, `prompt_effort` leaves every prompt at your session's effort.
 
 **Unchecked work**: code an agent changed that no check has covered since, such as a test, a type check, a linter or a review.
 

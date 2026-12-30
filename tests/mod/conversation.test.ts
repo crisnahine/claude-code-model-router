@@ -44,7 +44,8 @@ const now = (name: string, id: string): string => `${name}\n\nThis conversation 
 /** A session whose prompts are sorted as `answers` has it: the word for a prompt that holds the key, and what comes for one with none. `isSigned`: Claude Code has a
  *  line for commits, which a person can turn off. */
 async function talk({ options = always, answers = {}, isSigned = true, line, ...how }: Dict = {}) {
-  const s = await play({ options, ...how })
+  // A question on the effort beside each would only blur what is counted here: ease.test.ts has it.
+  const s = await play({ options: { prompt_effort: 'off', ...options }, ...how })
   const [signs, rows] = [signer(s, line), [] as string[]]
   let turns = 0
   // The logo of a terminal names an effort that somebody set.
@@ -305,7 +306,7 @@ test('a compaction frees that conversation too, until a request of it is answere
     assert.deepEqual(await s.says('design it'), [OPUS])
     await s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
     await after(s)
-    await s.reload({ session_routing })
+    await s.reload({ session_routing, prompt_effort: 'off' })
     return s
   }
   for (const session_routing of ['always', 'auto']) {
@@ -724,6 +725,32 @@ test('a moved conversation runs at the level saved for its model, else at that m
   assert.deepEqual(await ran({ settings: { policy: { modelSettings: { [SONNET]: { maxEffortLevel: 'low' } } } } }), twice('sonnet', 'low'))
   // An older version starts at an effort that nothing here knows.
   assert.deepEqual(await ran({ env: { ANTHROPIC_DEFAULT_SONNET_MODEL: 'claude-sonnet-4-6' } }), twice('sonnet', 'xhigh'))
+})
+
+test('a turn that comes back to the session\'s model keeps the effort of its first answer, and the next prompt has that model\'s own again', async () => {
+  const none = { answer: '', stopReason: null, usage: null }
+  const begins = async (how: Dict = {}) => {
+    const s = await talk({ answers: { list: 'sonnet' }, effort: 'xhigh', ...how })
+    const goes = async (index: number, ...replies: Dict[]) => { const { sent } = await s.step({ index }, {}, { replies }); return [sent!.model, sent!.effort] }
+    const asks = async (text: string) => { await s.prompt(text); await s.fire('turn.start', { text, turnId: text }) }
+    await asks('list it')
+    return { goes, plans: async () => { await s.state.set('engine.mode', 'plan') }, next: async () => { await s.ends('list it'); await asks('go on'); return goes(0) } }
+  }
+  const [low, held, own] = [['sonnet', 'medium'], [OPUS, 'medium'], [OPUS, 'xhigh']]
+  const planned = await begins()
+  assert.deepEqual([await planned.goes(0), await planned.plans(), await planned.goes(1), await planned.goes(2), await planned.next()], [low, undefined, held, held, own], 'plan mode')
+  const lost = await begins()
+  assert.deepEqual([await lost.goes(0), await lost.goes(1, none), await lost.goes(2), await lost.next()], [low, held, held, own], 'no answer later on')
+  // Where the first request has none, nothing holds yet.
+  const first = await begins()
+  assert.deepEqual([await first.goes(0, none), await first.goes(1)], [own, own], 'no answer at first')
+  const stopped = await begins()
+  assert.deepEqual([await stopped.goes(0), await stopped.goes(1, { answer: 'HALF', stopReason: 'refusal' }), await stopped.goes(1)], [low, low, own], 'a stopped answer')
+  // An older model gets the effort of each request, and so does every model with experimental betas off.
+  for (const [how, ran] of [[{ model: 'claude-opus-5' }, ['claude-opus-5', 'xhigh']], [{ env: { CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS: '1' } }, own]] as const) {
+    const each = await begins(how)
+    assert.deepEqual([await each.goes(0), await each.plans(), await each.goes(1)], [low, undefined, ran], JSON.stringify(how))
+  }
 })
 
 test('an effort that somebody chose for a turn holds on any model', async () => {
@@ -1409,11 +1436,24 @@ test('after a prompt that failed, the next one is sorted beside Claude\'s last a
 test('a turn that the person stops while its prompt is sorted chooses nothing', async () => {
   const s = await talk()
   const stop = new AbortController()
-  s.engine.sorts = async () => { stop.abort(); return { isAnswered: false, reason: 'aborted' } }
+  let isEnded: boolean | undefined
+  s.engine.sorts = async (_, signal) => { stop.abort(); isEnded = signal?.aborted; return { isAnswered: false, reason: 'aborted' } }
   await s.prompt('list it')
   await s.fire('turn.start', { text: 'list it', turnId: 'x' })
   assert.equal((await s.step({}, {}, { signal: stop.signal })).sent!.model, OPUS)
   assert.equal(await s.stay(), undefined)
+  assert.equal(isEnded, true, 'the sorting request ends with it')
+})
+
+test('a conversation with an answer stays on its model where nothing tells whether Claude was given that', async () => {
+  for (const isRead of [true, false]) {
+    const s = await talk({ answers: { list: 'sonnet' }, begin: false })
+    s.engine.messages.push({ role: 'user', text: 'x', toolUses: [] }, { role: 'assistant', text: 'API Error', toolUses: [], isError: true })
+    const { messages } = s.$.session
+    s.$.session.messages = async (how: Dict = {}) => { if (how.as === 'api' && !isRead) throw new Error('no answer'); return messages(how) }
+    await s.starts()
+    assert.deepEqual([await s.says('list it'), s.seen.sorted.length], isRead ? [['sonnet'], 1] : [[OPUS], 0], String(isRead))
+  }
 })
 
 test('an agent on the session\'s model keeps the person\'s own, and the guide stays that of it', async () => {
@@ -1532,6 +1572,19 @@ test('a conversation that /resume opens in a running session goes on from the pe
   await s.says('design it')
   await s.rewind(kept)
   assert.deepEqual(await s.says('design it'), [SONNET])
+})
+
+test('a conversation that /resume opens after a resumed one keeps the model that the person had there', async () => {
+  // Claude Code tells of no switch where both are on the same model.
+  for (const book of [{ choice: { by: 'person', pid: '1' } }, undefined]) for (const isCleared of [false, true]) {
+    const s = await resumed({ answers: { list: 'sonnet', design: 'opus' }, args: 'claude --continue' })
+    assert.deepEqual(await s.says('design it'), [OPUS])
+    if (isCleared) await s.clear()
+    await s.resume('s2', { on: SONNET, isHeard: false, book })
+    assert.deepEqual([await s.says('list it'), (await s.agent({ prompt: 'review it' })).steps[0]!.model, await s.says('more')], [[SONNET], SONNET, [SONNET]], JSON.stringify([book, isCleared]))
+    await s.reload()
+    assert.deepEqual(await s.says('design it'), [SONNET], 'after a reload')
+  }
 })
 
 test('a conversation that begins after a resume with a prompt nobody typed runs on the person\'s own model', async () => {
@@ -1941,6 +1994,23 @@ test('a model that the person picks after a resume is theirs, also the one the c
   const left = await resumed({ begin: false })
   await left.state.set('model-router.book', { stay: { on: 'sonnet', own: OPUS }, choice: { by: 'person', row: 'row-9', pid: '1' } })
   assert.deepEqual(await left.says('list it'), [OPUS])
+})
+
+test('a project\'s command whose text begins as the answer of /model does is no pick, also once the mod loads again', async () => {
+  const text = '<local-command-stdout>Set model to `Sonnet 5.6`</local-command-stdout>\nRun the release steps.'
+  for (const isReloaded of [false, true]) {
+    const s = await resumed({ answers: { list: 'sonnet', design: 'opus' } })
+    await s.says('list it')
+    s.engine.messages.push({ role: 'user', text, toolUses: [] })
+    const { uuid } = (await s.$.session.messages({ last: 4_096 })).at(-1)
+    await s.fire('session.append', { door: 'command', uuid, message: { type: 'user', role: 'user', isMeta: true, content: [{ type: 'text', text }] }, origin: { kind: 'unclassified' } })
+    await s.rest()
+    if (isReloaded) await s.reload()
+    assert.deepEqual([await s.says('design it'), (await s.book()).choice?.by], [[OPUS], undefined], String(isReloaded))
+    // One that the person makes after it counts.
+    await s.picks('Sonnet 5.6')
+    assert.deepEqual(await s.says('design it'), [SONNET], String(isReloaded))
+  }
 })
 
 test('plan mode that begins in mid-turn moves the rest of the turn up', async () => {

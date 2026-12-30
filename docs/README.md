@@ -36,20 +36,20 @@ Model Router is a Claude Code plugin. On the default settings of [most accounts]
 <td width="50%" valign="top"><a href="BENCHMARKS.md"><b>Benchmarks</b></a><br>How is it measured against Claude Code without it?</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="BENCHMARK_SETTINGS_2026-12.md"><b>Benchmark of the settings</b></a><br>Which settings are best, alone and together?</td>
 <td width="50%" valign="top"><a href="BENCHMARK_OPUS_5.6.md"><b>Benchmark on Opus 5.6</b></a><br>What did requests cost with session routing?</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="BENCHMARK_OPUS_5.6_2026-12-26.md"><b>Benchmark on Opus 5.6, 26 December 2026</b></a><br>What did everyday requests cost with session routing?</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md"><b>Benchmark on Fable 5.2 and Opus 5.6, December 2026</b></a><br>What did work with agents cost, and was it solved?</td>
+</tr>
+<tr>
 <td width="50%" valign="top"><a href="BENCHMARK_FABLE_5.2.md"><b>Benchmark on Fable 5.2</b></a><br>What did work with agents cost in a Fable session?</td>
-</tr>
-<tr>
 <td width="50%" valign="top"><a href="BENCHMARK_0.3.1.md"><b>Benchmark of 0.3.1</b></a><br>What did tasks cost with 0.3.1 and without it?</td>
-<td width="50%" valign="top"><a href="LATE_ANSWERS.md"><b>Late answers</b></a><br>Does Sonnet stay right late in a long conversation?</td>
 </tr>
 <tr>
+<td width="50%" valign="top"><a href="LATE_ANSWERS.md"><b>Late answers</b></a><br>Does Sonnet stay right late in a long conversation?</td>
 <td width="50%" valign="top"><a href="TESTING.md"><b>Testing</b></a><br>Which checks gate a change, and how do I run them?</td>
-<td width="50%"></td>
 </tr>
 <tr><th colspan="2" align="left">The project<br><sub>What changed, and how to take part.</sub></th></tr>
 <tr>

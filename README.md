@@ -16,7 +16,9 @@ In a terminal, if you paste it, press `y`, then Enter on **Install for you**. VS
 
 **3. See it work.** Type `/clear`, since a conversation that already had an answer keeps your model. Then ask for something ordinary, such as "List every TODO in this project." A line in the chat says: "This conversation runs on Sonnet: ordinary work." If none comes, `/model-router` says why.
 
-Your conversation never runs on a stronger model than your session's own. A session is one run of Claude Code. With `session_routing` at `off` your own conversations stay as they are.
+Your conversation never runs on a stronger model than your session's own. A session is one run of Claude Code. With `session_routing` at `off` your own conversations stay on your session's model.
+
+**In an Opus session Sonnet also chooses the effort of each prompt:** `medium`, `high` or `xhigh`. That is `prompt_effort`, on by default. In a session at `medium`, a prompt that gets more [costs you more](docs/GUIDE.md#effort-for-each-prompt). Set it to `off` in `/config` to keep every prompt at your session's effort.
 
 **It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` (one request, no chat) in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 
@@ -97,7 +99,7 @@ What speaks against it:
 - **You see when it leaves your model.** A line in the chat says so, and the status line then names the new one. Until such a line comes, your session's own model answers. `/model-router` says which one it is now.
 - **You have the last word.** Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with `/model`. Your pick stands for that session, until you type `/model-router on`. In an app, choosing the model that your session already has [is no pick](docs/GUIDE.md#what-comes-before-session-routing). With `always`, a new session sorts your prompts again. In a terminal, `Enter` in the `/model` list and `/model <name>` also save your pick for new sessions. `auto` leaves such sessions alone, until you choose **Default** in that list. Press `s` in that list to switch for this session only.
 - **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model, and not in `claude -p`. `always` acts in [nearly every session](docs/GUIDE.md#session-routing), unless you pick a model for it. In a Sonnet session hard work then stays on Sonnet, and in a Fable session it goes to Opus.
-- **A higher effort stays with your own model.** In a session at `xhigh`, ordinary work runs on Sonnet at Sonnet's own effort: `medium`, or the level you saved for it.
+- **A higher effort stays with your own model.** With `session_routing` at `always` in a session at `xhigh`, ordinary work runs on Sonnet at Sonnet's own effort: `medium`, or the level you saved for it.
 - **In the desktop app** a model that you chose before the first prompt doesn't count as picked, since the app doesn't tell the plugin of it. Name it in that prompt: "Use fable for this."
 - **If the sorting fails,** your session's own model does the work.
 
@@ -137,11 +139,11 @@ Against plain Sonnet the work cost <!--f over_sonnet-->34% more<!--/f--> per tas
 ## What it doesn't do
 
 - **It saves nothing on work that stays on Opus.** In the benchmark the <!--f never-->18<!--/f--> tasks that always stayed there cost <!--f never_more-->1% more<!--/f--> on average.
-- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. We haven't measured long ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). But 20 runs of ten tasks are few: it could still fail one in seven, or more.
+- **It saves less in a long, mixed conversation, or nothing, and [can cost a little more](docs/GUIDE.md#session-routing).** The first hard prompt moves it to Opus, which pays for the whole text again. It stays there until `/clear` or a compaction, so clear between jobs. At `xhigh`, eight conversations of six prompts cost <!--f settings_talk_always_times-->0.87 times<!--/f--> as much with `always`, [which isn't proven](docs/BENCHMARK_SETTINGS_2026-12.md#conversations). We haven't measured longer ones with the plugin. In a test without it, Sonnet solved <!--f late-->20 of 20<!--/f--> ordinary prompts late in two long ones, [as Opus did](docs/LATE_ANSWERS.md). But 20 runs of ten tasks are few: it could still fail one in seven, or more.
 - **It can sort wrongly**, and it doesn't check the answers.
 - **A repository's settings can turn it off.** The plugin can't see that, so it can't warn you. [SECURITY.md](docs/SECURITY.md#known-ways-past-a-limit) lists every known way past a limit.
 
-Where `session_routing` acts, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
+Where `session_routing` or `prompt_effort` acts, your prompts go to Sonnet at your own provider to be sorted, with the end of Claude's last answer, and nowhere else. The plugin opens no connection of its own and stores no prompt. [What it does keep](docs/SECURITY.md#what-it-stores) stays on your machine.
 
 ## It routes agents too
 
@@ -160,13 +162,15 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | :- | :- |
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
+| Have the effort of each prompt chosen for you, all on Opus | Set `session_routing` to `off`, and leave `prompt_effort` at `on`. Against a session all at `xhigh`, conversations cost <!--f settings_talk-->25% less<!--/f--> in [our benchmark](docs/BENCHMARK_SETTINGS_2026-12.md), which ran an earlier build with two levels. [Three levels weren't measured](docs/GUIDE.md#effort-for-each-prompt) |
+| Keep every prompt at your session's effort | Set `prompt_effort` to `off` |
 | See what your agents cost and, with `session_routing` on, which models answered you | `/model-router usage` |
 | Turn all of it off until the next `/clear` or session | `/model-router off` |
-| Leave your own conversations alone | Set `session_routing` to `off` |
+| Leave your own conversations alone | Set `session_routing` and `prompt_effort` to `off` |
 | Turn all of it off for good | Set `routing_mode` to `off` |
 | Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router`. If you turned it on for single projects, [one more command](docs/GUIDE.md#install-update-and-uninstall) |
 
-The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
+[The benchmark of the settings](docs/BENCHMARK_SETTINGS_2026-12.md#which-settings-to-choose) says which ones to choose for quality, or for cost. The guide has [every option](docs/GUIDE.md#options), [every command](docs/GUIDE.md#commands) and [what to do about a surprise](docs/GUIDE.md#fix-a-surprise).
 
 ## Check the benchmark yourself
 
@@ -184,7 +188,7 @@ Two reasons for doubt: we measured our own plugin, and Claude wrote the tasks. T
 
 - Claude Code 2.1.355 or later. `claude --version` shows yours, and `claude update` updates it. [Older ones](docs/FAQ.md#what-happens-on-an-older-claude-code) refuse it or aren't supported.
 - `sh` on your `PATH`. macOS and Linux have it. On Windows, Git for Windows brings it, and [one more step](docs/GUIDE.md#install-update-and-uninstall) may be needed.
-- Mods, which are plugin code that runs inside Claude Code. Where your organization blocks them, `session_routing` does nothing, [less works](docs/GUIDE.md#where-mods-are-blocked), and you need Node.js 18 or later.
+- Mods, which are plugin code that runs inside Claude Code. Where your organization blocks them, `session_routing` and `prompt_effort` do nothing, [less works](docs/GUIDE.md#where-mods-are-blocked), and you need Node.js 18 or later.
 
 This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began. CI also checks it on 2.1.355.
 
@@ -195,7 +199,7 @@ This version was checked on 2.1.358, the newest Claude Code in the terminal, VS 
 Found a bug, or have a question? Open a [GitHub issue](https://github.com/crisnahine/claude-code-model-router/issues).
 
 <p>
-  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.4.0"></a>
+  <a href="CHANGELOG.md"><img src="docs/assets/badge-version.svg" height="24" alt="version 0.4.1"></a>
   <a href="#requirements"><img src="docs/assets/badge-claude-code.svg" height="24" alt="Claude Code 2.1.355 or later"></a>
   <a href="LICENSE"><img src="docs/assets/badge-license.svg" height="24" alt="license: Apache-2.0"></a>
 </p>

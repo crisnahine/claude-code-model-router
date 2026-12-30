@@ -9,6 +9,7 @@ import type { Desk } from './mod/board'
 import { ARGUMENTS, COMMAND, DESCRIPTION, runCommand } from './mod/command'
 import { compactAgent, notCompacted } from './mod/compaction'
 import { countAsked, findResumed, mainRequest, noteCommand, noteSwitch } from './mod/conversation'
+import { eased, keepTheirs, nameAhead } from './mod/ease'
 import { noteChange, noteFlag, noteLogo } from './mod/effort'
 import { countSoFar, keepCounted, keepTypes, reports, runEnded, waits } from './mod/ends'
 import { compacted, described, listed } from './mod/guide'
@@ -115,6 +116,7 @@ export const register: Register = (on, options) => {
     }
     // Before the others hear it, since nothing runs after one that takes longer than Claude Code waits. The store's writes go on by themselves. Claude Code
     // never lists a workflow's agent, so after a reload only its kept type tells of one that may still be at work.
+    if (e.reason === 'clear') await keepTheirs($, live).catch(() => {})
     forgetSession(live, e.reason === 'clear', (id, { isWorking, isOld, agent, isCounted }) => isWorking || waits(listed, id) || (!!isOld && !!agent && !isCounted))
     forget(desk, listed)
     const done = await next(e)
@@ -127,6 +129,8 @@ export const register: Register = (on, options) => {
   on('session.load', async ($, e, next) => {
     const done = await next(e)
     if (done.skip === undefined) {
+      live.sortedTo = undefined // it can be from after the point that a rewind goes back to
+      if (live.typed === null) live.pick = { isTheirs: false, ...live.pick, isGiven: !e.messages || e.messages.length > 0 }
       afterwards($, () => {
         // Of the agents that go on in another conversation.
         keepCounted($, live)
@@ -134,7 +138,11 @@ export const register: Register = (on, options) => {
         // An event of one of them can have woken the mod before the new conversation was there.
         if (done.id && done.id !== live.id) Object.assign(live, { loading: undefined, id: null, open: null })
         return (live.loading ? load($, live) : wake($, live)).then(async () => {
-          if (e.id !== undefined && !e.messages) await findResumed($, live).catch(() => {}) // by /resume, and not a rewind
+          if (e.id !== undefined && !e.messages) { // by /resume, and not a rewind
+            await findResumed($, live).catch(() => {})
+            // Whose model the conversation before was on says nothing of one that was never moved.
+            if (live.resumed && !live.book.stay) live.resumed = { on: live.resumed.on }
+          }
           keepSession($, live)
           await keepClosed($, desk)
           await settleLook($, live)
@@ -175,8 +183,14 @@ export const register: Register = (on, options) => {
 
   on('prompt.attachment', { type: ['instructions', 'skill_listing'] }, ($, e, next) => attached($, live, e, next)).catch(passed)
 
-  on('attribution.text', ($, e, next) => signed($, live, desk, e, next)).catch(passed)
-  on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => told($, live, desk, e, next)).catch(passed)
+  on('attribution.text', ($, e, next) => {
+    nameAhead($, live, next.signal)
+    return signed($, live, desk, e, next)
+  }).catch(passed)
+  on('prompt.attachment', { type: 'remote_session_change' }, ($, e, next) => {
+    nameAhead($, live, next.signal)
+    return told($, live, desk, e, next)
+  }).catch(passed)
   on('prompt.attachment', { type: 'agent_listing_delta' }, ($, e, next) => listed($, live, e, next)).catch(passed)
 
   on('tool.call', ($, e, next) => toolCall($, live, e, next)).catch(passed)
@@ -217,7 +231,7 @@ export const register: Register = (on, options) => {
     await checkAdvisor($, live)
     if (agentId === undefined) {
       mainStep(live, e)
-      return yield* live.mate ? mateStep($, live, live.mate, e, next) : mainRequest($, live, desk, e, next)
+      return yield* live.mate ? mateStep($, live, live.mate, e, next) : mainRequest($, live, desk, e, eased($, live, e, next))
     }
     return yield* agentStep($, live, desk, { ...e, agentId }, next)
   }).catch(async function* ($, e, next) {

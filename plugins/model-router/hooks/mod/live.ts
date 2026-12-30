@@ -9,7 +9,7 @@ import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
 import { BUILT_IN } from '../core/claude'
 import type { Meant } from '../core/claude'
-import { isMistyped } from '../core/config'
+import { mistyped } from '../core/config'
 import { PICKED, stayText } from '../core/conversation'
 import type { Choice, Left } from '../core/conversation'
 import { bare, isTested } from '../core/ids'
@@ -26,6 +26,7 @@ import { Setup, switchesOf } from '../core/setup'
 import type { Definition } from '../core/types'
 import { NO_ASKED } from '../core/usage'
 import type { Asked, Spent } from '../core/usage'
+import { truthy } from '../core/text'
 import { edited, openSince } from '../core/work'
 import type { ShellLine } from '../core/work'
 import { serverOf, worldOf } from '../core/world'
@@ -35,6 +36,8 @@ import { nothingSeen, readMachine } from './machine'
 import type { Seen } from './machine'
 import { noSearches } from './searches'
 import type { Searches } from './searches'
+import { refusesEffort } from './refusals'
+import type { Heard } from './refusals'
 import { nothingMerged } from './settings'
 import type { Merged } from './settings'
 import { keepOpen, marksIn, openIn } from './storage'
@@ -139,7 +142,17 @@ export type Turn = { steps: number; chosen: Chosen; model?: string
   undo?: (() => void) | undefined // takes back what its prompt chose, there until an answer came
   isLost?: boolean // its last request brought no answer, or one that a safety classifier stopped
   isPlanned?: boolean // plan mode began in it, and its requests were moved for that
+  sorted?: string | null // what its prompt was sorted as, null where that failed, not there before somebody asked
+  // The rest up to `isKept` is for the option prompt_effort.
+  began?: unknown // the effort that Claude Code gave its first request
+  from?: string | undefined // `sortedTo` as it began
+  isPicked?: boolean // the person chose the session's effort
+  names?: Promise<string | null | undefined> // the level that Sonnet names for its prompt, in an Opus session, undefined where nothing was asked
+  level?: string | null // the one that its prompt was sorted to, null for the session's own effort
+  isJoined?: boolean // the person typed a message over it, which nothing sorts
+  isKept?: boolean // its next requests go out as they came: a safety classifier stopped an answer
   tells?: boolean // the person reads in it what `auto` does
+  tellsRaise?: boolean // and that it got more effort than their session has
   way?: Way | undefined
   ahead?: Pick<TurnStepInput, 'model' | 'index'> & { way: Promise<To> } | undefined } // where its next request goes, asked before that went out
 /** Where a request goes, null for the model Claude Code sends it on, and at what effort where nobody chose one for the turn: at no more than `most`, and at the second of
@@ -154,8 +167,10 @@ export type Listed = { revision: string | undefined; branch: string | null | und
 
 export type Live = {
   options: PluginOptions // as Claude Code gives them
-  isMistyped?: boolean // the settings have a `session_routing` that it doesn't take, at the last look
+  mistyped?: Record<string, string> // what counts for each option that is on by default and has a value it doesn't take in the settings, at the last look
   agentEffort?: string // the most effort that an agent takes over, at the last look
+  server?: string // where its models come from, at the last look
+  heard: Heard // what the transcript told of the requests
   seen: Seen
   reading?: Promise<Reads> // what a look reads, while it is read
   offers: Map<string, Offered>
@@ -215,6 +230,10 @@ export type Live = {
   rows: Set<string> // the answers of /model that were read
   said?: Choice | undefined // what the person said last of the model, which holds for the session, whatever record a rewind or a /clear puts in place
   isTold?: boolean | undefined // whether the person read what `auto` does and got an answer, undefined before the store was asked
+  isRaiseTold?: boolean | undefined // the same of a prompt that got more effort than the session has
+  pick?: PluginState['model-router']['session']['pick'] // the session's effort as its last prompt had it, whether the person chose it, and `before` a /clear the level that the rows told of
+  logoOf?: string // the model that Claude Code's logo names
+  sortedTo?: string | undefined // what the last prompt was sorted to, for the option prompt_effort: the level in an Opus session, and else the model
   resumed?: { on: string; own?: string } | undefined // the model Claude Code put the session on as it resumed, and the person's own where the record doesn't tell
   fell?: string | undefined // the model Claude Code last put the session on by itself
   flagged?: unknown // the effort in the settings given for this session alone, as Claude Code last read them
@@ -228,15 +247,15 @@ const facts = <K extends Exclude<keyof Live, Kept>>(those: Pick<Facts, K>): Pick
 
 /** Those of one conversation: a /clear or a resume starts them over. */
 const ofConversation = () => facts({
-  book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(), fell: undefined,
+  book: NO_BOOK, loading: undefined, id: null, open: null, pending: [], said: undefined, queued: undefined, noticed: new Set(), named: new Map(), sent: new Map(), byShells: new Map(), listed: new Map(), slow: new Set(), early: new Map(), waiting: new Map(), loops: new Map(), rules: NOTHING, others: new Map(), asked: NO_ASKED, forks: [], rows: new Set(), fell: undefined, sortedTo: undefined,
   isCompacted: false, heardStop: false, effort: null, turn: { steps: 0, chosen: 'unknown', isOver: true }, hearsSkills: false, isAsked: false, loaded: null, isShown: false,
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined,
+  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), mistyped: undefined, agentEffort: undefined, server: undefined, heard: { path: '', at: 0 }, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, isRaiseTold: undefined, logoOf: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
-const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })
+const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, pick: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })
 export const begin = (options: PluginOptions): Live => ({ ...ofConversation(), ...ofLoad(options), ...ofSession() })
 
 export function remember<V>(map: Map<string, V>, key: string, value: V, most = KEPT): V {
@@ -249,6 +268,12 @@ export function remember<V>(map: Map<string, V>, key: string, value: V, most = K
 /** The model behind a family's name, or that name where nothing tells. */
 export function idOf({ ids, resumed }: Live, setup: Setup, family: string): string {
   return ids.get(family) ?? (resumed && setup.reg.family(resumed.on) === family ? resumed.on : setup.runsAs(family)) ?? family
+}
+
+/** The person chose the session's effort while it runs. */
+export function noteTheirs(live: Live): void {
+  live.pick = { ...live.pick, isTheirs: true }
+  live.turn.isPicked = true
 }
 
 /** What the turn's next request goes out on is asked anew. */
@@ -274,7 +299,7 @@ export function loopOf(live: Live, agentId: string): Loop {
 export const effortNow = ({ effort, picked }: Loop): string | null => (picked ? picked.effort : effort)
 
 /** The plugin's options as they count. */
-const optionsNow = ({ options, isMistyped }: Live): PluginOptions => (isMistyped ? { ...options, session_routing: 'off' } : options)
+const optionsNow = ({ options, mistyped }: Live): PluginOptions => ({ ...options, ...mistyped })
 /** This session's options that need nothing read. */
 export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesOf(optionsNow(live), live.book.switched)
 
@@ -282,7 +307,7 @@ export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesO
 export const isPersons = (live: Live): boolean => !live.mate && !live.runsAsAgent
 /** The effort of the person's own model where the session showed `effort`: after a resume Claude Code sends what it has for the model it put the session on, unless the
  *  person set one. */
-function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | null): string | null {
+export function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | null): string | null {
   const { sessionModel: own } = setup.input
   return resumed && !typed && own && effort === startEffort(setup, resumed.on) ? startEffort(setup, own) : effort
 }
@@ -290,6 +315,17 @@ function homeEffort({ resumed, typed }: Live, setup: Setup, effort: string | nul
 export const ownEffort = (live: Live, setup: Setup, model: string): string | null => homeEffort(live, setup, live.own ?? live.logo ?? startEffort(setup, model, live.typed))
 /** The one that the latest request ran at, which tells nothing of the next one's once `isShown` is off. */
 export const shownEffort = (live: Live, setup: Setup): string | null => homeEffort(live, setup, live.effort)
+
+/** Why each new effort loses the prompt cache on a model of `family` that could keep it, null where it doesn't. Where the rules aren't known, as with a gateway or at a cloud
+ *  provider, Claude Code keeps the cache (tools/facts.py, hipaa-effort) unless the server refuses. */
+export async function effortCost($: EngineInterface, live: Live, family: string): Promise<'cache' | 'hipaa' | 'refused' | null> {
+  if (truthy(await $.env.get('CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS'))) return 'cache'
+  if ((await $.session.info()).dataRules?.includes('hipaa')) return 'hipaa'
+  return await refusesEffort($, live, family) ? 'refused' : null
+}
+
+/** Whether nobody sees the session, as with `claude -p`. */
+export const isPrint = ({ isInteractive, isApps }: Live): boolean => !(isInteractive || isApps)
 const MOST = 'medium' // the effort of a session up to which `session_routing: auto` was tested
 /** Why the prompts of the main conversation don't choose its model, null where they do, and `by` says who does. `auto` leaves every session alone but one at a person's
  *  prompt for which nobody named a model, on what it was tested on. */
@@ -299,7 +335,7 @@ export function leftBy(live: Live, setup: Setup, by = live.book.choice?.by): Lef
   if (!isPersons(live)) return 'agent'
   if (by === 'person') return 'person'
   if (sessionRouting === 'always') return null
-  if (!(live.isInteractive || live.isApps)) return 'print'
+  if (isPrint(live)) return 'print'
   if (isNamed && by !== 'router') return 'named'
   if (!own || !isTested(own)) return 'model'
   const effort = ownEffort(live, setup, own)
@@ -362,8 +398,8 @@ export const unheld = (): Held => ({ first: null, sent: null, count: null, held:
  *  model back. A /clear empties this, so it is written again after it. It waits for the record, since a resume can still put that back. Never throws. */
 export function keepSession($: EngineInterface, live: Live): void {
   void live.loading?.then(() => {
-    const { resumed, own, logo, typed, flagged, mate, turn: { isFreed }, isTerminal, advisor, ids } = live
-    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, logo, typed, flagged, isFreed, isMate: !!mate, ids: Object.fromEntries(ids), ...(isTerminal ? { advisor } : {}) })))
+    const { resumed, own, pick, logo, typed, flagged, mate, turn: { isFreed }, isTerminal, advisor, ids } = live
+    return $.state.set(SESSION, JSON.parse(JSON.stringify({ resumed, own, pick, logo, typed, flagged, isFreed, isMate: !!mate, ids: Object.fromEntries(ids), ...(isTerminal ? { advisor } : {}) })))
   }).catch(() => {})
 }
 
@@ -379,6 +415,7 @@ export async function takeSession($: EngineInterface, live: Live): Promise<void>
   }
   live.resumed ??= value.resumed
   live.logo ??= value.logo ?? null
+  live.pick ??= value.pick
   live.flagged ??= value.flagged
   live.ids = new Map([...Object.entries(value.ids ?? {}), ...live.ids])
   if (value.isMate) live.mate ??= unheld()
@@ -453,10 +490,10 @@ export type Look = { world: World; setup: Setup; server: string; marks: Marks; n
 export async function look($: EngineInterface, live: Live, { parent, isNested = false }: { parent?: string; isNested?: boolean } = {}): Promise<Look> {
   const [machine, all, named] = await readTogether($, live)
   const { settings: { policy, flag, user } } = machine
-  live.isMistyped = isMistyped([policy, flag, user], live.options)
+  live.mistyped = mistyped([policy, flag, user], live.options)
   const sessionModel = ownOf(live, named)
   const now = Date.now()
-  const server = serverOf(machine)
+  const server = live.server = serverOf(machine)
   const marks = settled(marksAt(all, server), now)
   const world = worldOf({ ...machine, options: optionsNow(live), marks, now, switched: live.book.switched, sessionModel })
   live.agentEffort = world.options.agentEffort

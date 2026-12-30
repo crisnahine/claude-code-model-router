@@ -60,9 +60,13 @@ export const noPrograms = (names: readonly string[]): string[] =>
 
 export type Changed = { path: string; mtime: number }
 
-/** Whether a command line names the file at `path`, whatever folder it runs in. A path that starts above the project holds more than `path` does. */
-export const isNamed = (line: string, path: string): boolean => line.split(/[\s'"`;&|()<>=]+/).map(word => word.replaceAll('\\', '/').replace(/^\.\//, ''))
-  .some(word => !!word && (`/${path}`.endsWith(`/${word}`) || (/^(?:[/~$]|\.\.\/|[a-z]:\/)/i.test(word) && word.endsWith(`/${path}`))))
+/** Tells of a path whether a command line names the file there, whatever folder it runs in. A path that starts above the project holds more than the
+ *  file's own does. The line is split once for all files, since a long one can stand beside hundreds of them. */
+export function namedIn(line: string): (path: string) => boolean {
+  const words = new Set(line.split(/[\s'"`;&|()<>=]+/).map(word => word.replaceAll('\\', '/').replace(/^\.\//, '')).filter(Boolean))
+  const above = [...words].filter(word => /^(?:[/~$]|\.\.\/|[a-z]:\/)/i.test(word))
+  return path => path.split('/').some((_, n, parts) => words.has(parts.slice(n).join('/'))) || above.some(word => word.endsWith(`/${path}`))
+}
 
 /** The project files that changed from `since` to `until` and hold no file tool's write: an agent's shell changed them. */
 export const byShell = (work: Work, files: readonly Changed[], since: number, until: number): string[] =>

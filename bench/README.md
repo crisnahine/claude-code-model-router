@@ -39,10 +39,11 @@ What each file does:
 | `configs.json` | The [configurations](#configurations). |
 | `prices.json` | List prices by model. |
 | `won.json` | What won: a fingerprint of each protected part of the design, and the round that won with it, or `pending`. `python3 tools/won.py` keeps it, and [the strategy](../docs/STRATEGY.md) says why. |
-| `headline.json` | Every figure of the newest round of single requests, and of the two on work with agents, that a page quotes ([Renewing the figures](#renewing-the-figures)). |
+| `headline.json` | Every figure of the newest round of single requests, of the two on work with agents and of the one on settings, that a page quotes ([Renewing the figures](#renewing-the-figures)). |
 | `tasks/<id>/` | One task each ([Adding a task](#adding-a-task)). |
 | `results/` | Made by a round, none here now: the `*.jsonl` rows the page judges, `limited/` for runs set aside, and `transcripts/`, which Git ignores. |
 | `always/` | [The round at `always`](#the-round-at-always) on Opus 5.6, the newest of single requests: its rule, records, scripts and tasks. |
+| `settings/` | [The round on settings](#the-round-on-settings), on Opus 5.6 at `xhigh`: its four rules and records. |
 | `everyday/` | [The everyday round](#the-everyday-round) on Opus 5.6, the one before: its rule, records, scripts and tasks. |
 | `climb/` | [The two hardest tasks of that round](#the-two-hardest-tasks) on stronger settings: its rule and records. |
 | `fable/` | [The round in a Fable session](#the-round-in-a-fable-session), on Fable 5.2: its rule, records and scripts. |
@@ -239,6 +240,7 @@ Most fields say what they are. These need a word:
 | Field | Meaning |
 | :-- | :-- |
 | `passed`, `grade` | Whether the check passed, with its `verdict`, `reason`, `check_hash` and `sandbox`. `score` counts items `found` and `stray` where the check does. |
+| `task_hash` | What the run was asked: a hash of the task's brief and the files in its `repo/`. |
 | `stopped_by` | `timeout`, `budget` or `signal`. A run stopped by the first two counts as failed, whatever its files hold. |
 | `cost_known`, `cost_source` | Whether Claude Code gave the cost, and where it came from: `result`, `transcripts` or `budget`. |
 | `wakeup_wait_ms` | The part of `wall_ms` that the run sat idle until a `ScheduleWakeup` it had set. |
@@ -266,7 +268,7 @@ Where every configuration solves nearly every run, a WIN is a cost result and sa
 python3 bench/regrade.py bench/results/*.jsonl --tasks review-three-changes
 ```
 
-This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left. The end of the output counts the rows that had today's grade already. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs.
+This rebuilds each run's work from its row and runs today's check on it, in every configuration. The new grade goes in the row, and the first stays in `graded_before`. A row whose work isn't whole is named and left, and so is one that names a file outside its work folder. The end of the output counts the rows that had today's grade already. A file that a round is still writing is refused. A task whose brief or `repo/` changed needs new runs, so its older rows are left by their `task_hash`. A row without one is graded only on its task's current `revision`.
 
 ## Adding a task
 
@@ -376,6 +378,8 @@ Then run `export REAL_OUT=<a new folder>`, and `bash bench/always/run.sh free`. 
 
 A new round is a new study. To measure a newer build or other tasks, copy the scripts and the rule to a folder of their own, and change `conf.py` there before the first paid run.
 
+The folders of the published rounds hold some files twice, such as `money.py` and `api.py`. They stay there: the `code_hash` in each `FROZEN.json` covers these files, by their names in that folder. So anybody who puts the changed lines back can still work it out.
+
 ## The everyday round
 
 `everyday/` holds the round of [docs/BENCHMARK_OPUS_5.6_2026-12-26.md](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests, each typed plainly into three kinds of session. It has a rule and scripts of its own, so `run.py` and `analyze.py` don't read it, and its tasks stand apart from those in `tasks/`.
@@ -402,6 +406,23 @@ A new round is a new study. Run `export REAL_OUT=<a new folder>` before both com
 - `fake.py`: take the model from that variable, and expect `always`.
 - `read.py` and `RULES.md`: "at auto" to "at always".
 - `sim.py`: in `WORSE`, five and seven tasks in place of three and four. [Its two rows name too much](../docs/BENCHMARK_OPUS_5.6_2026-12-26.md#how-to-check-it). Then put its tables into `RULES.md`.
+
+## The round on settings
+
+`settings/` holds the round of [docs/BENCHMARK_SETTINGS_2026-12.md](../docs/BENCHMARK_SETTINGS_2026-12.md): `prompt_effort`, `session_routing`, `agent_effort` and `verify_gate`, alone and together, in Opus 5.6 sessions at `xhigh`. It has four parts, each with a rule of its own.
+
+| File | What it is |
+| :-- | :-- |
+| `RULES-tasks.md`, `RULES-conversations.md`, `RULES-quality.md`, `RULES-agents.md` | The rules, word for word as each was fixed before the first paid run of its part. |
+| `runs.csv` | One line for each run, also for one set aside. `arm` is the setting: `today` for all as installed, `effort` for `prompt_effort: on`, `routing` for `session_routing: always`. `solved` is what the task's check said. `solved_either` is 1 also where the run is right by the second fair reading of the task's page. `ran_on` has the model and effort of the main conversation. `rules_hash` names the rule that the run was made under: the first 16 digits of the SHA-256 of `RULES.md`, a zero byte, the rule's file and a zero byte. |
+| `prompts.csv` | One line for each prompt of the conversations. |
+| `recount.py` | Reads both files by the rules and prints every table of the page. No paid call. |
+
+`solved_either` comes from what the runs left, graded again after the round. The scripts of the round aren't here, and neither are 11 of its 91 tasks.
+
+## Three levels of effort
+
+`effort/` has [two steps for three levels of `prompt_effort`](effort/README.md), each with its rule. The first asked Sonnet for the level of 103 prompts whose results are known, for $0.81. Easy ones got `medium` in 112 of 114 answers. The second is the smallest paid round, and it hasn't run.
 
 ## The two hardest tasks
 

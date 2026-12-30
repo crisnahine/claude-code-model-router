@@ -21,6 +21,7 @@ export const CHOICES = {
   routing_mode: { takes: ['auto', 'off'] },
   max_tier: {}, min_tier: {}, verify_gate: {},
   session_routing: { takes: ['auto', 'always', 'off'], wrong: 'off', modOnly: true },
+  prompt_effort: { takes: ['on', 'off'], wrong: 'off', modOnly: true },
   look: { takes: ['cast', 'night', 'board', 'tide', 'ladder'], modOnly: true },
 } as const
 /** The looks of the pane, in the order that its button goes through. `hooks/view/looks` draws them. */
@@ -272,12 +273,13 @@ export function build(shipped: unknown, user: unknown = {}, project: unknown = {
 const writtenAs = (sources: readonly unknown[], name: string): unknown[] => sources.map(one => Object.entries(dicts(isDict(one) ? one.pluginConfigs : null))
   .filter(([id]) => id.split('@')[0] === 'model-router').map(([, { options: set }]) => (isDict(set) ? set[name] ?? null : null)).filter(value => value !== null)).find(values => values.length) ?? []
 
-/** Whether the settings give `session_routing` only a value it doesn't take, such as "Off", so that Claude Code put the default in its place. That one is on, and whoever tried to turn it off
- *  would have it. `options` is what Claude Code made of them. */
-export function isMistyped(sources: readonly unknown[], { session_routing: now = 'auto' }: Readonly<Record<string, unknown>>): boolean {
-  const written = writtenAs(sources, 'session_routing')
-  return now === 'auto' && written.length > 0 && !written.some(value => (CHOICES.session_routing.takes as readonly unknown[]).includes(value))
-}
+/** What counts for each option that is on by default and that the settings give only a value it doesn't take, such as "Off". Claude Code put the default in its place, and whoever
+ *  tried to turn it off would have it. `options` is what Claude Code made of them. */
+export const mistyped = (sources: readonly unknown[], options: Readonly<Record<string, unknown>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(byName).flatMap(([name, { takes = [], wrong }]) => {
+    const written = writtenAs(sources, name)
+    return wrong && (options[name] ?? takes[0]) === takes[0] && written.length && !written.some(value => (takes as readonly unknown[]).includes(value)) ? [[name, wrong]] : []
+  }))
 
 /** The plugin's options that the settings give a value they don't take, so that Claude Code puts the default in its place without a word. That is so of each
  *  that lists its values. A `verify_gate` that is no boolean keeps the whole mod from loading, so nothing here sees one (measured on 2.1.358). `declared` is the

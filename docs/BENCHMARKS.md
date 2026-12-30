@@ -1,5 +1,5 @@
 <!-- Page head, written by tools/docs_assets.py: edit PAGES in tools/docs_pages.py, then run it. -->
-<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="CLAUDE_CODE_DOCS.md">Built on the docs</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_OPUS_5.6.md">Benchmark on Opus 5.6</a></p>
+<p align="center"><a href="../README.md">Model Router</a> &nbsp;&middot;&nbsp; <a href="README.md">Documentation</a> &nbsp;&middot;&nbsp; Previous: <a href="CLAUDE_CODE_DOCS.md">Built on the docs</a> &nbsp;&middot;&nbsp; Next: <a href="BENCHMARK_SETTINGS_2026-12.md">Benchmark of the settings</a></p>
 <!-- End of page head. -->
 
 # Benchmarks
@@ -14,6 +14,9 @@ By default the option is at `auto`. That sorts prompts the same way, but only in
 
 | What was compared | Verdict | Cost | Solved |
 | :- | :- | :- | :- |
+| [The settings, 30 December 2026](BENCHMARK_SETTINGS_2026-12.md): `prompt_effort` at `on`, then with two levels, against `off`, in conversations of six prompts in an Opus 5.6 session at `xhigh` | **Better**, by a rule fixed first | **25% less** per conversation (98.3% range 9% to 38%) | 48 of 48 prompts, against 48 |
+| The same round: `session_routing` at `always` against `auto`, in these conversations | Undecided | 13% less per conversation, not proven | 48 of 48, against 48 |
+| The same round: `prompt_effort` at `on`, then with two levels, on 14 tasks that look ordinary and need care | Quality holds, by a rule fixed first | 28% less per task | 111 of 112 by either fair reading of two tasks, against 112. As the checks were: 107, against 104 |
 | [Opus 5.6, 27 December 2026](BENCHMARK_OPUS_5.6.md): 48 requests in an Opus 5.6 session, with the option at `always` and without the plugin | **Won**, by a rule fixed first | **25% less** per task, 16% less in all | 184 of 192, against 184 |
 | The same round: plain Sonnet 5.6 against Opus 5.6, both without the plugin | Would have won too | 44% less per task, 41% less in all | 181 of 192, against 184 |
 | [Opus 5.6, 26 December 2026](BENCHMARK_OPUS_5.6_2026-12-26.md): 40 everyday requests in an Opus 5.6 session, with the option at `auto` on an earlier build, and without the plugin | **Won**, by a rule fixed first | **22% less** per task, 14% less in all | 233 of 240, against 237 |

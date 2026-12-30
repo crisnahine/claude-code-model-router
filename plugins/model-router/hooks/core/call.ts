@@ -246,7 +246,7 @@ function getsMore(setup: Setup, facts: Facts, call: Call, decision: Decision, ea
   const unsure = isLeft ? undefined : (isNamed ? facts : facts.byVariable).unsure.get(name ?? '')
   // The same name went out for the run on record, which shows where it ends.
   const isShown = isNamed && !!ran && facts.onRecord && name === (earlier.as ?? ran) && (!!unsure || !!earlier.isMoved || !!among?.has(ran))
-  const least = reg.byStrength([...among?.keys() ?? [], ...(unsure ? [unsure] : [])])[0]
+  const least = reg.byStrength([...among?.keys() ?? [], ...[unsure, isLeft && among?.size ? mainOn(reg, facts) : null].filter(one => !!one) as string[]])[0]
   const model = isShown ? ran : least ?? (isLeft ? mainOn(reg, facts) : surely(reg, facts, setup.settings(), goes))
   if (!model || !ran || !parseLevel(earlier.level)) return null
   const at = (level: string | null): string | null => capped(level, facts.effortCaps.get(model), facts.effortLock)[0]
@@ -277,13 +277,14 @@ function mayEnd(setup: Setup, facts: Facts, goes: unknown): ReturnType<Setup['ma
 
 /** Whether the exact model the router keeps runs with nothing written, on the settings hooks' path, which can write only an alias: the call names it,
  *  or with no limits set the agent's own file or the person's variable does. */
-export function runsUnwritten(setup: Setup, { toolInput, definition, projectPins }: Facts, decision: Decision): boolean {
+export function runsUnwritten(setup: Setup, facts: Facts, decision: Decision): boolean {
+  const { toolInput, definition, projectPins } = facts
   const { cap, floor, subagentModel } = setup.input.options
   const sent = exactId(setup, decision)
   if (!sent || !decision.model || blind(definition)) return false
   if (toolInput.model) return toolInput.model === sent
   const own = definition?.model === sent && definition.source !== 'project'
-  const theirs = sent === subagentModel && !!definition && !definition.model && !definition.inherits && !projectPins.has(VARIABLE)
+  const theirs = sent === subagentModel && !!definition && takesVariable(setup.reg, facts) && !projectPins.has(VARIABLE)
   return !cap && !floor && (own || theirs)
 }
 
@@ -340,7 +341,8 @@ function settled(setup: Setup, facts: Facts, decision: Decision): Decision {
     const because: Because | null = isShort ? { kind: 'short', on: floor! } : !end || !bounds(reg, settings, end) ? decision.because : cap && reg.stronger(end, cap) ? { kind: 'cap', on: cap } : { kind: 'floor', on: floor! }
     const before = decision.reason.replace(WRITTEN, '').replace(isHeld ? UNHELD : '', '')
     const written = (said: string): string => `${said}${isShort && !said.includes(unheldFloor(floor)) ? unheldFloor(floor) : ''}; the router writes ${other} on the call`
-    const moved: Decision = { ...decision, action: 'rewrite', model: other, version: null, noModel: false, because, reason: written(before) }
+    const [effort, held] = capped(decision.effort, facts.effortCaps.get(other), facts.effortLock) // it was held to what the first model takes
+    const moved: Decision = { ...decision, action: 'rewrite', model: other, version: null, noModel: false, effort, because, reason: written(`${before}${held}`) }
     if (other === decision.model || (decision.effort && !decision.isFloor)) return moved
     return leveled({ ...moved, reason: written(before.split(RULED)[0]!), effort: null, isFloor: false }, facts, reg, settings, other, ...ends) // the user's level is weighed again on another model
   }

@@ -77,7 +77,7 @@ export function spent(day: Day, agent: string, now: Spent, before: Spent | null)
   if (now.usd === null) return { ...day, tokens, noEstimate: withName(day.noEstimate, name) }
   const [usd, isFirst] = [Math.max(0, now.usd - (before?.usd ?? 0)), (before?.usd ?? null) === null]
   const guess = (one: Spent | null): number => (one?.noPrice ? one.usd ?? 0 : 0) // of an agent with one such model Claude Code gives a single sum
-  const guessed = Math.max(0, guess(now) - guess(before))
+  const guessed = Math.min(usd, Math.max(0, guess(now) - guess(before)))
   const next = forAgent(day, agent, was => ({ usd: was.usd + usd, guessed: was.guessed + guessed, priced: was.priced + Number(isFirst) }))
   return { ...next, tokens, noPrice: now.noPrice ? withName(day.noPrice, name) : day.noPrice, plan: day.plan || now.plan }
 }
@@ -130,7 +130,7 @@ export const USAGE_SCHEMA = 'model-router.usage/2'
 export function usageData(days: number, since: string | null, day: Days) {
   const agents = Object.entries(day.agents).sort(([, a], [, b]) => b.calls - a.calls)
   const rows = agents.filter(([agent]) => isPriced(day, agent)).sort(([, a], [, b]) => b.usd - a.usd)
-    .map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd, ...(a.guessed ? { other_rates_usd: a.guessed } : {}) }))
+    .map(([agent, a]) => ({ agent, runs: a.priced, usd: a.usd, ...(a.guessed ? { other_rates_usd: Math.min(a.guessed, a.usd) } : {}) }))
   const guessed = rows.reduce((sum, { other_rates_usd: usd = 0 }) => sum + usd, 0)
   const redos = ordered(day.redos, LEVELS)
   const { noPrice = 0, noEstimate = 0 } = day.more ?? {}
@@ -160,11 +160,11 @@ const [ALL_ROWS, TOP] = [12, 10] // of more agents than the first, so many have 
 export function usageText(days: number, since: string | null, day: Day): string {
   const { agents, redos, models, failed_runs: failed, model_errors: errors, main, sorting, spend } = usageData(days, since, day)
   const [span, over] = days === 1 ? ['today', 'today'] : [`in the last ${days} days`, `over the last ${days} days`]
-  if (!agents.length && !main.length) return `No activity recorded ${span}.`
+  if (!agents.length && !main.length && !sorting.length) return `No activity recorded ${span}.`
   const count = (some: number): string => some.toLocaleString('en-US')
   const record = since ? ` (the record starts ${since})` : ''
-  const own = !main.length ? [] : [`**Your conversations ${over}** with Session routing on${agents.length ? '' : record}`, '', '| Model | Requests | Tokens |', '| :- | -: | -: |',
-    ...main.map(m => `| ${m.model} | ${count(m.requests)} | ${count(m.tokens)} |`), ...sorting.flatMap(m => ['', `Their prompts were sorted by ${m.requests === 1 ? '1 request' : `${count(m.requests)} requests`}, with ${count(m.tokens)} tokens on ${m.model}.`])]
+  const own = !main.length && !sorting.length ? [] : [`**Your conversations ${over}**${main.length ? ' with Session routing on' : ''}${agents.length ? '' : record}`,
+    ...(main.length ? ['', '| Model | Requests | Tokens |', '| :- | -: | -: |', ...main.map(m => `| ${m.model} | ${count(m.requests)} | ${count(m.tokens)} |`)] : []), ...sorting.flatMap(m => ['', `Their prompts were sorted by ${m.requests === 1 ? '1 request' : `${count(m.requests)} requests`}, with ${count(m.tokens)} tokens on ${m.model}.`])]
   const session = ['', "The session's own cost and plan usage are in /usage."]
   if (!agents.length) return [...own, ...session].join('\n')
   const [spent, unpriced] = [new Map(spend.rows.map(row => [row.agent, row.usd - (row.other_rates_usd ?? 0)])), new Set(day.noPrice)]

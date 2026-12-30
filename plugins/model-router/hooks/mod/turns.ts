@@ -17,7 +17,7 @@ import { beforeShell } from './changes'
 import { askedBy, callsOf, findResumed, forkedOn, noteOther, noteSkill } from './conversation'
 import { agents, dropGone, keepRow, takeStock } from './ends'
 import { hasNewGuide } from './guide'
-import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, newRun, optionsAt, switches, tell, unheld, wantFor } from './live'
+import { edit, effortNow, keepSession, load, look, loopOf, noteChosen, noteRun, noteTheirs, newRun, optionsAt, switches, tell, unheld, wantFor } from './live'
 import type { Chosen, Held, Live, Loop, Picked } from './live'
 import { commandLine } from './machine'
 import { holdProgress } from './progress'
@@ -77,13 +77,13 @@ export async function opened($: EngineInterface, live: Live, { isInteractive }: 
   // A session that an app draws says of itself that it is not interactive.
   live.isTerminal = isInteractive
   live.isInteractive ||= isInteractive || await $.session.surfaces().then(({ length }) => length > 0, () => false)
-  if (!isInteractive && switches(live).sessionRouting === 'auto') live.isApps = await isApps($, live).catch(() => false)
+  if (!isInteractive && (switches(live).sessionRouting === 'auto' || switches(live).promptEffort === 'on')) live.isApps = await isApps($, live).catch(() => false)
   await leaveMark($, live)
   await giveBackLast($, live)
   $.ui.invalidate('tool.describe') // the answer of a load before this one
   live.runsAsAgent = await $.session.info().then(({ agentType }) => !!agentType, () => false)
-  const canBeMate = isInteractive && truthy(await $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS').catch(() => undefined)) // whose prompts choose no model
-  if (hasLimits(live) || (canBeMate && switches(live).sessionRouting !== 'off')) { // also with the routing off, which /model-router on can turn on
+  const canBeMate = isInteractive && truthy(await $.env.get('CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS').catch(() => undefined)) // whose prompts choose neither model nor effort
+  if (hasLimits(live) || (canBeMate && (switches(live).sessionRouting !== 'off' || switches(live).promptEffort === 'on'))) { // also with the routing off, which /model-router on can turn on
     const read = readStart($, live, canBeMate).catch(() => {})
     if (canBeMate) await read // its first request is held too
   }
@@ -121,6 +121,7 @@ export async function beforePrompt($: EngineInterface, live: Live, { text, origi
   if (isPersons && hasUltrathink(text)) live.isAsked = true
   if (!isPersons) noteOther(live, text)
   else live.others.delete(text)
+  if (isPersons && turnId !== undefined) [live.turn.isJoined, live.sortedTo] = [true, undefined]
   // Its own skill loads after this. One that loaded before started an agent, or is in the file of one, and no turn here took it (measured on 2.1.358).
   if (command) Object.assign(live, { skills: undefined, loaded: null })
   await load($, live)
@@ -233,6 +234,13 @@ export function mainStep(live: Live, { effort: sent, index, model }: TurnStepInp
   Object.assign(live.turn, { steps: index + 1, model })
   if (live.isAsked && live.turn.chosen === 'no') live.turn.chosen = 'unknown'
   live.isAsked = false
+  // An effort that changed since the last prompt is the person's. A command can set one and not say so, as /team-onboarding does (measured on 2.1.358).
+  if (index === 0 && live.turn.chosen === 'no' && live.turn.args === undefined) {
+    if (live.pick?.model === model && live.pick.effort !== effort) noteTheirs(live)
+    // The rows count again on another model, since the guard can hide that its level was picked with it.
+    const isGiven = !!live.pick?.isGiven && (!live.pick.model || live.pick.model === model)
+    live.pick = { isTheirs: false, ...live.pick, isGiven, model, effort }
+  }
   const isOther = live.isShown && effort !== live.effort
   if (live.turn.chosen === 'no') live.own = isOther ? undefined : effort
   if (isOther) live.turn.chosen = 'yes'
@@ -319,8 +327,8 @@ export async function* agentStep($: EngineInterface, live: Live, desk: Desk, ask
   const effort = heldEffort(want, current)
   const [shown, was, asks] = [effortNow(loop), loop.picked, `${e.model} ${model} ${current}`]
   // Claude Code picks the effort of a request that the router moves and sets none for. And it sends each later request of a run at the effort the
-  // run has, whatever that one asks for, but on Opus 4.8, on a model it fell back to and once the agent ran a skill that sets one (measured on
-  // 2.1.358). Its list tells.
+  // run has, whatever that one asks for, but on an older model, on one it fell back to, and after a skill, a stopped answer or a `SubagentStop` hook (measured
+  // on 2.1.358). Its list tells.
   const isLater = e.index > 0
   const isSure = (model === e.model || !!effort) && (!isLater || (effort ?? current) === shown)
   const isLike = was?.like === asks

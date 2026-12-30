@@ -64,11 +64,16 @@ export function nameOf(setup: Setup, name: string): string | null {
  *  shared state and crash recovery, a review stays with Opus. */
 export const SORTER = 'sonnet'
 const [LOOK, LOOKS] = ['one look or one command settles it: find one thing, read out what plainly stands in one or a few places, run a command and report what it prints. Nothing to write, to weigh, or to list in full', 'single looks and commands']
-const REVIEW = 'review a change, code or a file of settings or infrastructure and say what is wrong without mending it, also in a pasted piece, by a checklist or as a second, closer look; '
-const ORDINARY = 'build, change, move, rename, convert, migrate or upgrade something that the request, a ticket, a plan or the project describes, also over many files; fix a fault that comes every time and shows itself by an error, a stack trace, steps, a log, a wrong result or a screen that looks wrong; write tests for described behaviour; find or list every one of something; work an answer out from files, data or logs, also by many rules or with many figures; check claims or figures against their sources; write a query, a script or a text'
-const [OLD, NEW] = ['a review of code that must find its faults, code', 'of reviews only a search for security holes, one of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds; code']
+/** The work of an ordinary prompt, which the question on the effort (ease.ts) has in the same words. */
+export const REVIEW = 'review a change, code or a file of settings or infrastructure and say what is wrong without mending it, also in a pasted piece, by a checklist or as a second, closer look; '
+export const ORDINARY = 'build, change, move, rename, convert, migrate or upgrade something that the request, a ticket, a plan or the project describes, also over many files; fix a fault that comes every time and shows itself by an error, a stack trace, steps, a log, a wrong result or a screen that looks wrong; write tests for described behaviour; find or list every one of something; work an answer out from files, data or logs, also by many rules or with many figures; check claims or figures against their sources; write a query, a script or a text'
+const OLD = 'a review of code that must find its faults, code'
+/** And of a hard one: `HIDDEN` where a mistake stays hidden, with what `NEW` says of reviews, and `UNFOUND` where the way itself has to be found. */
+export const NEW = 'of reviews only a search for security holes, one of code that decides who may log in or do what, one about threads, locks, races, recovery after a crash or data that several machines share, and one that also mends what it finds; code'
+export const HIDDEN = 'that many threads or machines share, data that must survive a crash, security and access rights, making something much faster, a design or a choice between ways, anything that hangs, races or fails only now and then'
+export const UNFOUND = "a cause that earlier tries or the usual checks didn't find, tests that must catch faults nobody has named, open research, a large piece of work that nobody has described"
 /** The work that Sonnet doesn't get, for one older than 5.6 with every review. */
-const hard = (setup: Setup): string => `work where a mistake would stay hidden, or where the way itself has to be found: ${setup.hasOldSonnet() ? OLD : NEW} that many threads or machines share, data that must survive a crash, security and access rights, making something much faster, a design or a choice between ways, anything that hangs, races or fails only now and then, a cause that earlier tries or the usual checks didn't find, tests that must catch faults nobody has named, open research, a large piece of work that nobody has described`
+const hard = (setup: Setup): string => `work where a mistake would stay hidden, or where the way itself has to be found: ${setup.hasOldSonnet() ? OLD : NEW} ${HIDDEN}, ${UNFOUND}`
 
 /** The models under the session's own that a prompt may go to, the weakest first, each with its work. The lines are drawn wider than for an agent, since a person
  *  reads the conversation and can ask again. None is weaker than `least`, and there are none at all where nothing here tells which model the session's own is. */
@@ -123,7 +128,7 @@ export function goesTo({ reg }: Setup, choices: readonly Work[], own: string, na
   return (least && choices.find(([choice]) => !reg.stronger(least, choice))?.[0]) || own
 }
 
-type Row = { role: string; text: string; uuid?: string }
+export type Row = { role: string; text: string; uuid?: string }
 const SET = /^\s*<local-command-stdout>Set model to /
 /** The last row in which /model says that the person set a model, also the one the session had: nothing else tells of that. */
 export const setIn = <R extends Row>(rows: readonly R[]): R | undefined => rows.filter(({ role, text }) => role === 'user' && SET.test(text)).at(-1)
@@ -156,14 +161,20 @@ const ONLY: Partial<Record<Left, string>> = {
   effort: 'acts only up to `medium` effort',
 }
 
+/** Why no prompt of the session can be sorted, null where it can. */
+export function unsortable(setup: Setup): string | null {
+  const own = setup.reg.family(setup.input.sessionModel)
+  return !own ? "the name of this session's model doesn't tell which one it is"
+    : !choicesOf(setup).length ? `no model weaker than ${titled(own)} is open`
+    : setup.isClosed(SORTER) ? 'Sonnet, which sorts them, is blocked' : null
+}
+
 /** How the option stands for this conversation, in a line for the person. `left` is null where its prompts are sorted, and `least` the weakest model that the next one can
  *  choose then, null for any. */
 export function routingText(setup: Setup, left: Exclude<Left, 'off'> | null, isPicked: boolean, stay: Stay | undefined, least: string | null): string {
   const { reg, input: { sessionModel, options: { sessionRouting: option } } } = setup
   const [is, own] = [`Session routing is \`${option}\``, reg.family(sessionModel)]
-  const none = !own ? "the name of this session's model doesn't tell which one it is"
-    : !choicesOf(setup).length ? `no model weaker than ${titled(own)} is open`
-    : setup.isClosed(SORTER) ? 'Sonnet, which sorts them, is blocked' : null
+  const none = unsortable(setup)
   if (left === 'agent') return `${is}, but this session runs as an agent, so no prompt chooses its model.`
   if (left === 'person' && !none) return `${is}. ${PICKED}`
   if (left && left !== 'person') return `${is}, which ${ONLY[left]}.${none || isPicked ? '' : ' `always` would act in this session.'}`

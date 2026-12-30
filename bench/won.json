@@ -22,9 +22,9 @@
       "build": "246b21d8"
     },
     "option defaults": {
-      "fingerprint": "cf42704f07cc8705",
+      "fingerprint": "8de1ab6a6d4b511d",
       "round": "decided",
-      "why": "by the maintainer on 2026-12-28: session_routing at auto, which sorts as the build that won did, on the model it was measured on. session_check and delegation are gone, agent_effort and session_family stand in the person's own model-router.json with the same defaults, and look is at cast"
+      "why": "by the maintainer on 2026-12-30: prompt_effort is new and at on, so in an Opus session Sonnet names medium, high or xhigh for each prompt. No round judged it: the build that ran had two levels, at xhigh. In claude -p at medium, where session_routing won, it asks and changes nothing. The rest stands as decided on 2026-12-28: session_routing at auto, which sorts as the build that won did, on the model it was measured on. session_check and delegation are gone, agent_effort and session_family stand in the person's own model-router.json with the same defaults, and look is at cast"
     },
     "guide text": {
       "fingerprint": "419b0174d873cf64",

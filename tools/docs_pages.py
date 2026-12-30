@@ -16,6 +16,7 @@ PAGES = [
     ("docs/PERFORMANCE.md", "Performance", "What does it cost in time, disk and context?", 2),
     ("docs/CLAUDE_CODE_DOCS.md", "Built on the docs", "Which Claude Code docs does it follow, and where?", 3),
     ("docs/BENCHMARKS.md", "Benchmarks", "How is it measured against Claude Code without it?", 3),
+    ("docs/BENCHMARK_SETTINGS_2026-12.md", "Benchmark of the settings", "Which settings are best, alone and together?", 3),
     ("docs/BENCHMARK_OPUS_5.6.md", "Benchmark on Opus 5.6", "What did requests cost with session routing?", 3),
     ("docs/BENCHMARK_OPUS_5.6_2026-12-26.md", "Benchmark on Opus 5.6, 26 December 2026", "What did everyday requests cost with session routing?", 3),
     ("docs/BENCHMARK_FABLE_5.2_AND_OPUS_5.6_2026-12.md", "Benchmark on Fable 5.2 and Opus 5.6, December 2026", "What did work with agents cost, and was it solved?", 3),
