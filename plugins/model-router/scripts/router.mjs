@@ -4218,7 +4218,7 @@ var COMMANDS = 1e3;
 var BACKSLASHED = /^(?:[A-Za-z]:)?(?:[^\\:*?"'<>|;=\n]*\\)+[^\\*?"'<>|;=\n]*$/;
 var PATH = 1024;
 var isTest = ([name = "", ...args]) => /^(?:\[\[?|test|0|false|hash|type|which|ls|stat)$/.test(name) || name === "command" && /^-[vV]$/.test(args[0] ?? "") || (/^[ef]?grep$/.test(name) || name === "git" && args[0] === "diff") && args.some((arg) => /^(?:-\w*q|--quiet$)/.test(arg));
-var MUTE = /^(?:(?:cd|pushd|popd|export|local|set|mkdir|rm|sleep|true|:|echo|printf)(?: |$)|(?:source|\.) (?!.*(?:check|lint|test)))/;
+var MUTE = /^(?:(?:cd|pushd|popd|export|local|set|mkdir|rm|sleep|true|:|echo|printf|date|basename|dirname|pwd|git (?:status|diff|log|branch|rev-parse))(?: |$)|(?:source|\.) (?!.*(?:check|lint|test)))/;
 var CLOSES = /^(?:\}|fi|done|esac)$/;
 var [BRANCHES, WENT_WELL] = [/^(?:if|elseif|else|switch|catch|foreach|for|while)$/i, /^(?:\$\?|\$LASTEXITCODE -eq 0)$/i];
 function commandsOf(text2, posix) {
@@ -4232,6 +4232,8 @@ function commandsOf(text2, posix) {
   let group = {};
   let [isElse, isTested] = [false, false];
   let [loud, isCounted] = [0, false];
+  const told2 = /* @__PURE__ */ new Set();
+  const tells = (words2) => told2.size > 0 && words2.some((one) => [...one.matchAll(/\$\{?(\w+)/g)].some(([, name]) => told2.has(name)));
   const frames = [{ isElse, isTested, isLeft: false, loops: 0, isShell: true, loud, most: 0 }];
   let closed = frames[0];
   let keyword = "";
@@ -4291,7 +4293,8 @@ function commandsOf(text2, posix) {
     const rest = step2(command.words);
     if (command.words.length) {
       isCounted &&= command.piped;
-      if (isCounted || !rest.length || isTest(rest) || MUTE.test(rest.slice(0, 2).join(" ")) || rest.every((one) => ASSIGN.test(one)) || /^(?:for|select|case)$/.test(command.words[command.words.length - rest.length - 1] ?? "")) command.isMute = true;
+      if (command.words[0] === "for" && command.words[1] && tells(command.words)) told2.add(command.words[1]);
+      if (isCounted || !rest.length || isTest(rest) || MUTE.test(rest.slice(0, 2).join(" ")) && !(ECHOES.test(rest[0]) && tells(rest)) || rest.every((one) => ASSIGN.test(one)) || /^(?:for|select|case)$/.test(command.words[command.words.length - rest.length - 1] ?? "")) command.isMute = true;
       else {
         loud += /^\S*sh$/.test(rest[0]) && rest.some((one) => /[;&|\n]/.test(one)) ? 2 : 1;
         isCounted = true;
@@ -4375,6 +4378,8 @@ function commandsOf(text2, posix) {
         [command, word2, entered] = [{ words: [], piped: false }, null, 0];
       } else {
         endCommand(back.joined ? "$(" : void 0);
+        const [name] = /^\w+(?=\+?=)/.exec(back.word ?? "") ?? [];
+        if (name && loud > frames[back.frames].loud) told2.add(name);
         outer.pop();
         closed = frames[back.frames];
         leaveTo(back.frames);
@@ -4848,23 +4853,23 @@ function waysOf({ commands, at }) {
   let [isIn, isAfter, isCaught, isForAll, level] = [true, false, false, false, Infinity];
   for (let n = at + 1; n < commands.length; n++) {
     const { words: before, then, depth = 0, into = [], isAll: isAll2, loops: round = 0 } = commands[n - 1];
-    const { words: words2, loops = 0 } = commands[n];
+    const { words: words2, loops: within2 = 0 } = commands[n];
     const isLine = ECHOES.test(before[0] ?? "") && isAll2 === void 0;
     const held2 = isLine && into.length ? heldIn(before, true) : [];
-    if (!isLine || held2.length) for (const file of into) write(file, isAll2 || held2.length > 1 ? Infinity : Math.max(round, ...held2.map((one) => one.loops)));
-    const name = commands[n - 2]?.then === "$(" ? /^\w+(?=\+?=)/.exec(before.find((word2) => ASSIGN.test(word2)) ?? "")?.[0] : void 0;
-    if (name) {
-      let from = n - 1;
-      while (from > at && n - from < ECHOS && (commands[from - 1].depth ?? 0) > depth) from--;
-      write(`$${name}`, n - from >= ECHOS || isMany(commands.slice(from, n - 1).filter((command) => !command.isMute), round) ? Infinity : round);
-    }
+    let from = n - 1;
+    if (commands[n - 2]?.then === "$(") while (from > at && n - from < ECHOS && (commands[from - 1].depth ?? 0) > depth) from--;
+    const inner2 = commands.slice(from, n - 1).filter((command) => !command.isMute);
+    const loops = n - from >= ECHOS || isMany(inner2, round) ? Infinity : round;
+    if (!isLine || held2.length || inner2.length) for (const file of into) write(file, isAll2 || held2.length > 1 ? Infinity : Math.max(loops, ...held2.map((one) => one.loops)));
+    const name = from < n - 1 && /^\w+(?=\+?=)/.exec(before.find((word2) => ASSIGN.test(word2)) ?? "")?.[0];
+    if (name) write(`$${name}`, loops);
     isCaught ||= then === "$(" && depth <= level;
     const isEcho = isCaught && ECHOES.test(words2[0] ?? "") && words2.some((word2) => word2.includes("$"));
     const isNew = then !== "|" && (depth <= level || !isIn);
     if (isNew) {
       isIn = isEcho || isAway && SHOWS.test(words2[0] ?? "");
       const shown2 = isIn ? heldIn(words2, isEcho) : [];
-      isAfter = !shown2.length || shown2.length > 1 && words2[0] !== "tail" || shown2.some((one) => one.loops > loops);
+      isAfter = !shown2.length || shown2.length > 1 && words2[0] !== "tail" || shown2.some((one) => one.loops > within2);
       for (const file of shown2) file.isSeen = true;
       isForAll = false;
       if (isIn && ways.length < WAYS) ways.push([]);
