@@ -99,7 +99,7 @@ What speaks against it:
 - **You see when it leaves your model.** A line in the chat says so, and the status line then names the new one. Until such a line comes, your session's own model answers. `/model-router` says which one it is now.
 - **You have the last word.** Write "Use opus for this." in a prompt to get a stronger model. Or pick a model with `/model`. Your pick stands for that session, until you type `/model-router on`. In an app, choosing the model that your session already has [is no pick](docs/GUIDE.md#what-comes-before-session-routing). With `always`, a new session sorts your prompts again. In a terminal, `Enter` in the `/model` list and `/model <name>` also save your pick for new sessions. `auto` leaves such sessions alone, until you choose **Default** in that list. Press `s` in that list to switch for this session only.
 - **It can be on in two ways.** `auto` acts only in an Opus 5.6 session at `medium` effort or below, where nothing names a model, and not in `claude -p`. `always` acts in [nearly every session](docs/GUIDE.md#session-routing), unless you pick a model for it. In a Sonnet session hard work then stays on Sonnet, and in a Fable session it goes to Opus.
-- **A higher effort stays with your own model.** In a session at `xhigh`, ordinary work runs on Sonnet at Sonnet's own effort: `medium`, or the level you saved for it.
+- **A higher effort stays with your own model.** With `session_routing` at `always` in a session at `xhigh`, ordinary work runs on Sonnet at Sonnet's own effort: `medium`, or the level you saved for it.
 - **In the desktop app** a model that you chose before the first prompt doesn't count as picked, since the app doesn't tell the plugin of it. Name it in that prompt: "Use fable for this."
 - **If the sorting fails,** your session's own model does the work.
 
@@ -162,7 +162,7 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | :- | :- |
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
-| Have the effort of each prompt chosen for you, all on Opus | Set `session_routing` to `off`, and leave `prompt_effort` at `on`. Against a session all at `xhigh`, conversations cost <!--f settings_talk-->25% less<!--/f--> in [our benchmark](docs/BENCHMARK_SETTINGS_2026-12.md), which ran an earlier build with two levels. [Three weren't measured](docs/GUIDE.md#effort-for-each-prompt) |
+| Have the effort of each prompt chosen for you, all on Opus | Set `session_routing` to `off`, and leave `prompt_effort` at `on`. Against a session all at `xhigh`, conversations cost <!--f settings_talk-->25% less<!--/f--> in [our benchmark](docs/BENCHMARK_SETTINGS_2026-12.md), which ran an earlier build with two levels. [Three levels weren't measured](docs/GUIDE.md#effort-for-each-prompt) |
 | Keep every prompt at your session's effort | Set `prompt_effort` to `off` |
 | See what your agents cost and, with `session_routing` on, which models answered you | `/model-router usage` |
 | Turn all of it off until the next `/clear` or session | `/model-router off` |
