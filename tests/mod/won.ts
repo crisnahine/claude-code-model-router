@@ -32,10 +32,10 @@ const SETUPS: Record<string, Dict> = {
   ...Object.fromEntries(['haiku', 'sonnet', 'opus'].map(name => [`max_tier ${name}`, { options: { max_tier: name } }])),
 }
 
-/** A session with `session_routing` on, and `says`: a prompt that is sorted as `word`, none where the sorting brings no answer. It gives the model and the effort of
+/** A session with `session_routing` on and `prompt_effort` off, which was no part of what won, and `says`: a prompt that is sorted as `word`, none where the sorting brings no answer. It gives the model and the effort of
  *  each request that went out. */
 async function open({ options = {}, args = '', begin = true, agentType, ...how }: Dict = {}) {
-  const s = await play({ options: { ...ALWAYS, ...options }, git: false, begin: false, ...how })
+  const s = await play({ options: { ...ALWAYS, prompt_effort: 'off', ...options }, git: false, begin: false, ...how })
   Object.assign(s.engine, { args, agentType })
   const starts = () => s.fire('session.start', { cwd: '/repo', surface: null, isInteractive: !!how.isInteractive })
   if (begin) await starts()

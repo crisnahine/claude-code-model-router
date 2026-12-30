@@ -18,6 +18,8 @@ In a terminal, if you paste it, press `y`, then Enter on **Install for you**. VS
 
 Your conversation never runs on a stronger model than your session's own. A session is one run of Claude Code. With `session_routing` at `off` your own conversations stay on your session's model.
 
+**In an Opus session Sonnet also chooses the effort of each prompt:** `medium`, `high` or `xhigh`. That is `prompt_effort`, on by default. In a session at `medium`, a prompt that gets more [costs you more](docs/GUIDE.md#effort-for-each-prompt). Set it to `off` in `/config` to keep every prompt at your session's effort.
+
 **It won our benchmark of <!--f month-->December 2026<!--/f--> against <!--f opus-->Opus 5.6<!--/f--> alone**, run by `claude -p` (one request, no chat) in a sandbox at <!--f effort-->medium<!--/f--> effort. With `session_routing` at <!--f setting-->`always`<!--/f-->, a task cost **<!--f saved-->25% less<!--/f-->** on average (geometric mean), and all <!--f tasks-->48<!--/f--> together <!--f saved_all-->16% less<!--/f-->. It solved <!--f solved-->184 of 192<!--/f--> runs, Opus alone <!--f solved_opus-->184<!--/f-->. Plain <!--f sonnet-->Sonnet 5.6<!--/f--> cost <!--f sonnet_saved-->44% less<!--/f--> and solved <!--f solved_sonnet-->181<!--/f-->: [why not use that?](#why-not-just-use-sonnet)
 
 <!--block chart-saving-->
@@ -160,10 +162,11 @@ A [pane beside the chat](docs/GUIDE.md#the-routing-pane) shows each agent, the m
 | :- | :- |
 | Keep agents off costly models | Set `max_tier` in `/config`, for example to `sonnet` |
 | Keep agents off Haiku | Set `min_tier` to `sonnet` |
-| Have the effort of each prompt chosen for you, all on Opus | Set `prompt_effort` to `on`. Sonnet then names `medium`, `high` or `xhigh` for each. Against a session all at `xhigh`, conversations cost <!--f settings_talk-->25% less<!--/f--> in [our benchmark](docs/BENCHMARK_SETTINGS_2026-12.md), which ran an earlier build with two levels. If your session is at `medium`, a prompt that gets more [costs you more](docs/GUIDE.md#effort-for-each-prompt) |
+| Have the effort of each prompt chosen for you, all on Opus | Set `session_routing` to `off`, and leave `prompt_effort` at `on`. Against a session all at `xhigh`, conversations cost <!--f settings_talk-->25% less<!--/f--> in [our benchmark](docs/BENCHMARK_SETTINGS_2026-12.md), which ran an earlier build with two levels. [Three weren't measured](docs/GUIDE.md#effort-for-each-prompt) |
+| Keep every prompt at your session's effort | Set `prompt_effort` to `off` |
 | See what your agents cost and, with `session_routing` on, which models answered you | `/model-router usage` |
 | Turn all of it off until the next `/clear` or session | `/model-router off` |
-| Leave your own conversations alone | Set `session_routing` to `off`, and keep `prompt_effort` at `off` |
+| Leave your own conversations alone | Set `session_routing` and `prompt_effort` to `off` |
 | Turn all of it off for good | Set `routing_mode` to `off` |
 | Remove it | In your shell: `claude plugin uninstall model-router@claude-code-model-router`. If you turned it on for single projects, [one more command](docs/GUIDE.md#install-update-and-uninstall) |
 

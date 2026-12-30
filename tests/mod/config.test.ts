@@ -5,7 +5,7 @@ import './load.ts'
 import shipped from '../../plugins/model-router/config/models.json' with { type: 'json' }
 import manifest from '../../plugins/model-router/.claude-plugin/plugin.json' with { type: 'json' }
 
-const { build, isMistyped, isNewer, optionsWrong } = await import('../../plugins/model-router/hooks/core/config.ts')
+const { build, isNewer, mistyped, optionsWrong } = await import('../../plugins/model-router/hooks/core/config.ts')
 const { EFFORTS, LEVELS } = await import('../../plugins/model-router/hooks/core/levels.ts')
 
 const { userConfig } = manifest
@@ -135,15 +135,17 @@ test('an option with a value it does not take is told of, by the source that dec
   for (const sources of [[], [null, 'x', { pluginConfigs: [] }], [at({ max_tier: 'opus', min_tier: null, verify_gate: 'x', other: 'x' })], [at({ max_tier: 'Sonnet' }, 'other@market')], [at({ max_tier: 'none' }), at({ max_tier: 'Sonnet' })]]) assert.deepEqual(says(sources), [])
   assert.deepEqual(says([undefined, at({ max_tier: 'Opus' }), at({ max_tier: 'haiku' })]), [line('"Opus"')])
   assert.deepEqual(says([at({ max_tier: 'Sonnet' })], { max_tier: 'opus' }), [], 'another value holds')
-  // The default of this one is on, so there a value it doesn't take counts as off.
+  // These two are on by default, so there a value they don't take counts as off.
+  assert.deepEqual(says([at({ prompt_effort: 'Off' })], { prompt_effort: 'on' }), ['prompt_effort is "Off" and takes only on and off, so it counts as off'])
+  assert.deepEqual(mistyped([at({ prompt_effort: 'Off', session_routing: false, routing_mode: 'Off' })], { prompt_effort: 'on' }), { session_routing: 'off', prompt_effort: 'off' })
   assert.deepEqual(says([at({ session_routing: 'Off' })], { session_routing: 'auto' }), ['session_routing is "Off" and takes only auto, off and always, so it counts as off'].map(line => line.replace('auto, off and always', userConfig.session_routing.options.join(', ').replace(/, (\w+)$/, ' and $1'))))
-  assert.deepEqual(['Off', 'none', '', false, 0].map(value => isMistyped([undefined, at({ session_routing: value })], { session_routing: 'auto' })), Array(5).fill(true))
-  assert.deepEqual([[], [null, 'x'], [at({})], [at({ session_routing: null })], [at({ session_routing: 'Off' }, 'other@market')], [at({ session_routing: 'always' }), at({ session_routing: 'Off' })]].map(sources => isMistyped(sources, {})), Array(6).fill(false))
-  for (const options of [null, 'x', ['session_routing']]) assert.equal(isMistyped([at(options as object)], {}), false)
+  assert.deepEqual(['Off', 'none', '', false, 0].map(value => mistyped([undefined, at({ session_routing: value })], { session_routing: 'auto' })), Array(5).fill({ session_routing: 'off' }))
+  assert.deepEqual([[], [null, 'x'], [at({})], [at({ session_routing: null })], [at({ session_routing: 'Off' }, 'other@market')], [at({ session_routing: 'always' }), at({ session_routing: 'Off' })]].map(sources => mistyped(sources, {})), Array(6).fill({}))
+  for (const options of [null, 'x', ['session_routing']]) assert.deepEqual(mistyped([at(options as object)], {}), {})
   // An entry that another marketplace left there doesn't count beside a good one, and none does where Claude Code read another value.
   const both = { pluginConfigs: { 'model-router@old': { options: { session_routing: 'Off' } }, 'model-router@market': { options: { session_routing: 'auto' } } } }
   assert.deepEqual(says([both], { session_routing: 'auto' }), [])
-  assert.deepEqual([isMistyped([both], {}), isMistyped([at({ session_routing: 'Off' })], { session_routing: 'always' })], [false, false])
+  assert.deepEqual([mistyped([both], {}), mistyped([at({ session_routing: 'Off' })], { session_routing: 'always' })], [{}, {}])
 })
 
 test('the effort that agents take over and the family of the session\'s model stand in the person\'s file alone', () => {

@@ -97,11 +97,11 @@
     "prompt_effort": {
       "type": "string",
       "title": "Effort for each prompt",
-      "description": "on: in an Opus session Sonnet chooses the effort of each prompt you type: medium, high or xhigh, whatever your session's level. In claude -p none gets more than your session has. On other models it only lowers ordinary prompts to medium. A level you choose with /effort stands for that session. off: every prompt runs at your session's effort.",
-      "default": "off",
+      "description": "on: in an Opus session Sonnet chooses the effort of each prompt you type: medium, high or xhigh, whatever your session's level. More effort costs more. In claude -p none gets more than your session has. On other models it only lowers ordinary prompts to medium. A level you choose with /effort stands for that session. off: every prompt runs at your session's effort.",
+      "default": "on",
       "options": [
-        "off",
-        "on"
+        "on",
+        "off"
       ]
     }
   }

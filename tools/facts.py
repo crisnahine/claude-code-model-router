@@ -497,6 +497,7 @@ def unset_effort(h):
 def handed_effort(h):
     """An agent hands on an effort somebody set for it. Where nobody did, the one it starts takes the session's, whatever a mod sends for its own requests. The router holds that one too. One on another model takes its own level, but the effort the settings hooks wrote on the first one's call goes on to it. One on a model that takes no effort hands on what a skill set for the turn, before CLAUDE_CODE_SUBAGENT_EFFORT."""
     calls = {"A": [agent("B")]}
+    h.put("config/settings.json", router_options({"prompt_effort": "off"}))  # the main conversation keeps the session's, so that what an agent hands on shows alone
 
     def ran(first: dict, **more) -> dict:
         return {row["who"]: row["effort"] for row in h.session(first, agents=calls, args=["--effort", "xhigh"], **more).rows}
@@ -1167,6 +1168,8 @@ def prompt_effort(h):
     yield "each prompt goes out at the level that Sonnet names, in each request", [went(turn) for turn in turns] == [[asked, *main(level, many)] for level, many in (("medium", 2), ("high", 1), ("xhigh", 1), ("medium", 1))]
     yield "with all the text before it as it was", all(extends(then.of("main")[0], first.of("main")[-1]) for first, then in zip(turns, turns[1:]))
     yield "with the option off each has the session's own, and nothing is asked", [went(turn) for turn in asks("list", "design", options={**on, "prompt_effort": "off"})] == [main("xhigh")] * 2
+    yield "it is on where nothing sets it", [went(turn) for turn in asks("list", options={"session_routing": "off"})] == [[asked, *main("medium")]]
+    yield "and a misspelled `Off` turns it off", [went(turn) for turn in asks("list", options={"session_routing": "off", "prompt_effort": "Off"})] == [main("xhigh")]
     yield "in `claude -p` none gets more than a session at high has", [went(turn) for turn in asks("list", "design", args=["--effort", "high"])] == [[asked, *main("medium")], [asked, *main("high")]]
     yield "and at medium nothing is asked or changed there", [went(turn) for turn in asks("list", "design", args=["--effort", "medium"])] == [main("medium")] * 2
     yield "nor in a session on Sonnet at medium", [went(turn) for turn in asks("list", "design", args=["--effort", "medium", "--model", "sonnet"])] == [main("medium", model="sonnet")] * 2

@@ -10,12 +10,12 @@
 
 | Setting | Values that ran | What came out | As installed |
 | :- | :- | :- | :- |
-| `prompt_effort` | `off`, `on` | `on` cost 25% less in conversations and 23% less on single tasks. By the rule, quality held | `off` |
+| `prompt_effort` | `off`, `on` | `on` cost 25% less in conversations and 23% less on single tasks, with two levels. By the rule, quality held | `on` |
 | `session_routing` | `auto`, `always` | At `xhigh`, `always` cost 51% less on single tasks. In conversations that isn't proven, and whether quality held is undecided | `auto` |
 | `agent_effort` | `medium`, `high`, `session` | `session` cost more on average. That `medium` costs less isn't proven | `high` |
 | `verify_gate` | `true`, `false` | `false` saved nothing that we could see | `true` |
 
-**A session at `medium` costs less still.** On the single tasks it cost 40% less than `xhigh`, with no plugin at all. It solved 46 of 48, or 47 by [the second fair reading](#quality) of one task, against 47 at `xhigh`. With `prompt_effort` at `on` a task cost 29% more than there. So if you don't need `xhigh`, [set `medium`](https://code.claude.com/docs/en/model-config#set-the-effort-level) and leave these options alone. Conversations at `medium` weren't measured.
+**A session at `medium` costs less still.** On the single tasks it cost 40% less than `xhigh`, with no plugin at all. It solved 46 of 48, or 47 by [the second fair reading](#quality) of one task, against 47 at `xhigh`. With `prompt_effort` at `on` a task cost 29% more than there. So if you don't need `xhigh`, [set `medium`](https://code.claude.com/docs/en/model-config#set-the-effort-level) and set `prompt_effort` to `off`. Conversations at `medium` weren't measured.
 
 ## Which settings to choose
 
@@ -23,13 +23,13 @@ For a session at `xhigh` on Opus 5.6. `max_tier`, `min_tier`, `routing_mode` and
 
 | You want | Set | What we measured |
 | :- | :- | :- |
-| **The best quality** | Nothing. Leave all as installed | Each prompt runs at `xhigh`, at the full price |
-| **Your own model, for less** | `prompt_effort` to `on` | 25% less in conversations. Of 142 prompts that it lowered, 1 left a real mistake |
-| **The lowest cost at `xhigh`** | `prompt_effort` to `on`, `session_routing` to `always`, and `agent_effort` to `medium` | The first two together: 27% less in conversations. All three never ran together. More mistakes are likely, as `always` alone solved 104 of 112 in the part on quality |
+| **The best quality** | `prompt_effort` to `off` | Each prompt runs at `xhigh`, at the full price |
+| **Your own model, for less** | Nothing. `prompt_effort` is `on` as installed | With two levels 25% less in conversations. Of 142 prompts that it lowered, 1 left a real mistake |
+| **The lowest cost at `xhigh`** | `prompt_effort` to `on`, as installed, `session_routing` to `always`, and `agent_effort` to `medium` | The first two together: 27% less in conversations. All three never ran together. More mistakes are likely, as `always` alone solved 104 of 112 in the part on quality |
 
 `agent_effort` stands in [your override file](GUIDE.md#override-files), and the other two in `/config`.
 
-**Why `prompt_effort` isn't on by default.** On Opus 5.6 Claude Code starts at `medium`. The option gives harder prompts more there, so most people would pay more. We also measured one model in sessions at one level alone, and not with three levels.
+**`prompt_effort` is on by default since 0.4.1, and this round doesn't prove that default.** The maintainer decided it on 30 December 2026. We measured one model in sessions at one level alone, and not with three levels. On Opus 5.6 Claude Code starts at `medium`. The option gives harder prompts more there, so those cost more than without it. Set it to `off` in `/config` if you don't want that.
 
 **Where a mistake would be dear,** write `ultrathink` in the prompt. `prompt_effort` leaves such a prompt alone.
 

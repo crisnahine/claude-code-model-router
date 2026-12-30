@@ -6,18 +6,18 @@
 
 ## 0.4.1 - 2026-12-30
 
-This release adds an option for the effort of your prompts, `prompt_effort`, and a benchmark that says which settings to choose. No default changes. It also mends faults in what counts as a check, in redos and in your own conversation, and more of them where an organization blocks mods.
+This release adds an option for the effort of your prompts, `prompt_effort`, which is on by default. A new benchmark says which settings to choose. It also mends faults in what counts as a check, in redos and in your own conversation, and more of them where an organization blocks mods.
 
 ### What to do
 
-- **Do you keep Opus 5.6 at `xhigh`?** Look at [which settings to choose](docs/BENCHMARK_SETTINGS_2026-12.md#which-settings-to-choose). With `prompt_effort` at `on`, Sonnet chooses the effort of each prompt on your own model.
-- **Is your session at `medium`, Claude Code's default?** Leave `prompt_effort` off unless you want more for harder prompts: [those cost more there](docs/GUIDE.md#effort-for-each-prompt).
+- **Do you keep Opus 5.6 at `xhigh`?** Look at [which settings to choose](docs/BENCHMARK_SETTINGS_2026-12.md#which-settings-to-choose). `prompt_effort` now has Sonnet choose the effort of each prompt on your own model, so many cost less. To have every prompt at `xhigh` as before, set it to `off` in `/config`.
+- **Is your session at `medium`, Claude Code's default?** In an Opus session at a terminal or in an app, harder prompts now run at `high` or `xhigh`, and [those cost more](docs/GUIDE.md#effort-for-each-prompt). To stay at `medium`, set `prompt_effort` to `off` in `/config`.
 - **Is your Claude Code older than 2.1.355?** Run `claude update` first. Versions 2.1.323 to 2.1.354 refuse to load this release. This version was checked on 2.1.358, the newest Claude Code in the terminal, VS Code and the desktop app when the checks began.
 
 ### Added
 
-- A new option, off by default: `prompt_effort`. With it on, Sonnet chooses the effort of each prompt in an Opus session: `medium`, `high` or `xhigh`, whatever the session's level. In `claude -p` no prompt gets more than the session has, and on another model it only lowers ordinary prompts. `session_routing` goes on beside it. A level that you choose with `/effort` stands for that session. Where your organization has a HIPAA configuration it does nothing, since each new effort would lose the prompt cache there. Behind a gateway that refuses an effort in a message it stops by itself, after one lost cache at most.
-- **A new benchmark says which settings to choose.** [It ran](docs/BENCHMARK_SETTINGS_2026-12.md) `prompt_effort`, `session_routing`, `agent_effort` and `verify_gate`, alone and together, in Opus 5.6 sessions at `xhigh`, over 632 runs. The build that ran had two levels, `medium` and `xhigh`. With that `prompt_effort`, conversations cost 25% less, and by the rule the work didn't suffer. Three levels weren't measured. No default changes.
+- **A new option, on by default: `prompt_effort`.** With it Sonnet chooses the effort of each prompt in an Opus session: `medium`, `high` or `xhigh`, whatever the session's level. In `claude -p` no prompt gets more than the session has, and on another model it only lowers ordinary prompts. `session_routing` goes on beside it. A level that you choose with `/effort` stands for that session. Where your organization has a HIPAA configuration it does nothing, since each new effort would lose the prompt cache there. Behind a gateway that refuses an effort in a message it stops by itself, after one lost cache at most.
+- **A new benchmark says which settings to choose.** [It ran](docs/BENCHMARK_SETTINGS_2026-12.md) `prompt_effort`, `session_routing`, `agent_effort` and `verify_gate`, alone and together, in Opus 5.6 sessions at `xhigh`, over 632 runs. The build that ran had two levels, `medium` and `xhigh`. With that `prompt_effort`, conversations cost 25% less, and by the rule the work didn't suffer. Three levels weren't measured, and neither was this default: the maintainer decided it. The other defaults stay as they were.
 
 ### Fixed
 

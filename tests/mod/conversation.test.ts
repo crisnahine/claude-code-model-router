@@ -44,7 +44,8 @@ const now = (name: string, id: string): string => `${name}\n\nThis conversation 
 /** A session whose prompts are sorted as `answers` has it: the word for a prompt that holds the key, and what comes for one with none. `isSigned`: Claude Code has a
  *  line for commits, which a person can turn off. */
 async function talk({ options = always, answers = {}, isSigned = true, line, ...how }: Dict = {}) {
-  const s = await play({ options, ...how })
+  // A question on the effort beside each would only blur what is counted here: ease.test.ts has it.
+  const s = await play({ options: { prompt_effort: 'off', ...options }, ...how })
   const [signs, rows] = [signer(s, line), [] as string[]]
   let turns = 0
   // The logo of a terminal names an effort that somebody set.
@@ -305,7 +306,7 @@ test('a compaction frees that conversation too, until a request of it is answere
     assert.deepEqual(await s.says('design it'), [OPUS])
     await s.fire('session.compact', { trigger: 'manual', messages: [] }, async () => ({ messages: [] }))
     await after(s)
-    await s.reload({ session_routing })
+    await s.reload({ session_routing, prompt_effort: 'off' })
     return s
   }
   for (const session_routing of ['always', 'auto']) {

@@ -1575,7 +1575,7 @@ var CHOICES = {
   min_tier: {},
   verify_gate: {},
   session_routing: { takes: ["auto", "always", "off"], wrong: "off", modOnly: true },
-  prompt_effort: { takes: ["off", "on"], modOnly: true },
+  prompt_effort: { takes: ["on", "off"], wrong: "off", modOnly: true },
   look: { takes: ["cast", "night", "board", "tide", "ladder"], modOnly: true }
 };
 var OWN_KEYS = { agent_effort: { takes: ["high", "medium", "session"] }, session_family: {} };

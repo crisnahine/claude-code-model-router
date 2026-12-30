@@ -174,10 +174,30 @@ test('on another model the option only lowers, and with it off nothing changes',
     assert.deepEqual(await moved.goes(), ['opus', effort === 'high' ? 'medium' : effort])
   }
   for (const effort of ['medium', 'high']) assert.equal(await (await talk({ effort, options: { ...on, prompt_effort: 'off' } })).says('opus: design it'), effort)
-  for (const options of [{ session_routing: 'off' }, { ...on, prompt_effort: 'off' }, { ...on, prompt_effort: 'yes' }, { ...on, routing_mode: 'off' }]) {
+  for (const options of [{ ...on, prompt_effort: 'off' }, { ...on, prompt_effort: 'yes' }, { ...on, routing_mode: 'off' }]) {
     const s = await talk({ options })
     assert.deepEqual([await s.says('sonnet: list it'), s.asked.length], ['xhigh', 0], JSON.stringify(options))
   }
+})
+
+test('it is on by default, a misspelled off counts as off, and in the sessions of the round that won it changes no request', async () => {
+  const fresh = await talk({ options: { session_routing: 'off' }, effort: 'medium' })
+  assert.deepEqual([await fresh.says('high: mend it'), fresh.asked.length], ['high', 1])
+  const settings = { user: { pluginConfigs: { 'model-router@market': { options: { prompt_effort: 'Off' } } } } }
+  const wrong = await talk({ settings })
+  assert.deepEqual([await wrong.says('medium: list it'), wrong.asked.length], ['xhigh', 0])
+  // `claude -p` on Opus at medium effort, with session_routing at always.
+  const of = async (prompt_effort: string) => {
+    const s = await talk({ options: { session_routing: 'always', prompt_effort }, effort: 'medium', isInteractive: false })
+    const went = []
+    for (const text of ['haiku: look', 'sonnet: list it', 'opus: design it', 'sonnet: list more']) {
+      await s.begins(text)
+      went.push(await s.goes(), await s.goes())
+      await s.ends()
+    }
+    return [went, s.asked]
+  }
+  assert.deepEqual(await of('on'), await of('off'))
 })
 
 test('every request of the turn that has its starting effort is lowered, and none that has another', async () => {

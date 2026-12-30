@@ -9,7 +9,7 @@ import type { Call } from '../core/call'
 import type { Check } from '../core/checks'
 import { BUILT_IN } from '../core/claude'
 import type { Meant } from '../core/claude'
-import { isMistyped } from '../core/config'
+import { mistyped } from '../core/config'
 import { PICKED, stayText } from '../core/conversation'
 import type { Choice, Left } from '../core/conversation'
 import { bare, isTested } from '../core/ids'
@@ -166,7 +166,7 @@ export type Listed = { revision: string | undefined; branch: string | null | und
 
 export type Live = {
   options: PluginOptions // as Claude Code gives them
-  isMistyped?: boolean // the settings have a `session_routing` that it doesn't take, at the last look
+  mistyped?: Record<string, string> // what counts for each option that is on by default and has a value it doesn't take in the settings, at the last look
   agentEffort?: string // the most effort that an agent takes over, at the last look
   server?: string // where its models come from, at the last look
   heard: Heard // what the transcript told of the requests
@@ -250,7 +250,7 @@ const ofConversation = () => facts({
 })
 /** Those that outlive it, but no reload of the mod. */
 const ofLoad = (options: PluginOptions): Omit<Facts, keyof ReturnType<typeof ofConversation> | Kept> => ({
-  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), isMistyped: undefined, agentEffort: undefined, server: undefined, heard: { path: '', at: 0 }, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, logoOf: undefined,
+  options, look: undefined, lookSoon: undefined, lookSaved: Promise.resolve(), mistyped: undefined, agentEffort: undefined, server: undefined, heard: { path: '', at: 0 }, seen: nothingSeen(), reading: undefined, offers: new Map(), saving: Promise.resolve(), underWay: new Set(), shellLine: undefined, searches: noSearches(), merged: nothingMerged(), isInteractive: false, isApps: undefined, isTerminal: false, runsAsAgent: false, pid: null, isUnnoted: undefined, isQuiet: undefined, unwritten: undefined, isMarked: false, isPicking: undefined, skills: undefined, isTold: undefined, logoOf: undefined,
 })
 /** Those that a reload leaves too: `keepSession` keeps them. */
 const ofSession = (): Pick<Facts, Kept> => ({ resumed: undefined, own: undefined, pick: undefined, logo: null, typed: undefined, flagged: undefined, mate: undefined, advisor: undefined, ids: new Map() })
@@ -297,7 +297,7 @@ export function loopOf(live: Live, agentId: string): Loop {
 export const effortNow = ({ effort, picked }: Loop): string | null => (picked ? picked.effort : effort)
 
 /** The plugin's options as they count. */
-const optionsNow = ({ options, isMistyped }: Live): PluginOptions => (isMistyped ? { ...options, session_routing: 'off' } : options)
+const optionsNow = ({ options, mistyped }: Live): PluginOptions => ({ ...options, ...mistyped })
 /** This session's options that need nothing read. */
 export const switches = (live: Live): ReturnType<typeof switchesOf> => switchesOf(optionsNow(live), live.book.switched)
 
@@ -488,7 +488,7 @@ export type Look = { world: World; setup: Setup; server: string; marks: Marks; n
 export async function look($: EngineInterface, live: Live, { parent, isNested = false }: { parent?: string; isNested?: boolean } = {}): Promise<Look> {
   const [machine, all, named] = await readTogether($, live)
   const { settings: { policy, flag, user } } = machine
-  live.isMistyped = isMistyped([policy, flag, user], live.options)
+  live.mistyped = mistyped([policy, flag, user], live.options)
   const sessionModel = ownOf(live, named)
   const now = Date.now()
   const server = live.server = serverOf(machine)
