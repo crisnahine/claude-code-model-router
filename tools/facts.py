@@ -1225,10 +1225,10 @@ def refused_effort(h):
     ten = [f"{GO} {'design' if at % 2 else 'list'} {at}" for at in range(10)]
 
     def asks(*prompts: str, **how) -> tuple:
-        """The effort of each request of the main conversation, how often it changed, and how many prompts were sorted."""
-        turns = h.chat(*prompts, sorts={"list": "sonnet", "design": "opus"}, options=on, args=xhigh, **how)
+        """The effort of each request of the main conversation, how often it changed, and how many prompts Sonnet named a level for."""
+        turns = h.chat(*prompts, sorts={"list": "medium", "design": "xhigh"}, options=on, args=xhigh, **how)
         efforts = [effort for turn in turns for effort in turn.efforts("main")]
-        return efforts, sum(one != other for one, other in zip(efforts, efforts[1:])), sum(len(turn.of("sorter")) for turn in turns)
+        return efforts, sum(one != other for one, other in zip(efforts, efforts[1:])), sum(len(turn.of("effort")) for turn in turns)
 
     def fresh(name: str, refuses: str | None) -> None:
         h.config = os.path.join(h.folder, name)
@@ -1237,7 +1237,7 @@ def refused_effort(h):
 
     if os.name != "nt":
         script.update(refuses="effort")
-        h.terminal(ten[0], ten[2], "/clear", ten[4], options=on, sorts={"list": "sonnet"}, settings={"modelSettings": {"opus": {"effortLevel": "xhigh"}}})
+        h.terminal(ten[0], ten[2], "/clear", ten[4], options=on, sorts={"list": "medium"}, settings={"modelSettings": {"opus": {"effortLevel": "xhigh"}}})
         yield "at a terminal the second prompt is no longer lowered, nor one after a /clear", [turn.efforts("main") for turn in h.ran[-1].turns] == [["medium"], ["xhigh"], ["xhigh"]]
     for refuses in REFUSALS:
         fresh(refuses, refuses)
