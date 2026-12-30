@@ -8,10 +8,10 @@ import { play } from './play.ts'
 type Dict = Record<string, any>
 const [SONNET, OPUS] = ['claude-sonnet-5-6', 'claude-opus-5-6']
 
-/** A session on Opus against a server that takes an effort in a message or `refuses` it. A prompt names the model that it is sorted to, as in "sonnet: list it". `record` is what the plugin's store
+/** A session on Opus against a server that takes an effort in a message or `refuses` it. A prompt names its level, as in "medium: list it". `record` is what the plugin's store
  *  had of earlier sessions. */
 async function talk(server: 'takes' | 'refuses', { effort = 'xhigh', record, ...how }: Dict = {}) {
-  const s = await play({ options: { session_routing: 'off', prompt_effort: 'on' }, effort, ...how })
+  const s = await play({ options: { session_routing: 'off', prompt_effort: 'on' }, effort, isInteractive: true, ...how })
   s.engine.server = server
   if (record) await s.store.set('health', record)
   let asked = 0
@@ -32,7 +32,7 @@ async function talk(server: 'takes' | 'refuses', { effort = 'xhigh', record, ...
   const line = async (): Promise<string | undefined> => /^Prompt effort is .*$/m.exec((await s.fire('command.run', { command: 'model-router', args: '' })).text)?.[0]
   return { ...s, says, saved, line, asks: () => asked, switches: () => went.filter((effort, at) => at && effort !== went[at - 1]).length }
 }
-const TEN = Array.from({ length: 10 }, (_, at) => (at % 2 ? 'opus: design it' : 'sonnet: list it'))
+const TEN = Array.from({ length: 10 }, (_, at) => (at % 2 ? 'xhigh: design it' : 'medium: list it'))
 const LINE = "Prompt effort is `on`, but it leaves the effort of your prompts alone here, since your gateway or provider refuses an effort in a message, so each new one would lose the prompt cache."
 
 test('a server that refuses an effort in a message costs a person one switch at most, and none in the next session', async () => {
@@ -42,15 +42,15 @@ test('a server that refuses an effort in a message costs a person one switch at 
   assert.equal(await first.line(), LINE)
   const record = await first.saved()
   // It shows by the second request, so a longer turn goes back while the conversation is short.
-  assert.deepEqual(await (await talk('refuses')).says('sonnet: list it', 3), ['medium', 'xhigh', 'xhigh'])
-  assert.deepEqual(await (await talk('refuses', { effort: 'medium' })).says('opus: design it', 3), ['xhigh', 'medium', 'medium'])
+  assert.deepEqual(await (await talk('refuses')).says('medium: list it', 3), ['medium', 'xhigh', 'xhigh'])
+  assert.deepEqual(await (await talk('refuses', { effort: 'medium' })).says('xhigh: design it', 3), ['xhigh', 'medium', 'medium'])
   const next = await talk('refuses', { record })
   for (const prompt of TEN) await next.says(prompt)
   assert.deepEqual([next.switches(), next.asks()], [0, 0])
   // After a /clear no row tells it again, whatever another session put in the store meanwhile.
   await next.clear()
   await next.store.set('health', {})
-  assert.deepEqual([await next.says('sonnet: list it'), await next.says('sonnet: more')], [['xhigh'], ['xhigh']])
+  assert.deepEqual([await next.says('medium: list it'), await next.says('medium: more')], [['xhigh'], ['xhigh']])
 })
 
 test('a server that takes it stops nothing, whatever an answer read of the prompt cache', async () => {
@@ -67,14 +67,14 @@ test('a server that takes it stops nothing, whatever an answer read of the promp
 
 test('a server that takes it again gets the option back with the second prompt, and another one was never held', async () => {
   const before = await talk('refuses')
-  await before.says('sonnet: list it', 2)
+  await before.says('medium: list it', 2)
   const record = await before.saved()
   const s = await talk('takes', { record })
-  assert.deepEqual([await s.says('sonnet: list it'), await s.says('sonnet: more')], [['xhigh'], ['medium']])
-  assert.deepEqual(await (await talk('takes', { record: await s.saved() })).says('sonnet: list it'), ['medium'])
-  assert.deepEqual(await (await talk('takes', { record, env: { ANTHROPIC_BASE_URL: 'https://other.example' } })).says('sonnet: list it'), ['medium'])
+  assert.deepEqual([await s.says('medium: list it'), await s.says('medium: more')], [['xhigh'], ['medium']])
+  assert.deepEqual(await (await talk('takes', { record: await s.saved() })).says('medium: list it'), ['medium'])
+  assert.deepEqual(await (await talk('takes', { record, env: { ANTHROPIC_BASE_URL: 'https://other.example' } })).says('medium: list it'), ['medium'])
   // A gateway can send a later request on to another server, which refuses it.
-  assert.deepEqual([await s.says('opus: design it'), (s.engine.server = 'refuses', await s.says('sonnet: list it', 2)), await s.says('sonnet: more')], [['xhigh'], ['medium', 'xhigh'], ['xhigh']])
+  assert.deepEqual([await s.says('xhigh: design it'), (s.engine.server = 'refuses', await s.says('medium: list it', 2)), await s.says('medium: more')], [['xhigh'], ['medium', 'xhigh'], ['xhigh']])
 })
 
 test('only a request that went out twice for one answer tells, and only since this process began', async () => {
@@ -93,7 +93,7 @@ test('only a request that went out twice for one answer tells, and only since th
   for (const [name, rows, effort] of cases) {
     const s = await talk('takes')
     writeFileSync(`${s.base}/s1.jsonl`, rows.map(one => `${JSON.stringify(one)}\n`).join(''))
-    assert.deepEqual(await s.says('sonnet: list it'), [effort], name)
+    assert.deepEqual(await s.says('medium: list it'), [effort], name)
   }
   // A row can be half written at the time of a look, and a file longer than one read is read from where that can begin.
   const s = await talk('takes')
@@ -101,5 +101,5 @@ test('only a request that went out twice for one answer tells, and only since th
   writeFileSync(path, `${'x'.repeat(5 * 1024 ** 2)}\n${whole.slice(0, -40)}`)
   await s.line()
   appendFileSync(path, whole.slice(-40))
-  assert.deepEqual(await s.says('sonnet: list it'), ['xhigh'])
+  assert.deepEqual(await s.says('medium: list it'), ['xhigh'])
 })
