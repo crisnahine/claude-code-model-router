@@ -88,12 +88,12 @@ const PATH = 1_024 // characters of the longest folder that a `cd` is followed t
  *  `then` is what stands between it and the next one, and `depth` in how many brackets, branches and loops that stands. `isAway`: some of its
  *  output goes elsewhere. `isElse`: a line that ends well may not have run it, since it stands behind `||`. `isLeft`: nor where it stands in a branch,
  *  in a loop that may have nothing to go through, or behind an `exit 0`. `isTested`: a test that says nothing where it fails stands before it, as in
- *  `[ -f a ] && npm test`. `isLooped`: it stands in a loop. `into`: the files its output goes to, and `isAll`: with that of others, as behind a
- *  bracket around several. `isMute`: it prints nothing of a check. */
-type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; depth?: number; isAway?: true; into?: string[]; isAll?: true; isMute?: true; isElse?: true; isLeft?: true; isTested?: true; isLooped?: true; group?: Group }
+ *  `[ -f a ] && npm test`. `loops`: in how many loops it stands. `into`: the files its output goes to, and `isAll`: with that of a bracket before it, and whether
+ *  that has more than one run. `isMute`: it prints nothing of a check. */
+type Command = { words: string[]; input?: string; piped: boolean; isSent?: true; then?: string; depth?: number; isAway?: true; into?: string[]; isAll?: boolean; isMute?: true; isElse?: true; isLeft?: true; isTested?: true; loops?: number; group?: Group }
 /** A bracket, branch or loop that is open, with what holds for each list in it. `isIdle`: its `do` may never be reached. `isShell`: an `exit` ends it. `loud`:
- *  how many commands that can print something of a check stand before it, and `rounds` how many of those in a loop. */
-type Frame = { isElse: boolean; isTested: boolean; isLeft: boolean; isLooped: boolean; isIdle?: boolean; isShell?: boolean; loud: number; rounds: number }
+ *  how many commands that can print something of a check stand before it, and `most` in how many loops one of those within it stands. */
+type Frame = { isElse: boolean; isTested: boolean; isLeft: boolean; loops: number; isIdle?: boolean; isShell?: boolean; loud: number; most: number }
 /** The brackets a command stands in: a `cd` there lasts to their end. `was` is the folder before the last one, for `cd -`. */
 type Group = { up?: Group; cwd?: string; was?: string }
 
@@ -101,7 +101,7 @@ type Group = { up?: Group; cwd?: string; was?: string }
 const isTest = ([name = '', ...args]: readonly string[]): boolean => /^(?:\[\[?|test|0|false|hash|type|which|ls|stat)$/.test(name) || (name === 'command' && /^-[vV]$/.test(args[0] ?? ''))
   || ((/^[ef]?grep$/.test(name) || (name === 'git' && args[0] === 'diff')) && args.some(arg => /^(?:-\w*q|--quiet$)/.test(arg)))
 /** The commands that print nothing of a check that ran. */
-const MUTE = /^(?:cd|pushd|popd|export|local|set|source|\.|mkdir|rm|sleep|true|:|echo|printf)$/
+const MUTE = /^(?:(?:cd|pushd|popd|export|local|set|mkdir|rm|sleep|true|:|echo|printf)(?: |$)|(?:source|\.) (?!.*(?:check|lint|test)))/
 /** The words that end a group, a branch or a loop. */
 const CLOSES = /^(?:\}|fi|done|esac)$/
 /** PowerShell's words before a block that may not run, and the conditions that hold where the command before went well, as `&&` asks. */
@@ -118,16 +118,22 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
   let [list, joint] = [0, -1] // where in `found` the list begins that a `&` sends off, and where its last `&&`, `||` or `|` stands
   let group: Group = {}
   let [isElse, isTested] = [false, false] // whether `||` stands before this command, or a test and `&&`
-  let [loud, rounds, isCounted] = [0, 0, false] // and whether this pipe is among them
-  const frames: Frame[] = [{ isElse, isTested, isLeft: false, isLooped: false, isShell: true, loud, rounds }]
+  let [loud, isCounted] = [0, false] // and whether this pipe is among them
+  const frames: Frame[] = [{ isElse, isTested, isLeft: false, loops: 0, isShell: true, loud, most: 0 }]
   let closed = frames[0]! // the last bracket that closed
   let keyword = '' // the last one of PowerShell's that a block follows
   let within = frames[0]! // where the last command stands, which in PowerShell can close its own block
   const enter = (more: Partial<Frame> = {}): void => {
-    within = { ...frames.at(-1)!, isElse, isTested, isIdle: false, isShell: false, loud, rounds, ...more }
+    within = { ...frames.at(-1)!, isElse, isTested, isIdle: false, isShell: false, loud, most: 0, ...more }
     frames.push(within)
   }
-  const leave = (): void => { if (frames.length > (outer.at(-1)?.frames ?? 0) + 1) frames.pop() }
+  const leaveTo = (count: number): void => {
+    while (frames.length > count) {
+      const { most } = frames.pop()!
+      frames.at(-1)!.most = Math.max(frames.at(-1)!.most, most)
+    }
+  }
+  const leave = (): void => { if (frames.length > (outer.at(-1)?.frames ?? 0) + 1) leaveTo(frames.length - 1) }
   /** Goes into the branches, loops and braces that a command opens and out of those it closes, and gives the words that are left. */
   const step = (words: readonly string[]): readonly string[] => {
     within = frames.at(-1)!
@@ -137,7 +143,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
         if ((!n || words[n - 1] === '}') && BRANCHES.test(word)) keyword = word
         if (word === '}') leave()
         if (word !== '{') continue
-        enter({ ...(keyword && !WENT_WELL.test(found.at(-1)?.words.join(' ') ?? '') ? { isLeft: true } : {}), ...(/^(?:for|while)/i.test(keyword) ? { isLooped: true } : {}) })
+        enter({ ...(keyword && !WENT_WELL.test(found.at(-1)?.words.join(' ') ?? '') ? { isLeft: true } : {}), ...(/^(?:for|while)/i.test(keyword) ? { loops: frames.at(-1)!.loops + 1 } : {}) })
         keyword = ''
       }
       entered = words.length
@@ -149,7 +155,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
       if (word === 'if' || word === '{') enter()
       else if (word === 'while' || word === 'until') enter({ isIdle: !/^(?:true|:)$/.test(words[n + 1] ?? '') })
       else if (word === 'then' || word === 'elif' || word === 'else') top.isLeft = true
-      else if (word === 'do') Object.assign(top, { isLooped: true, isLeft: top.isLeft || !!top.isIdle })
+      else if (word === 'do') Object.assign(top, { loops: top.loops + 1, isLeft: top.isLeft || !!top.isIdle })
       else if (word === 'case') enter({ isLeft: true })
       // A loop over words that the line gives runs, and one over what a variable or a command gives may not.
       else if (word === 'for' || word === 'select') enter({ isIdle: words[n + 2] === 'in' ? words.length < n + 4 || words.slice(n + 3).some(one => !one || /[$`]/.test(one)) : words[n + 1] !== '0' })
@@ -172,13 +178,17 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
     const rest = step(command.words)
     if (command.words.length) {
       isCounted &&= command.piped
-      if (isCounted || !rest.length || isTest(rest) || MUTE.test(rest[0]!) || rest.every(one => ASSIGN.test(one)) || /^(?:for|select|case)$/.test(command.words[command.words.length - rest.length - 1] ?? '')) command.isMute = true
-      else [loud, rounds, isCounted] = [loud + 1, rounds + Number(within.isLooped), true]
-      found.push(Object.assign(command, { group }, isElse && { isElse }, isTested && { isTested }, within.isLeft && { isLeft: true }, within.isLooped && { isLooped: true }))
+      if (isCounted || !rest.length || isTest(rest) || MUTE.test(rest.slice(0, 2).join(' ')) || rest.every(one => ASSIGN.test(one)) || /^(?:for|select|case)$/.test(command.words[command.words.length - rest.length - 1] ?? '')) command.isMute = true
+      else {
+        loud += /^\S*sh$/.test(rest[0]!) && rest.some(one => /[;&|\n]/.test(one)) ? 2 : 1 // a shell can have a line of its own
+        isCounted = true
+        frames.at(-1)!.most = Math.max(frames.at(-1)!.most, within.loops)
+      }
+      found.push(Object.assign(command, { group }, isElse && { isElse }, isTested && { isTested }, within.isLeft && { isLeft: true }, within.loops > 0 && { loops: within.loops }))
     }
     // What comes after one of these in the same loop or shell may not run.
     const ends = /^(?:(break|continue)|exit 0)$/.exec(rest.slice(0, 3).join(' '))
-    if (ends) for (let n = frames.length - 1; n >= 0 && (!ends[1] || frames[n]!.isLooped); n--) {
+    if (ends) for (let n = frames.length - 1; n >= 0 && (!ends[1] || frames[n]!.loops); n--) {
       frames[n]!.isLeft = true
       if (!ends[1] && frames[n]!.isShell) break
     }
@@ -237,7 +247,8 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
           const [first] = command.words
           target = first ? command : found.at(-1) ?? command
           const around = first ? CLOSES.test(first) && frames.at(-1)! : closed
-          Object.assign(target, { isAway: true }, around && (first === 'done' || loud - around.loud > 1 || (rounds > around.rounds && !around.isLooped)) && { isAll: true })
+          const runs = around ? loud - around.loud : 0
+          Object.assign(target, { isAway: true }, around && runs && { isAll: first === 'done' || runs > 1 || around.most > around.loops })
         }
         ;[i, drop] = [i + sign.length - 1, true]
       }
@@ -254,7 +265,7 @@ function commandsOf(text: string, posix: boolean): Command[] | null {
         endCommand(back.joined ? '$(' : undefined) // `$(npm test)` hands on its output, and not its exit code
         outer.pop()
         closed = frames[back.frames]!
-        frames.length = back.frames
+        leaveTo(back.frames)
         ;({ command, word, quoted, list, isElse, isTested, group, entered, drop, target } = back)
       }
     } else if (c === '\n') {
@@ -480,12 +491,12 @@ function isHidden(commands: readonly Command[], at: number): boolean {
   return n >= 0 && (commands[n]!.then === '||' ? !/^(?:exit [1-9]|false$)/.test(commands[n + 1]?.words.join(' ') ?? '') : n < commands.length - 1)
 }
 /** Whether these print more than the output of one run. */
-const isMany = (loud: readonly Command[], isLooped = false): boolean => loud.length > 1 || (!isLooped && loud.some(command => command.isLooped))
+const isMany = (loud: readonly Command[], within = 0): boolean => loud.length > 1 || loud.some(({ loops = 0 }) => loops > within)
 /** A check whose exit code a shell inside the line keeps to itself, among the commands of the whole line: `bash -c "npm test; echo done" | head`. */
 function inlined({ commands: own, at, ...check }: Check, commands: readonly Command[], n: number): Check {
-  const { then, depth = 0, isAway, into, isLooped } = commands[n]!
-  const isAll = isMany(own.filter(command => !command.isMute))
-  const inner = own.map((command, k): Command => ({ ...command, ...(isLooped ? { isLooped } : {}), ...(k < own.length - 1 ? { depth: (command.depth ?? 0) + depth } : { then, depth, ...(isAway ? { isAway, into, ...(isAll ? { isAll } : {}) } : {}) }) } as Command))
+  const { then, depth = 0, isAway, into, loops = 0, isAll: isMore } = commands[n]!
+  const isAll = !!isMore || isMany(own.filter(command => !command.isMute))
+  const inner = own.map((command, k): Command => ({ ...command, loops: (command.loops ?? 0) + loops, ...(k < own.length - 1 ? { depth: (command.depth ?? 0) + depth } : { then, depth, ...(isAway ? { isAway, into, isAll } : {}) }) } as Command))
   return { ...check, commands: [...commands.slice(0, n), ...inner, ...commands.slice(n + 1)], at: n + at }
 }
 
@@ -510,7 +521,7 @@ function checkIn(line: string, where: Where, posix: boolean, deep = 0): Check | 
       const isTested = !!command.isTested || !!inner?.isTested
       own = {
         ...(!inner?.isLost ? { commands, at: n } : first ? inner : inlined(inner, commands, n)), isTested, isLost: n <= loses || !!inner?.isLost || command.words.includes('!') || endsWell(command.words),
-        isElse: !!command.isElse || !!inner?.isElse, isLeft: !!command.isLeft || !!inner?.isLeft || (isTested && isHidden(commands, n)), isOneOf: !!command.isLooped || !!inner?.isOneOf || passesOver(command.words),
+        isElse: !!command.isElse || !!inner?.isElse, isLeft: !!command.isLeft || !!inner?.isLeft || (isTested && isHidden(commands, n)), isOneOf: !!command.loops || !!inner?.isOneOf || passesOver(command.words),
       }
     }
     if (own) {
@@ -727,7 +738,7 @@ const CODE = /^(?:[^$]*\\n)?((?:(?!\\n)[^$])*)\$\{?(?:(\?|LASTEXITCODE)|(?:PIPES
 function heard({ commands, at }: Check, rows: readonly string[]): { rest: readonly string[]; says: boolean | null } {
   const bare = rows.map(row => row.trim())
   const [own, printed] = [new Set<string>(), new Set(bare)]
-  const { words, isLooped, depth } = commands[at]!
+  const { words, loops, depth } = commands[at]!
   const [isTurned, isKept] = [words.includes('!'), endsWell(words)]
   let says: boolean | null = null
   const texts = commands.slice(0, ECHOS).map(command => {
@@ -744,7 +755,7 @@ function heard({ commands, at }: Check, rows: readonly string[]): { rest: readon
     if (label !== undefined) {
       const codeIn = (row: string): string => (row.startsWith(label) && row.endsWith(after) ? row.slice(label.length, row.length - after.length) : '')
       // One row for each time that the line prints it, which a loop does nobody knows how often.
-      const found = codes.get(text) ?? bare.filter(one => /^\d+$/.test(codeIn(one))).slice(isLooped ? 0 : -texts.filter(one => one === text).length)
+      const found = codes.get(text) ?? bare.filter(one => /^\d+$/.test(codeIn(one))).slice(loops ? 0 : -texts.filter(one => one === text).length)
       codes.set(text, found)
       if (!found.length) continue
       for (const row of found) own.add(row)
@@ -759,7 +770,7 @@ function heard({ commands, at }: Check, rows: readonly string[]): { rest: readon
       const isNext = follows(['&&'], '&&')
       if ((isTurned && isNext) || follows(['&&', '||', '|'], '||') || (n > at && command.words[0] === 'else')) return { rest: rows, says: false }
       // In a loop it can be the word on another round, unless a failure has a word of its own.
-      if (isNext && !isKept && (!isLooped || command.then === '||')) says = true
+      if (isNext && !isKept && (!loops || command.then === '||')) says = true
       for (const line of lines) own.add(line)
     }
   }
@@ -775,29 +786,33 @@ type Way = { line: string; isAfter: boolean }[]
 function waysOf({ commands, at }: Check): Way[] {
   const own = commands.slice(at)
   const isAway = own.some(command => command.isAway)
-  const files = new Map<string, { runs: number; isSeen: boolean }>() // and variables, by name: 1 for the output of one run, 2 for that of each round of a loop and 3 for more
+  /** And variables, by name: in how many loops the one run stands whose output it has, Infinity for that of more. */
+  const files = new Map<string, { loops: number; isSeen: boolean }>()
+  const named = (name: string): string => name.replace(/^(?:\.\/)+/, '').replace(/\$\{(\w+)\}/g, '$$$1')
+  const heldIn = (words: readonly string[], isEcho: boolean) => (isEcho ? words.flatMap(word => named(word).match(/\$\w+/g) ?? []) : words).flatMap(one => files.get(named(one)) ?? [])
   /** What was shown before the next run began counts by itself. */
-  const write = (file: string, isAll: boolean, isRound: boolean): void => void files.set(file, { runs: isAll || files.get(file)?.isSeen === false ? 3 : isRound ? 2 : 1, isSeen: false })
+  const write = (name: string, loops: number): void => void files.set(named(name), { loops: files.get(named(name))?.isSeen === false ? Infinity : loops, isSeen: false })
   const ways: Way[] = [[]]
   let [isIn, isAfter, isCaught, isForAll, level] = [true, false, false, false, Infinity]
   for (let n = at + 1; n < commands.length; n++) {
-    const { words: before, then, depth = 0, into = [], isAll, isLooped: isRound } = commands[n - 1]!
-    const { words, isLooped } = commands[n]!
-    if (!ECHOES.test(before[0] ?? '')) for (const file of into) write(file, !!isAll, !!isRound)
+    const { words: before, then, depth = 0, into = [], isAll, loops: round = 0 } = commands[n - 1]!
+    const { words, loops = 0 } = commands[n]!
+    const isLine = ECHOES.test(before[0] ?? '') && isAll === undefined // of its own words, and of what a variable in them holds
+    const held = isLine && into.length ? heldIn(before, true) : []
+    if (!isLine || held.length) for (const file of into) write(file, isAll || held.length > 1 ? Infinity : Math.max(round, ...held.map(one => one.loops)))
     const name = commands[n - 2]?.then === '$(' ? /^\w+(?=\+?=)/.exec(before.find(word => ASSIGN.test(word)) ?? '')?.[0] : undefined
     if (name) {
       let from = n - 1
       while (from > at && n - from < ECHOS && (commands[from - 1]!.depth ?? 0) > depth) from--
-      write(`$${name}`, n - from >= ECHOS || isMany(commands.slice(from, n - 1).filter(command => !command.isMute), isRound), !!isRound)
+      write(`$${name}`, n - from >= ECHOS || isMany(commands.slice(from, n - 1).filter(command => !command.isMute), round) ? Infinity : round)
     }
     isCaught ||= then === '$(' && depth <= level
     const isEcho = isCaught && ECHOES.test(words[0] ?? '') && words.some(word => word.includes('$'))
     const isNew = then !== '|' && (depth <= level || !isIn)
     if (isNew) {
       isIn = isEcho || (isAway && SHOWS.test(words[0] ?? ''))
-      const names = isEcho ? words.flatMap(word => [...word.matchAll(/\$\{?(\w+)/g)].map(([, one]) => `$${one}`)) : words
-      const shown = isIn ? names.flatMap(one => files.get(one) ?? []) : []
-      isAfter = !shown.length || (shown.length > 1 && words[0] !== 'tail') || shown.some(({ runs }) => runs > (isLooped ? 2 : 1))
+      const shown = isIn ? heldIn(words, isEcho) : []
+      isAfter = !shown.length || (shown.length > 1 && words[0] !== 'tail') || shown.some(one => one.loops > loops)
       for (const file of shown) file.isSeen = true
       isForAll = false
       if (isIn && ways.length < WAYS) ways.push([])

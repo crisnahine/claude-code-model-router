@@ -665,6 +665,8 @@ test('an end of what several checks wrote to one file or variable can hide that 
     '(npm run lint; npm test) > o 2>&1; grep -E "fail|Snap" o; tail -4 o', '(npm run lint > a 2>&1; npm test > b 2>&1; cat a; cat b) | tail -4', 'if true; then npm run lint; npm test; fi > o 2>&1; tail -4 o', '(echo y | npm run lint; npm test) > o 2>&1; tail -4 o', '(npm run lint | cat | cat; npm test) > o 2>&1; tail -4 o',
     'OUT=$(npm run lint; npm test); echo "$OUT" | tail -4', 'OUT=$(npm run lint 2>&1); OUT+=$(npm test 2>&1); echo "$OUT" | tail -4', 'OUT=$(npm run lint 2>&1); OUT="$OUT $(npm test 2>&1)"; echo "$OUT" | tail -4', 'A=$(npm run lint 2>&1); B=$(npm test 2>&1); echo "$A $B" | tail -4',
     'for d in a b; do OUT+=$(npm --prefix $d test 2>&1); done; echo "$OUT" | tail -4', 'OUT=$(for d in a b; do npm --prefix $d test; done 2>&1); echo "$OUT" | tail -4',
+    'npm run lint > o 2>&1; (npm test; echo "exit $?") >> o 2>&1; tail -4 o', 'R=$(npm run lint 2>&1); echo "$R" > o; npm test >> o 2>&1; tail -4 o', 'R=$(npm run lint 2>&1; npm test 2>&1); echo "$R" > o; tail -4 o', '{ bash -c "npm run lint; npm test"; } > o 2>&1; tail -4 o', 'npm run lint > o 2>&1; npm test >> ./o 2>&1; tail -4 o',
+    'for i in 1 2; do (for d in a b; do cd $d; npm test; cd ..; done) > o 2>&1; tail -4 o; done', 'for i in 1 2; do for d in a b; do npm --prefix $d test > o 2>&1; done; tail -4 o; done', 'for i in 1 2; do R=$(for d in a b; do npm --prefix $d test; done 2>&1); echo "$R" | tail -4; done', 'for d in a b; do (. ./lint.sh; npm test) > o 2>&1; tail -4 o; done',
   ]) {
     assert.equal(passes([line, jest]), false, line)
     if (!/> o 2>&1; npm test > o|^if /.test(line)) assert.equal(passes([line.replace(/-(?:n )?4/, '-40'), jest]), true, `${line}, with room for all`)
@@ -673,7 +675,8 @@ test('an end of what several checks wrote to one file or variable can hide that 
   for (const line of ['npm run lint > a 2>&1; npm test > b 2>&1; tail -4 a b', 'npm run lint > a 2>&1; tail -4 a; npm test > b 2>&1; tail -4 b', 'npm run lint > o 2>&1; tail -4 o; npm test > o 2>&1; tail -4 o', 'for d in a b; do npm --prefix $d test > o 2>&1; tail -4 o; done',
     'npm test > o 2>&1; tail -4 o', 'A=$(npm run lint 2>&1); B=$(npm test 2>&1); echo "$A" | tail -4; echo "$B" | tail -4', 'for d in a b; do OUT=$(npm --prefix $d test 2>&1); echo "$OUT" | tail -4; done',
     'for d in a b; do (cd $d && npm test) > $d.log 2>&1; tail -4 $d.log; done', 'for d in a b; do { cd $d; npm test; cd ..; } > $d.log 2>&1; tail -4 $d.log; done', 'for d in a b; do npm --prefix $d test > "$(basename $d).log" 2>&1; tail -4 "$(basename $d).log"; done', 'for d in a b; do OUT=$(cd $d && npm test 2>&1); echo "$OUT" | tail -4; done',
-    'for d in a b; do bash -c "cd $d && npm test" > $d.log 2>&1; tail -4 $d.log; done', 'for d in a b; do (echo "== $d"; [ -d $d ] && npm --prefix $d test | cat) > o 2>&1; tail -4 o; done']) assert.equal(passes([line, jest]), true, line)
+    'for d in a b; do bash -c "cd $d && npm test" > $d.log 2>&1; tail -4 $d.log; done', 'for d in a b; do (echo "== $d"; [ -d $d ] && npm --prefix $d test | cat) > o 2>&1; tail -4 o; done',
+    'for d in a b; do npm --prefix $d test > ${d}.log 2>&1; tail -4 $d.log; done', 'for i in 1 2; do for d in a b; do (cd $d && npm test) > o 2>&1; tail -4 o; done; done', '(. venv/bin/activate; npm test) > o 2>&1; tail -4 o', '(npm test; echo "exit $?") > o 2>&1; tail -4 o', 'echo "== a" > o; npm test >> o 2>&1; tail -4 o', 'R=$(npm test 2>&1); echo "$R" > o; tail -4 o']) assert.equal(passes([line, jest]), true, line)
   assert.equal(passes(['npm test > o 2>&1; tail -4 o', short]), true)
 })
 
